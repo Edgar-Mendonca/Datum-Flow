@@ -158,6 +158,8 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.1.5 | **Streamlines are thinned per zoom**: offered middle-first (then quarters, eighths…), a line is left out when over 20% of it runs within 6 px of a line already drawn | Whole lines kept or dropped, spread over the flow; crowded lines hid the colours in long thin regions |
 | 0.1.5 | **Contours are shaded with the element's quadratic shape functions** inside the four straight sub-triangles that cover it | True values instead of linear pieces; curved sides still follow their arcs |
 | 0.1.5 | **Report pages lay themselves out** (`setReportFlow`): sections of blocks and tables, measured off screen at the body width, packed with 3% to spare; tables split between rows with their header repeated and "(continued)" | Fixed rows per page overflowed with long boundary names and wasted space on large paper |
+| 0.1.6 | **Copy Mesh's geometry engine for the sketcher; 2D depth (0.1.6 to 0.1.13) before 0.2; no Python** | The user's decisions after the review of 2026-11-28 (`docs/PLAN-NEXT.md`) |
+| 0.1.6 | **The cylinder is checked twice**: within the 1996 paper's intervals (Table 3: drag, lift, recirculation length, pressure difference) and against the authors' later ten-digit values within the Grid Convergence Index band | The paper gives intervals only; both are now in the report, each with its true source |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -220,6 +222,10 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.1. The brief's steps 2 to 6 shipped together (see Decisions).
 - **Cut or not done:** nothing from the brief's cut list was cut (DXF import, the heat-sink example, VTU export and vorticity contours are all in). Not done: the guide and Help › Tutorial (FAMILY §10, not in the brief); multi-document tabs; a drawn-arc tool (arcs are typed as a bulge); Windows/macOS test jobs in CI (the build budget asks for Linux only; Windows runs nightly and at release).
 - **2-minute demo:** File › Examples › Flow past a cylinder, Re 20 → Home › Solve (about 5 s: watch the residuals fall) → Results: speed contours with streamlines; Results › Values: "Drag on the cylinder" 0.01116 N (× 500 = drag coefficient 5.58) → Help › Verification: 36 of 36 checks pass, the cylinder row among them.
+
+### 2026-11-28: Session 3, continued (the user's decisions; papers checked)
+- Decisions (the user): copy Mesh's geometry engine for the sketcher (option A); 2D depth first, 0.1.6 to 0.1.13, before time-dependent flow; no Python, scripting by parameters, sweeps and `flow-cli` (decided by Claude at the user's request).
+- Papers supplied and checked: Schäfer & Turek (1996, the full paper): geometry, fluid, inflow, coefficient definitions and the 2D-1 intervals (Table 3) confirmed, and new rows check Flow against each interval, the recirculation length included; the ten-digit reference values are not in the paper (they are the authors' later reference computation). Kovasznay (1948): the velocity solution and λ confirmed (eqs. 9b, 11b, 11c, Fig. 2 at R = 40); the paper gives no pressure. Celik et al. (2008): the procedure and Table 1 confirmed; all three of its worked examples are now tests.
 
 ### 2026-11-28: Session 3 (review: where Flow stands, what Mesh added, the tools used worldwide)
 - The user asked, after a break, for a review before more building: improvements from Datum Mesh (0.10.0 to 0.10.14), a comparison with widely used CFD tools (commercial and open source, given in the chat with names; the repository keeps none), a plan, and the papers still needed. Guide and tutorial wait.

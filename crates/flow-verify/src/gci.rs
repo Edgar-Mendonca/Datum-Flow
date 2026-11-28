@@ -59,6 +59,14 @@ mod tests {
         let h = [1.0 / 18000f64.sqrt(), 1.0 / 8000f64.sqrt(), 1.0 / 4500f64.sqrt()];
         let g = gci(h, [6.063, 5.972, 5.863], 2.0);
         assert!((g.order - 1.53).abs() < 0.01 && (g.extrapolated - 6.1685).abs() < 2e-3 && (g.gci - 0.022).abs() < 1e-3, "{g:?}");
+        // Celik et al. (2008), Table 1, second and third columns (checked against the paper):
+        // r21 = 2, r32 = 2.143; p = 0.75, extrapolated 10.8801, GCI 1.1%; and an oscillating one,
+        // p = 1.51, extrapolated 6.0269, GCI 0.5%.
+        let h = [1.0, 2.0, 4.286];
+        let g = gci(h, [10.7880, 10.7250, 10.6050], 2.0);
+        assert!((g.order - 0.75).abs() < 0.01 && (g.extrapolated - 10.8801).abs() < 2e-3 && (g.gci - 0.011).abs() < 1e-3 && !g.oscillating, "{g:?}");
+        let g = gci(h, [6.0042, 5.9624, 6.0909], 2.0);
+        assert!((g.order - 1.51).abs() < 0.01 && (g.extrapolated - 6.0269).abs() < 2e-3 && (g.gci - 0.005).abs() < 5e-4 && g.oscillating, "{g:?}");
         // Values that go up then down are flagged, and equal values do not divide by zero.
         assert!(gci([1.0, 1.5, 2.25], [1.0, 1.1, 1.05], 2.0).oscillating);
         assert!(gci([1.0, 1.5, 2.25], [1.0, 1.0, 1.0], 2.0).gci == 0.0);

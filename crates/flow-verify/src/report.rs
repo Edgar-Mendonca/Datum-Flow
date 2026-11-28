@@ -64,8 +64,7 @@ pub fn shipped() -> Report {
 /// What no row of the report covers, said plainly. `step` is the computed reattachment lengths.
 pub fn not_verified() -> Vec<String> {
     vec![
-        "The cylinder benchmark's reference values (Schäfer & Turek 1996) are still from secondary sources: the benchmark authors' own code and results pages. The pages of the paper that define the case and give its results (549–566) have not been checked.".into(),
-        "Kovasznay's exact solution (1948) is checked for consistency (it satisfies the equations) and against later papers that quote it, not against the 1948 paper.".into(),
+        "The cylinder benchmark's ten-digit reference values come from the benchmark authors' later reference computation (their results pages), not from the 1996 paper, which gives intervals; the case's definitions and the intervals were checked against the paper, and Datum Flow is checked against both.".into(),
         "The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.".into(),
         "Flows that are turbulent, time-dependent, compressible or three-dimensional: this version does not solve them.".into(),
         "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.".into(),

@@ -190,10 +190,10 @@ pub fn kovasznay(grids: &[usize]) -> Vec<Check> {
             Err(e) => return failed(2, "Kovasznay flow", e),
         }
     }
-    let mut rows = order_rows("Kovasznay flow, Re 40", ["velocity (L2 norm)", "pressure (L2 norm)", ""], &errors, [3.0, 2.0, 0.0], "Exact solution of Kovasznay (1948); formal orders 3 and 2",
+    let mut rows = order_rows("Kovasznay flow, Re 40", ["velocity (L2 norm)", "pressure (L2 norm)", ""], &errors, [3.0, 2.0, 0.0], "Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) and Fig. 2 (R = 40); formal orders 3 and 2",
         "An exact solution of the full equations. It is exponential, so it is checked by its rate of convergence rather than at round-off.");
     let fine = errors[errors.len() - 1].1[0];
-    rows.push(row(1, "Kovasznay flow, Re 40", "Velocity error (L2 norm) on the finest mesh", 0.0, fine, 1e-4, true, "Exact solution of Kovasznay (1948)", SECONDARY, "Exact, but not a polynomial: the error is small, not round-off. The formula was checked for consistency (it satisfies continuity) and against later papers that quote it."));
+    rows.push(row(1, "Kovasznay flow, Re 40", "Velocity error (L2 norm) on the finest mesh", 0.0, fine, 1e-4, true, "Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c)", ORIGINAL, "Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do."));
     rows
 }
 
@@ -237,10 +237,31 @@ pub fn cylinder() -> Vec<Check> {
     let runs = match three(&examples::cylinder(), [0.525, 0.7875, 1.18125]) { Ok(r) => r, Err(e) => return failed(3, case, e) };
     let h = [runs[0].h(), runs[1].h(), runs[2].h()];
     let get = |f: &dyn Fn(&Run) -> f64| [f(&runs[0]), f(&runs[1]), f(&runs[2])];
-    let src = "Schäfer & Turek (1996), case 2D-1; reference values from the benchmark's results page";
+    let src = "Schäfer & Turek (1996), case 2D-1; reference value from the benchmark's results pages";
     let (net, inflow) = runs[0].values().balance();
+    // The end of the recirculation behind the cylinder: where the flow on the centre line turns forward again.
+    let la = |r: &Run| {
+        let l = r.locator();
+        let u = |x: f64| sample(&r.mesh, &r.solved.state, &l, [x, 0.2]).u;
+        let (mut prev, mut xr) = (u(0.2501), 0.25);
+        for k in 1..=2000 {
+            let (a, b) = (0.25 + 0.0001 + 0.2 * (k - 1) as f64 / 2000.0, 0.25 + 0.0001 + 0.2 * k as f64 / 2000.0);
+            let ub = u(b);
+            if prev < 0.0 && ub >= 0.0 { xr = a + (b - a) * (-prev) / (ub - prev); }
+            prev = ub;
+        }
+        xr - 0.25
+    };
+    let (cd, cl) = (runs[0].values().drag_lift(6)[0] * 500.0, runs[0].values().drag_lift(6)[1] * 500.0);
+    let dp = { let r = &runs[0]; let l = r.locator(); sample(&r.mesh, &r.solved.state, &l, [0.15, 0.2]).pressure - sample(&r.mesh, &r.solved.state, &l, [0.25, 0.2]).pressure };
+    let paper = "Schäfer & Turek (1996), Table 3: the interval the authors estimated from all the groups' results";
+    let within = |q: &str, lo: f64, hi: f64, v: f64| row(3, case, &format!("{q}, within the paper's interval"), 0.5 * (lo + hi), v, 0.5 * (hi - lo), true, paper, ORIGINAL, &format!("Interval {lo} to {hi}; on the fine mesh."));
     vec![
-        benchmark(case, "Drag coefficient", 5.57953523384, 0.0, 3.0, h, get(&|r| r.values().drag_lift(6)[0] * 500.0), src, SECONDARY, "Coefficient = 2 F / (ρ U² D) with the mean inlet speed."),
+        within("Drag coefficient", 5.57, 5.59, cd),
+        within("Lift coefficient", 0.0104, 0.0110, cl),
+        within("Length of the recirculation behind the cylinder (m)", 0.0842, 0.0852, la(&runs[0])),
+        within("Pressure difference, front to back (Pa)", 0.1172, 0.1176, dp),
+        benchmark(case, "Drag coefficient", 5.57953523384, 0.0, 3.0, h, get(&|r| r.values().drag_lift(6)[0] * 500.0), src, SECONDARY, "Coefficient = 2 F / (ρ U² D) with the mean inlet speed. The case's definitions were checked against the original paper; this ten-digit value comes from the authors' later reference computation, published on the benchmark's results pages, and lies inside the paper's interval."),
         benchmark(case, "Lift coefficient", 0.010618948146, 0.0, 3.0, h, get(&|r| r.values().drag_lift(6)[1] * 500.0), src, SECONDARY, ""),
         benchmark(case, "Pressure difference, front to back of the cylinder (Pa)", 0.11752016697, 0.0, 2.0, h, get(&|r| { let l = r.locator(); sample(&r.mesh, &r.solved.state, &l, [0.15, 0.2]).pressure - sample(&r.mesh, &r.solved.state, &l, [0.25, 0.2]).pressure }), src, SECONDARY, ""),
         row(3, case, "Net flow through all boundaries, over the flow in", 0.0, (net / inflow).abs(), 1e-10, true, "exact (mass is conserved)", "exact", "On the fine mesh."),
