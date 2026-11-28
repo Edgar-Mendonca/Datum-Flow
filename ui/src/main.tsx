@@ -27,6 +27,7 @@ import { initSim } from "./sim";
 import { initDraw } from "./draw";
 import { initSimUi, SimOverlay, HoverValues } from "./simui";
 import { Side, SetupPanel, ViewPage } from "./side";
+import { StatusBadges } from "./status";
 
 const TOOL_NAME: Record<string, string> = { select: "Select", pan: "Pan", rect: "Rectangle", circle: "Circle", poly: "Polygon", pick: "Pick edges" };
 
@@ -107,12 +108,14 @@ const App = () => {
           <Side />
           <Show when={treeOpen()}><Tree /></Show>
           {/* The 2D view stays mounted under a page, so it keeps its size, zoom and layers. */}
+          {/* The status badges stay above the view and above the pages (from Datum Mesh). */}
+          <div class="stagecol"><StatusBadges />
           <div class="stage">
             <div class="centre"><div class="viewwrap"><Canvas /><SimOverlay /></div><Bottom /></div>
             {/* Setup sits where the properties are while it is open, as in Datum Plan. */}
             <Show when={setupOpen() && !picked()} fallback={<Show when={inspOpen() || setupOpen()}><Inspector /></Show>}><SetupPanel /></Show>
             <Show when={PAGES.includes(view())}><ViewPage /></Show>
-          </div>
+          </div></div>
         </Show>
       </main>
       <Status />

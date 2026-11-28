@@ -1,6 +1,7 @@
 // The 2D view: the drawing (shapes, holes cut out, edges coloured by their boundary), the snap
 // grid, and the drawing tools. One world→screen transform (`xf`) is shared with everything that
 // draws into the view: other parts add `layers` (the mesh, results, probes) and are drawn in order.
+import { Hint } from "./hint";
 import { createSignal, createEffect, onMount, onCleanup, Show } from "solid-js";
 import { Geom, Pt, Shape, EdgeRef, Boundary, num } from "./api";
 import { askText } from "./ui";
@@ -424,8 +425,8 @@ export const Canvas = () => {
     <div class="view" ref={wrap} tabindex="0" classList={{ panning: tool() === "pan" || space(), drawing: ["rect", "circle", "poly", "arc", "round"].includes(tool()), picking: tool() === "pick" }}>
       <canvas ref={cv} onMouseDown={down} onDblClick={() => draft()?.kind === "poly" && finishPoly()} onContextMenu={context} />
       <Show when={out() && !out()!.m.shapes.length && !draft() && !["rect", "circle", "poly"].includes(tool())}>
-        <div class="vempty"><b>Draw the flow region</b><span>Start with Geometry › Rectangle, Circle or Polygon, pick a template, or open an example from File › Examples.</span>
-          <div><button class="btn pri" onClick={() => setTool("rect")}>Draw a rectangle</button></div></div>
+        <Hint id="empty-view" cls="vempty" title="Draw the flow region"><span>Start with Geometry › Rectangle, Circle or Polygon, pick a template, or open an example from File › Examples.</span>
+          <div><button class="btn pri" onClick={() => setTool("rect")}>Draw a rectangle</button></div></Hint>
       </Show>
       <Show when={tool() !== "select" && tool() !== "pan"}>
         <div class="vhint">{tool() === "pick" ? `Click the edges of “${boundaryOf(pickFor() ?? -1)?.name ?? "the boundary"}”. Click again to take one off. Esc when done.`

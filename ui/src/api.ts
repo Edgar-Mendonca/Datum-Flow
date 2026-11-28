@@ -35,7 +35,7 @@ export interface Model {
 export interface Unit { factor: number; offset: number; label: string }
 export interface Numbers { speed: number; length: number; dt: number; re: number; ra: number; pr: number; through: boolean }
 export interface EdgeInfo { shape: number; edge: number; name: string; boundary: number; length: number }
-export interface Named { id: string; title: string; about: string }
+export interface Named { id: string; title: string; about: string; folder: string }
 /** What the window gets after every action. */
 export interface Out {
   m: Model; can_undo: boolean; can_redo: boolean; revision: number; units: Record<string, Unit>; numbers: Numbers; turbulent: string | null;

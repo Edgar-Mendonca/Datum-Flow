@@ -73,6 +73,8 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `crates/flow-post/src/export.rs` | VTU and CSV |
 | `crates/flow-core/src/pack.rs` | Exact, compact storage of long arrays in the file (base64), and the fingerprint that ties stored results to their model |
 | `crates/flow-core/src/dxf.rs` | Outlines from a DXF drawing: lines, arcs, circles, polylines |
+| `crates/flow-sketch/src/lib.rs` | The sketcher's engine: `Session` (commands, undo, solve), `view` for the window, `outline` (regions as shapes, edges named by curve), `seed` (shapes drawn as a sketch), `follow` (boundaries by edge name), `SketchMode` (open, finish) |
+| `vendor/solidcraft/` | SolidCraft's sketch solver and geometry crates (MIT OR Apache-2.0), copied from Datum Mesh; their own workspace; see `vendor/README.md` |
 | `crates/flow-verify/src/cases.rs` | The verification cases: exact solutions, manufactured solution, Kovasznay, cylinder, cavity, heated cavity, step |
 | `crates/flow-verify/src/gci.rs` | The Grid Convergence Index (Celik et al. 2008) |
 | `crates/flow-verify/src/report.rs`, `report.json`, `src/bin/report.rs` | The record's shape, the record shipped with the app, and the program that runs every case and writes it with `docs/VERIFICATION.md` and `docs/verification/<version>.{md,json}` |
@@ -85,7 +87,9 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `ui/src/ribbon.tsx`, `backstage.tsx`, `ui.tsx`, `help.tsx`, `roadmap.tsx`, `print.tsx` | The family window: ribbon, File page, dialogs, help cards, roadmap, printing |
 | `ui/src/canvas.tsx` | The 2D view: shapes, grid, edges by boundary, drawing tools, pan and zoom, layers for mesh and results |
 | `ui/src/side.tsx` | The sidebar of views, the step-by-step Setup panel, and the Values, Plots, Checks and Verify pages |
-| `ui/src/tree.tsx`, `inspector.tsx`, `bottom.tsx` | Model tree, inspector, bottom panel (Residuals, Monitors, Checks, Messages) |
+| `ui/src/tree.tsx`, `inspector.tsx`, `bottom.tsx` | Model tree (Model and Results tabs), inspector, bottom panel (Residuals, Monitors, Checks, Tables, Messages) |
+| `ui/src/status.tsx`, `tables.tsx`, `hint.tsx` | Status badges and the results tree; the Tables tab; hint cards |
+| `ui/src/sketch.tsx` | The sketcher's window side: tools, constraint buttons, dimensions drawn and typed in place, finish and cancel |
 | `tests_ui/run.cjs`, `realapp.sh` | Playwright checks of the window against the real engine; screenshots of the real app |
 | `tools/commercial-names.txt` | Product names that must not appear in public words |
 | `.github/workflows/ci.yml`, `nightly.yml`, `release.yml` | Fast checks on push; heavy checks nightly; the release with build provenance |
@@ -160,6 +164,11 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.1.5 | **Report pages lay themselves out** (`setReportFlow`): sections of blocks and tables, measured off screen at the body width, packed with 3% to spare; tables split between rows with their header repeated and "(continued)" | Fixed rows per page overflowed with long boundary names and wasted space on large paper |
 | 0.1.6 | **Copy Mesh's geometry engine for the sketcher; 2D depth (0.1.6 to 0.1.13) before 0.2; no Python** | The user's decisions after the review of 2026-11-28 (`docs/PLAN-NEXT.md`) |
 | 0.1.6 | **The cylinder is checked twice**: within the 1996 paper's intervals (Table 3: drag, lift, recirculation length, pressure difference) and against the authors' later ten-digit values within the Grid Convergence Index band | The paper gives intervals only; both are now in the report, each with its true source |
+| 0.1.6 | **The window's 0.1.6 parts were built by a parallel worker (fork) while the sketcher engine was written**; the fork did not commit, the main session reviewed, tested and released | Two independent parts at once; one release gate |
+| 0.1.6 | **Status badges sit above the view and the pages** (`.stagecol`), never one green "safe": Model, Solve and Balance are separate words | FAMILY: say what is known, not a verdict |
+| 0.1.7 | **The sketcher: only SolidCraft's `sketch` and `geom` crates are copied** (`vendor/solidcraft`, MIT OR Apache-2.0, their own workspace, excluded from Flow's), with `solidcore-record` from git at a pinned commit (allowed in `deny.toml`). Mesh's command layer (≈300 000 lines with its documents) is not copied: `crates/flow-sketch` is Flow's own thin layer (commands, undo, view, outline, seed) | Same solver as Mesh at a fraction of the size; apps never link each other |
+| 0.1.7 | **Sketch in mm, model in m; edge name = curve id.** Seeding from shapes uses the edges' names as curve names where they can be; renaming an edge renames its curve on the next open. `follow` moves each boundary to every new edge with one of its old names; a boundary left with none is kept, empty, and listed (needs repair) | Boundaries survive dimension changes without extra bookkeeping; readable names stay |
+| 0.1.7 | **The sketch is stored in the model (`Model.sketch`, the solver's own JSON) and finishing is one `Op::SetSketch`** (shapes, boundaries, sketch together; one undo). Opening uses the stored sketch only if its region still equals the shapes, else draws a new sketch from them | Shapes edited with the old tools must not be overwritten by a stale sketch |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -174,19 +183,24 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.3 | **Reference values from the papers:** the cavity and heated-cavity values checked against the original papers (the cylinder's still to do: its paper's later pages); the backward-facing step compared with the measurements of Armaly et al. (1983); the heated cavity's velocity maxima | ✅ |
 | 0.1.4 | **Results kept with the model:** results saved in the .dflow file, so a model opens solved; a manual range for the colour legend; `flow-cli --save` | ✅ |
 | 0.1.5 | **Drawing and the report:** Arc Side and Round Corner tools; outlines checked with their arcs; streamlines thinned per zoom; contours shaded with quadratic values; report tables flow over pages | ✅ |
-| 0.1.6 | **Guide and tutorial:** help › Guide: a printable user guide with pictures of the real window; help › Tutorial: one example that uses every view, with a note on each | ⬜ |
+| 0.1.6 | **From Mesh, the window:** status badges, results tree with ranges, Tables (boundaries, probes, lines, monitors) typed in place with paste, findings that select what they are about, hints that close, examples in folders | ✅ |
+| 0.1.7 | **The sketcher** (SolidCraft's solver copied from Mesh): dimensions and constraints; boundaries follow edges by name; "needs repair" | ⬜ |
+| 0.1.8 | **Parameters and sweeps** with a table and chart | ⬜ |
+| 0.1.9 | **More boundaries:** flow-rate and pressure inlets, profiles by formula or table, convective walls, sloping symmetry and slip, periodic | ⬜ |
+| 0.1.10 | **Fluids:** temperature-dependent properties; power law and Carreau | ⬜ |
+| 0.1.11 | **Pipes and nozzles:** axisymmetric flow | ⬜ |
+| 0.1.12 | **Adaptive meshes and boundary layers** | ⬜ |
+| 0.1.13 | **Results:** formulas over fields, flow across any line, particle paths | ⬜ |
+| 0.1.14 | **Guide and tutorial** | ⬜ |
 | 0.2.0 | **Time-dependent flow:** time stepping, with the step size chosen for accuracy; verified against flows that start from rest and have an exact answer | ⬜ |
 | 0.2.1 | **Vortex shedding:** the cylinder in a channel at Re 100: the benchmark's largest drag and lift and its Strouhal number in the verification report | ⬜ |
 | 0.2.2 | **Faster flows:** stabilisation for flows where convection dominates, so coarser meshes stay smooth | ⬜ |
 | 0.2.3 | **Animations:** play the flow through time; monitors plotted over time; save frames as pictures | ⬜ |
 | 0.2.4 | **Transient heat:** heating and cooling over time, with natural convection | ⬜ |
-| 0.3.0 | **Boundary layers:** thin layers of elements along walls, with a wall-distance helper | ⬜ |
-| 0.3.1 | **Pipes and nozzles:** axisymmetric flow, verified against the exact flow in a round pipe | ⬜ |
-| 0.3.2 | **Heat through solids:** solid parts beside the fluid, heat passing through both | ⬜ |
-| 0.3.3 | **Heat-sink cases:** fins with their own conduction, and their benchmarks | ⬜ |
+| 0.3.0 | **Heat through solids:** solid parts beside the fluid, heat passing through both | ⬜ |
+| 0.3.1 | **Heat-sink cases:** fins with their own conduction, and their benchmarks | ⬜ |
 | 0.4.0 | **Iterative solvers:** iterative linear solvers with preconditioners, for models too big for the direct one | ⬜ |
 | 0.4.1 | **Bigger models:** assembly on every core; meshes of a million unknowns | ⬜ |
-| 0.4.2 | **Parameter sweeps:** run one model over a range of speeds, temperatures or sizes, with a table of the results | ⬜ |
 | 0.5.0 | **The 3D decision:** 3D finite elements or finite volumes, chosen with measurements and written up | ⬜ |
 | 0.5.1 | **3D meshing:** tetrahedral meshes of 3D regions | ⬜ |
 | 0.5.2 | **First 3D cases:** 3D cavity and 3D cylinder benchmarks | ⬜ |
@@ -222,6 +236,14 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.1. The brief's steps 2 to 6 shipped together (see Decisions).
 - **Cut or not done:** nothing from the brief's cut list was cut (DXF import, the heat-sink example, VTU export and vorticity contours are all in). Not done: the guide and Help › Tutorial (FAMILY §10, not in the brief); multi-document tabs; a drawn-arc tool (arcs are typed as a bulge); Windows/macOS test jobs in CI (the build budget asks for Linux only; Windows runs nightly and at release).
 - **2-minute demo:** File › Examples › Flow past a cylinder, Re 20 → Home › Solve (about 5 s: watch the residuals fall) → Results: speed contours with streamlines; Results › Values: "Drag on the cylinder" 0.01116 N (× 500 = drag coefficient 5.58) → Help › Verification: 36 of 36 checks pass, the cylinder row among them.
+
+### 2026-11-28: Session 3, continued (0.1.6: the window from Mesh; the sketcher's engine)
+- 0.1.6 (a parallel worker, reviewed and released here): status badges (Model, Solve, Balance) above the view and pages; the Results tab of the tree with each field's range (`Engine::field_ranges`, shell and bridge `field_ranges`); Tables (boundaries, probes, lines, monitors) typed in place, with paste and undo; Checks findings with level and fix that select their subject; hint cards (`ui/src/hint.tsx`); examples in folders with a search (`examples::FOLDERS`). 183 UI checks pass; checked in the real app under Xvfb (badges, hint, tree tabs on a solved channel).
+- The sketcher's engine for 0.1.7: `vendor/solidcraft` (sketch and geom), `crates/flow-sketch` (Session, Cmd, view, outline, seed, follow, SketchMode), `Model.sketch`, `Op::SetSketch`; 12 tests, among them the planned one (a dimension change keeps every boundary). The window side, `ui/src/sketch.tsx`, is written and type-checks; it is wired in 0.1.7.
+- `cargo deny` failed on two new advisories in Tauri's tree (cookie, url): updated to 0.18.3 and 2.5.9.
+- The cylinder test found its drag row by position; now by name (the interval rows come first).
+- Correction told to the user: Mesh's sketcher is about 68 000 lines (sketch and geometry) plus a much larger command layer, not 31 000; only the first part is copied.
+- Disk: the shared target folder filled the session's allowance once; incremental caches cleared.
 
 ### 2026-11-28: Session 3, continued (the user's decisions; papers checked)
 - Decisions (the user): copy Mesh's geometry engine for the sketcher (option A); 2D depth first, 0.1.6 to 0.1.13, before time-dependent flow; no Python, scripting by parameters, sweeps and `flow-cli` (decided by Claude at the user's request).

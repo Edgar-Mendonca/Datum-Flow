@@ -113,6 +113,8 @@ struct Named {
     id: &'static str,
     title: &'static str,
     about: &'static str,
+    /// The folder of File › Examples ("" outside them).
+    folder: &'static str,
 }
 
 /// What the window gets after every action: the engine's view of the model (`wire::Out`) plus
@@ -141,8 +143,8 @@ fn out(a: &App) -> Out {
         dirty: a.dirty(),
         notes: a.notes.clone(),
         version: env!("CARGO_PKG_VERSION"),
-        examples: examples::EXAMPLES.iter().map(|(id, title, about)| Named { id, title, about }).collect(),
-        templates: examples::TEMPLATES.iter().map(|(id, title)| Named { id, title, about: examples::EXAMPLES.iter().find(|e| e.0 == *id).map(|e| e.2).unwrap_or("") }).collect(),
+        examples: examples::EXAMPLES.iter().map(|(id, title, about)| Named { id, title, about, folder: examples::folder(id) }).collect(),
+        templates: examples::TEMPLATES.iter().map(|(id, title)| Named { id, title, about: examples::EXAMPLES.iter().find(|e| e.0 == *id).map(|e| e.2).unwrap_or(""), folder: examples::folder(id) }).collect(),
         has_mesh: a.engine.has_mesh() && a.engine.revision == a.doc.revision,
         has_results: a.engine.has_results() && a.engine.revision == a.doc.revision,
     }
@@ -308,6 +310,13 @@ fn summary(st: State<St>) -> Option<flow_cli::engine::Summary> {
 async fn field(st: State<'_, St>, id: String, lines: Option<usize>) -> R<flow_cli::engine::NodalField> {
     let mut a = st.lock();
     guard(|| a.engine.field(&id, lines.unwrap_or(24)))
+}
+
+/// The smallest and largest value of every field (the results tree).
+#[tauri::command]
+async fn field_ranges(st: State<'_, St>) -> R<Vec<flow_cli::engine::FieldRange>> {
+    let mut a = st.lock();
+    guard(|| a.engine.field_ranges())
 }
 
 #[tauri::command]
@@ -718,7 +727,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            state, apply, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, summary, field, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update
+            state, apply, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, summary, field, field_ranges, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update
         ])
         .run(tauri::generate_context!())
         .expect("Datum Flow failed to start");

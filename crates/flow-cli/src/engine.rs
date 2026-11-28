@@ -42,6 +42,16 @@ pub struct NodalField {
     pub levels: Vec<f64>,
 }
 
+/// The smallest and largest value of one field (SI), for the results tree.
+#[derive(Clone, Debug, Serialize)]
+pub struct FieldRange {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub kind: &'static str,
+    pub min: f64,
+    pub max: f64,
+}
+
 /// One line of the values table.
 #[derive(Clone, Debug, Serialize)]
 pub struct ValueRow {
@@ -310,6 +320,16 @@ impl Engine {
         let [min, max] = fields::range(&v);
         Ok(NodalField { id: id.into(), name, kind, levels: if id == "stream" { fields::stream_levels(&v, lines.clamp(1, 200)) } else { vec![] }, values: v.iter().map(|x| *x as f32).collect(), min, max })
     }
+    /// The smallest and largest value of every field there is (temperature only with heat).
+    pub fn field_ranges(&mut self) -> R<Vec<FieldRange>> {
+        let psi = self.psi()?;
+        let (mesh, r) = self.need()?;
+        Ok(fields::FIELDS.iter().filter_map(|(id, name, kind)| {
+            let v = fields::nodal(mesh, &r.solved.state, id, Some(&psi))?;
+            let [min, max] = fields::range(&v);
+            Some(FieldRange { id, name, kind, min, max })
+        }).collect())
+    }
     /// Velocity arrows on a grid of about `count` points: x, y, u, v.
     pub fn arrows(&self, m: &Model, count: usize) -> R<Vec<[f32; 4]>> {
         let (mesh, r) = self.need()?;
@@ -429,6 +449,11 @@ mod tests {
         let psi = e.field("stream", 20).unwrap();
         assert!(psi.levels.len() == 20 && (psi.max - psi.min - 0.2 * 0.41).abs() < 1e-3);
         assert!(e.field("temperature", 0).unwrap_err().contains("no temperature") && e.field("nope", 0).is_err());
+        // Every field's range at once: the same as one by one, and no temperature without heat.
+        let ranges = e.field_ranges().unwrap();
+        assert!(ranges.len() == 6 && !ranges.iter().any(|r| r.id == "temperature"));
+        let speed = ranges.iter().find(|r| r.id == "speed").unwrap();
+        assert!(speed.min == f.min && speed.max == f.max && speed.kind == "speed");
         assert!(e.arrows(&m, 300).unwrap().len() > 200);
         assert_eq!(e.line(&m, 0).unwrap().len(), 201);
         assert!(e.line(&m, 9).is_err() && e.probes(&m).unwrap().len() == 2);

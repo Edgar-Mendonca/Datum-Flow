@@ -1,6 +1,7 @@
 // Title bar, quick access toolbar, Tell Me and the ribbon.
+import { showHintsAgain } from "./hint";
 import { For, Show, JSX, createSignal, createMemo, onMount } from "solid-js";
-import { act, out, tab, setTab, setBackstage, openMenu, Item, openDialog, closeDialog, theme, tool, asHole, M, sel, showGrid, setShowGrid, showNames, setShowNames, snapOn, setSnapOn, treeOpen, setTreeOpen, inspOpen, setInspOpen, bottomOpen, setBottomOpen, Tab, opts, saveOpts } from "./store";
+import { act, out, tab, setTab, setBackstage, openMenu, Item, openDialog, closeDialog, theme, tool, asHole, M, sel, showGrid, setShowGrid, showNames, setShowNames, snapOn, setSnapOn, treeOpen, setTreeOpen, inspOpen, setInspOpen, bottomOpen, setBottomOpen, Tab, opts, saveOpts, toast } from "./store";
 import { C, ALL_CMDS, cmd } from "./cmds";
 import { running, summary, showQuality } from "./sim";
 import { Icon } from "./ui";
@@ -159,11 +160,11 @@ export const Ribbon = () => (
       <G l="Zoom" h="zoom"><B big i="fit" l="Fit" run={C.fit} title="Show the whole model (F)" /><S><B i="zin" l="Zoom In" run={C.zoomIn} /><B i="zout" l="Zoom Out" run={C.zoomOut} /><B i="pan" l="Pan" on={tool() === "pan"} run={() => C.tool("pan")} /></S></G>
       <G l="Show" h="show"><S><Chk l="Grid" v={showGrid()} set={v => { setShowGrid(v); saveOpts({ ...opts(), grid: v }); }} /><Chk l="Edge names" v={showNames()} set={setShowNames} /></S>
         <S><Chk l="Model tree" v={treeOpen()} set={setTreeOpen} /><Chk l="Properties" v={inspOpen()} set={setInspOpen} /><Chk l="Bottom panel" v={bottomOpen()} set={setBottomOpen} /></S></G>
-      <G l="Panels" h="bottom"><S><B i="resid" l="Residuals" run={() => C.panel("residuals")} /><B i="monitor" l="Monitors" run={() => C.panel("monitors")} /></S><S><B i="wizard" l="Checks" run={() => C.panel("checks")} /><B i="messages" l="Messages" run={() => C.panel("messages")} /></S></G>
+      <G l="Panels" h="bottom"><S><B i="resid" l="Residuals" run={() => C.panel("residuals")} /><B i="monitor" l="Monitors" run={() => C.panel("monitors")} /></S><S><B i="wizard" l="Checks" run={() => C.panel("checks")} /><B i="messages" l="Messages" run={() => C.panel("messages")} /></S><S><B i="table" l="Tables" run={() => C.panel("tables")} title="Boundaries, probes, lines and monitors as tables to type into" /></S></G>
       <G l="Window" h="theme"><B big i="theme" l={`Theme: ${theme()}`} run={C.theme} /><S><B i="units" l="SI units" on={out()?.m.units === "SI"} run={() => C.units("SI")} /><B i="units" l="US units" on={out()?.m.units === "US"} run={() => C.units("US")} /></S></G>
     </Show>
     <Show when={tab() === "help"}>
-      <G l="Learn"><B big i="report" l="Getting Started" run={H.gettingStarted} /><B big i="list" l="Glossary" run={H.glossary} title="Simulation terms in plain words" /><B big i="keys" l="Shortcuts" run={H.shortcuts} /><S><B i="search" l="Tell Me" run={palette} /><B i="help" l="What Is This Tool?" run={H.allHelp} /></S></G>
+      <G l="Learn"><B big i="report" l="Getting Started" run={H.gettingStarted} /><B big i="list" l="Glossary" run={H.glossary} title="Simulation terms in plain words" /><B big i="keys" l="Shortcuts" run={H.shortcuts} /><S><B i="search" l="Tell Me" run={palette} /><B i="help" l="What Is This Tool?" run={H.allHelp} /><B i="info" l="Show Hints Again" run={() => { showHintsAgain(); toast("The hints will show again where they apply.", true); }} title="Bring back every hint card closed with Don't show again" /></S></G>
       <G l="Trust" h="verification"><B big i="verify" l="Verification" run={() => cmd("verification")} title="The cases with known answers this version was tested on" /></G>
       <G l="Datum Flow on GitHub"><B big i="github" l="GitHub" title="The project and its code" run={() => C.link()} /><B big i="tag" l="Releases" title="Every version and its change log" run={() => C.link("/releases")} /><B big i="bug" l="Report an Issue" run={() => C.link("/issues/new")} /></G>
       <G l="Updates" h="update"><B big i="upd" l="Check for Updates" run={() => setBackstage("about")} /><B big i="roadmap" l="Roadmap" run={() => setBackstage("roadmap")} /></G>

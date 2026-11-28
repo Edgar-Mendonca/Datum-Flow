@@ -70,7 +70,7 @@ export const C = {
   fit: () => fit(),
   zoomIn: () => zoomBy(1.25),
   zoomOut: () => zoomBy(0.8),
-  panel: (t: "residuals" | "monitors" | "checks" | "messages") => { setBottom(t); setBottomOpen(true); },
+  panel: (t: "residuals" | "monitors" | "checks" | "tables" | "messages") => { setBottom(t); setBottomOpen(true); },
   theme: () => setTheme(theme() === "auto" ? "light" : theme() === "light" ? "dark" : "auto"),
   snap: (on: boolean) => saveOpts({ ...opts(), snap: on }),
   // help

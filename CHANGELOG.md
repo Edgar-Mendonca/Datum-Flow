@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.6 — 2026-11-28
+
+The window learns from Datum Mesh: status at a glance, a results tree, tables you type into, hints that close, and examples in folders.
+
+- **Status badges.** Three badges above the view say how things stand: Model (ready, or how many things to fix), Solve (not solved, converged in n steps, stopped) and Balance (how well mass and heat balance). Each opens the place that explains it. They stay in view on every page.
+- **Results tree.** The model tree has a Results tab: how the solve ended, every field with its lowest and highest value, the monitors, probes and lines, and the balances. Click a field to show it.
+- **Tables.** A Tables tab in the bottom panel lists boundaries, probes, plot lines and monitors. Type into a cell and press Enter; Ctrl+Z undoes it. A value the engine refuses is shown with the reason and put back. Paste rows from a spreadsheet: the rows understood are added, and Messages says how many were left out.
+- **Checks you can act on.** Each finding in Checks shows its level and its fix; clicking one selects what it is about (a free edge, a boundary) and opens the right tab. The Checks tab runs the full check when opened.
+- **Hints.** Short hint cards over the view close with ×, or for good with "Don't show again". Help › Show Hints Again brings them back.
+- **Examples in folders.** File › Examples groups the examples (Flow in channels, Closed boxes, Heat) and has a search.
+- **Under the hood.** The cylinder benchmark is now also checked within the intervals of the 1996 paper (drag, lift, recirculation length, pressure difference), and the Grid Convergence Index is tested on all three worked examples of Celik et al. (2008). Two libraries the window uses were updated for security advisories. The engine for the sketcher (next release) is in, not yet in the window.
+
 ## 0.1.5 — 2026-11-18
 
 Arcs and rounded corners, smoother colours, readable streamlines, and reports whose tables flow over pages.

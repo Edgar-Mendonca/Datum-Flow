@@ -1,6 +1,6 @@
 {
-  "version": "0.1.5",
-  "date": "2026-11-18",
+  "version": "0.1.6",
+  "date": "2026-11-28",
   "checks": [
     {
       "tier": 1,
@@ -132,9 +132,9 @@
       "tolerance": 0.0001,
       "absolute": true,
       "pass": true,
-      "source": "Exact solution of Kovasznay (1948)",
-      "confirmed": "secondary sources",
-      "note": "Exact, but not a polynomial: the error is small, not round-off. The formula was checked for consistency (it satisfies continuity) and against later papers that quote it.",
+      "source": "Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c)",
+      "confirmed": "original paper",
+      "note": "Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.",
       "steps": []
     },
     {
@@ -147,7 +147,7 @@
       "tolerance": 0.1,
       "absolute": true,
       "pass": true,
-      "source": "Exact solution of Kovasznay (1948); formal orders 3 and 2",
+      "source": "Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) and Fig. 2 (R = 40); formal orders 3 and 2",
       "confirmed": "exact",
       "note": "An exact solution of the full equations. It is exponential, so it is checked by its rate of convergence rather than at round-off.",
       "steps": [
@@ -175,7 +175,7 @@
       "tolerance": 0.1,
       "absolute": true,
       "pass": true,
-      "source": "Exact solution of Kovasznay (1948); formal orders 3 and 2",
+      "source": "Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) and Fig. 2 (R = 40); formal orders 3 and 2",
       "confirmed": "exact",
       "note": "An exact solution of the full equations. It is exponential, so it is checked by its rate of convergence rather than at round-off.",
       "steps": [
@@ -280,6 +280,66 @@
     {
       "tier": 3,
       "case": "Cylinder in a channel, Re 20",
+      "quantity": "Drag coefficient, within the paper's interval",
+      "reference": 5.58,
+      "result": 5.579580520688441,
+      "error": 0.00041947931155927876,
+      "tolerance": 0.009999999999999787,
+      "absolute": true,
+      "pass": true,
+      "source": "Schäfer & Turek (1996), Table 3: the interval the authors estimated from all the groups' results",
+      "confirmed": "original paper",
+      "note": "Interval 5.57 to 5.59; on the fine mesh.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 20",
+      "quantity": "Lift coefficient, within the paper's interval",
+      "reference": 0.0107,
+      "result": 0.010685137837800859,
+      "error": 0.000014862162199140438,
+      "tolerance": 0.0002999999999999999,
+      "absolute": true,
+      "pass": true,
+      "source": "Schäfer & Turek (1996), Table 3: the interval the authors estimated from all the groups' results",
+      "confirmed": "original paper",
+      "note": "Interval 0.0104 to 0.011; on the fine mesh.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 20",
+      "quantity": "Length of the recirculation behind the cylinder (m), within the paper's interval",
+      "reference": 0.0847,
+      "result": 0.08455633786487599,
+      "error": 0.00014366213512401194,
+      "tolerance": 0.0005000000000000004,
+      "absolute": true,
+      "pass": true,
+      "source": "Schäfer & Turek (1996), Table 3: the interval the authors estimated from all the groups' results",
+      "confirmed": "original paper",
+      "note": "Interval 0.0842 to 0.0852; on the fine mesh.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 20",
+      "quantity": "Pressure difference, front to back (Pa), within the paper's interval",
+      "reference": 0.1174,
+      "result": 0.1175060112683557,
+      "error": 0.00010601126835570185,
+      "tolerance": 0.0001999999999999988,
+      "absolute": true,
+      "pass": true,
+      "source": "Schäfer & Turek (1996), Table 3: the interval the authors estimated from all the groups' results",
+      "confirmed": "original paper",
+      "note": "Interval 0.1172 to 0.1176; on the fine mesh.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 20",
       "quantity": "Drag coefficient",
       "reference": 5.57953523384,
       "result": 5.579580520688441,
@@ -287,9 +347,9 @@
       "tolerance": 0.0006299775333022541,
       "absolute": false,
       "pass": true,
-      "source": "Schäfer & Turek (1996), case 2D-1; reference values from the benchmark's results page",
+      "source": "Schäfer & Turek (1996), case 2D-1; reference value from the benchmark's results pages",
       "confirmed": "secondary sources",
-      "note": "The three meshes do not converge steadily, so the band is 3 × the largest change between meshes: 3.15e-4. Tolerance: twice that band. Coefficient = 2 F / (ρ U² D) with the mean inlet speed.",
+      "note": "The three meshes do not converge steadily, so the band is 3 × the largest change between meshes: 3.15e-4. Tolerance: twice that band. Coefficient = 2 F / (ρ U² D) with the mean inlet speed. The case's definitions were checked against the original paper; this ten-digit value comes from the authors' later reference computation, published on the benchmark's results pages, and lies inside the paper's interval.",
       "steps": [
         [
           0.017538253910204814,
@@ -315,7 +375,7 @@
       "tolerance": 0.03899326127548442,
       "absolute": false,
       "pass": true,
-      "source": "Schäfer & Turek (1996), case 2D-1; reference values from the benchmark's results page",
+      "source": "Schäfer & Turek (1996), case 2D-1; reference value from the benchmark's results pages",
       "confirmed": "secondary sources",
       "note": "The three meshes do not converge steadily, so the band is 3 × the largest change between meshes: 1.95e-2. Tolerance: twice that band. ",
       "steps": [
@@ -343,7 +403,7 @@
       "tolerance": 0.0003708961153159532,
       "absolute": false,
       "pass": true,
-      "source": "Schäfer & Turek (1996), case 2D-1; reference values from the benchmark's results page",
+      "source": "Schäfer & Turek (1996), case 2D-1; reference value from the benchmark's results pages",
       "confirmed": "secondary sources",
       "note": "Grid Convergence Index of the fine mesh 1.85e-4 (apparent order 13.43, extrapolated value 0.1174886). Tolerance: twice that band. ",
       "steps": [
@@ -1060,7 +1120,7 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.1.4",
+      "case": "Compared with 0.1.5",
       "quantity": "Values unchanged since the last release, of those compared",
       "reference": 47.0,
       "result": 47.0,
@@ -1068,20 +1128,19 @@
       "tolerance": 47.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.1.4",
+      "source": "Datum Flow 0.1.5",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
     }
   ],
   "not_verified": [
-    "The cylinder benchmark's reference values (Schäfer & Turek 1996) are still from secondary sources: the benchmark authors' own code and results pages. The pages of the paper that define the case and give its results (549–566) have not been checked.",
-    "Kovasznay's exact solution (1948) is checked for consistency (it satisfies the equations) and against later papers that quote it, not against the 1948 paper.",
+    "The cylinder benchmark's ten-digit reference values come from the benchmark authors' later reference computation (their results pages), not from the 1996 paper, which gives intervals; the case's definitions and the intervals were checked against the paper, and Datum Flow is checked against both.",
     "The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.",
     "Flows that are turbulent, time-dependent, compressible or three-dimensional: this version does not solve them.",
     "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 440.0,
+  "seconds": 452.0,
   "machine": "4 threads, linux x86_64"
 }

@@ -218,8 +218,8 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   await p.click('.ribbon .rb:has-text("Wall the Rest")'); await p.waitForTimeout(200);
   s3 = await state();
   check("Wall the Rest leaves no edge without a boundary", s3.edges.every(e => e.boundary !== 0) && s3.m.boundaries.length === 2);
-  await p.click('.bottom header button:has-text("Checks")'); await p.waitForTimeout(80);
-  check("the Checks panel says every edge has a boundary", (await text(".bottom")).includes("Every edge has a boundary"));
+  await p.click('.bottom header button:has-text("Checks")'); await p.waitForTimeout(500);
+  check("the Checks panel runs the engine's check when opened: no edge is left without a boundary, and what is still missing", !(await text(".bottom")).includes("no boundary") && (await text(".bottom")).includes("There is no outlet"), await text(".bottom"));
   await hear(); await shot("06-boundaries");
   // Heat: a temperature without Heat is flagged; with Heat on it can be set.
   await tab("Physics"); await p.click('.ribbon .rb:has-text("Heat") >> nth=0'); await p.waitForTimeout(150);
@@ -270,7 +270,11 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   // ---------- mesh, checks, solve and results, through the real engine
   const images = path.join(__dirname, "../docs/images");
   fs.mkdirSync(images, { recursive: true });
-  const site = async n => { await p.evaluate(() => document.querySelector("#toast")?.click()); await p.mouse.move(700, 600); await p.waitForTimeout(120); await p.screenshot({ path: path.join(images, n + ".png") }); };
+  const site = async n => { await p.evaluate(() => document.querySelector("#toast")?.click()); await p.mouse.move(700, 600); await p.waitForTimeout(120);
+    // The site's pictures show the results, not the post-solve hint over them.
+    await p.evaluate(() => document.querySelectorAll('[data-hint="results-tip"]').forEach(e => { e.style.visibility = "hidden"; }));
+    await p.screenshot({ path: path.join(images, n + ".png") });
+    await p.evaluate(() => document.querySelectorAll('[data-hint="results-tip"]').forEach(e => { e.style.visibility = ""; })); };
   const openExample = async title => {
     await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
     await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
@@ -572,6 +576,135 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   check("changing the physics drops the results and their legend", !(await state()).has_results && (await p.locator(".sleg").count()) === 0);
   await p.keyboard.press("Control+z"); await p.keyboard.press("Control+s"); await p.waitForTimeout(200);
 
+
+  // ---------- 0.1.6: from Datum Mesh: examples in folders, badges, results tree, hints, tables, checks panel
+  {
+  await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  const folders = await p.evaluate(() => [...document.querySelectorAll(".exfolder")].map(h => h.childNodes[1]?.textContent));
+  check("the examples are in folders: Flow in channels, Closed boxes, Heat", folders.join(",") === "Flow in channels,Closed boxes,Heat", folders.join(","));
+  await p.fill(".exsearch", "heated"); await p.waitForTimeout(120);
+  const found = await p.evaluate(() => [...document.querySelectorAll(".recent.examples tr b")].map(b => b.textContent));
+  check("the example search keeps the examples with every word typed, in their folder", found.length === 4 && found.every(t => t.startsWith("Heated cavity")) && (await p.locator(".exfolder").count()) === 1 && (await text(".exfolder")).includes("Heat"), found.join(","));
+  await p.fill(".exsearch", "lid cavity"); await p.waitForTimeout(120);
+  check("several words narrow it further", (await p.locator(".recent.examples tr").count()) === 2 && (await text(".exfolder")).includes("Closed boxes"));
+  await shot("27-examples-search"); await hear();
+  await p.fill(".exsearch", "zzz"); await p.waitForTimeout(80);
+  check("a search that finds nothing says so", (await text(".bs .home")).includes("No example matches"));
+  await p.fill(".exsearch", ""); await p.waitForTimeout(80);
+  await p.click('.recent.examples tr:has-text("Flow past a cylinder")'); await p.waitForTimeout(350);
+  const badge = id => text(`.stbar [data-badge="${id}"]`);
+  check("the status badges say Model ready, Not solved, Not checked", (await badge("model")).includes("Ready") && (await badge("solve")).includes("Not solved") && (await badge("balance")).includes("Not checked")
+    && (await p.locator('.stb.none[data-badge="solve"]').count()) === 1, [await badge("model"), await badge("solve"), await badge("balance")].join(" | "));
+  await p.click('[data-ttab="results"]'); await p.waitForTimeout(80);
+  check("the Results tab of the tree says there are no results yet", (await text(".tree")).includes("No results yet"));
+  await p.click('[data-ttab="model"]');
+  await run("Solve"); await solved(); await p.waitForTimeout(400);
+  check("after the solve: Converged in n, and the mass balance", /Converged in \d+/.test(await badge("solve")) && (await p.locator('.stb.ok[data-badge="solve"]').count()) === 1
+    && /mass [\d.e−-]+ %/.test(await badge("balance")) && (await p.locator('.stb.ok[data-badge="balance"]').count()) === 1, [await badge("solve"), await badge("balance")].join(" | "));
+  check("a post-solve hint says how to read the results", (await p.locator('[data-hint="results-tip"]').count()) === 1);
+  await p.click('[data-hint="results-tip"] .btn'); await p.waitForTimeout(150);
+  const rtree = await text(".tree");
+  const sr = await ask("field_ranges");
+  const sp = sr.ok.find(r => r.id === "speed"), pr = sr.ok.find(r => r.id === "pressure");
+  check("the hint's button opens the Results tree: how the solve ended, iterations and time", (await p.locator('[data-ttab="results"].on').count()) === 1 && /Converged\s+\d+ it\. · [\d.]+ s/.test(rtree), rtree.slice(0, 200));
+  check("the results tree lists each field with its largest value (and lowest for signed ones), in display units",
+    sr.ok.length === 6 && new RegExp(`Speed\\s+up to ${sp.max.toPrecision(3).replace(".", "\\.").slice(0, 4)}`).test(rtree) && /Pressure\s+-?[\d.e−-]+ Pa to [\d.]+ Pa/.test(rtree) && !rtree.includes("Temperature"), `${rtree.slice(0, 600)} | ${JSON.stringify(sp)}`);
+  check("and the monitors' final values, the probes and lines, and the mass balance", ["Drag on the cylinder", "Lift on the cylinder", "Probes and lines", "Front of the cylinder", "Mass balance", "Values"].every(w => rtree.includes(w)), rtree);
+  await shot("28-results-tree"); await hear();
+  await p.click('.rtree .ti:has-text("Pressure")'); await p.waitForTimeout(300);
+  check("a field in the results tree shows it in the view", (await state()).m.view.field === "pressure" && (await p.locator('.rtree .ti.on:has-text("Pressure")').count()) === 1 && (await p.locator(".side button.on").innerText()).toLowerCase().includes("results"));
+  await p.click('.rtree .ti:has-text("Speed")'); await p.waitForTimeout(200);
+  await shot("29-badges-solved");
+  await p.click('[data-badge="balance"]'); await p.waitForTimeout(400);
+  check("Balance opens the Values page", (await p.locator(".pgview").count()) === 1 && (await text(".pgview")).includes("Drag on the cylinder"));
+  await p.click('[data-badge="model"]'); await p.waitForTimeout(400);
+  check("Model opens the Checks page", (await text(".pgview")).includes("Reynolds number"));
+  await p.click('[data-badge="solve"]'); await p.waitForTimeout(250);
+  check("Solve opens the Solve view", (await p.locator(".pgview").count()) === 0 && (await p.locator(".side button.on").innerText()).toLowerCase().includes("solve"));
+  // Hints: × for now, Don't show again for good, Help › Show Hints Again.
+  check("the post-solve hint is still there until closed", (await p.locator('[data-hint="results-tip"]').count()) === 1);
+  await p.click('[data-hint="results-tip"] .hoff'); await p.waitForTimeout(80);
+  check("Don't show again closes a hint for good (kept in the window's storage)", (await p.locator('[data-hint="results-tip"]').count()) === 0 && (await p.evaluate(() => localStorage.getItem("datum-flow-hints-off"))).includes("results-tip"));
+  await rb("Help", "Show Hints Again");
+  check("Help › Show Hints Again brings it back", (await p.locator('[data-hint="results-tip"]').count()) === 1 && (await p.evaluate(() => localStorage.getItem("datum-flow-hints-off"))) === "[]");
+  await p.click('[data-hint="results-tip"] .hhead .x'); await p.waitForTimeout(80);
+  check("× closes it for now, without storing", (await p.locator('[data-hint="results-tip"]').count()) === 0 && (await p.evaluate(() => localStorage.getItem("datum-flow-hints-off"))) === "[]");
+
+  // Tables: typed in place, each change an edit (undoable), refusals from the engine.
+  await p.click('.bottom [data-btab="tables"]'); await p.waitForTimeout(150);
+  const bt = await state();
+  const cells = sel => p.evaluate(s => [...document.querySelectorAll(s)].map(e => e.value), sel);
+  const bi = name => bt.m.boundaries.findIndex(b => b.name === name);
+  const brow = name => `[data-table="boundaries"] tbody tr >> nth=${bi(name)}`;
+  check("Tables lists the boundaries with their names, kinds and values", (await p.locator('[data-table="boundaries"] tbody tr').count()) === bt.m.boundaries.length && (await cells('[data-table="boundaries"] td:first-child input')).join(",") === bt.m.boundaries.map(b => b.name).join(",")
+    && (await cells('[data-table="boundaries"] td:nth-child(2) select')).join(",") === bt.m.boundaries.map(b => b.kind.type).join(","));
+  await shot("30-tables-boundaries"); await hear();
+  const inletCell = brow("Inlet");
+  const speedIn = p.locator(`${inletCell} >> td.n input >> nth=0`);
+  check("the inlet's speed is shown in display units", (await speedIn.inputValue()) === "0.2", await speedIn.inputValue());
+  await speedIn.fill("0.25"); await speedIn.press("Enter"); await p.waitForTimeout(250);
+  check("typing a speed and Enter changes the model through the engine", (await state()).m.boundaries.find(b => b.name === "Inlet").kind.speed === 0.25);
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+  check("Undo takes the table's change back", (await state()).m.boundaries.find(b => b.name === "Inlet").kind.speed === 0.2 && (await p.locator(`${inletCell} >> td.n input >> nth=0`).inputValue()) === "0.2");
+  const sp2 = p.locator(`${inletCell} >> td.n input >> nth=0`);
+  await sp2.fill("-1"); await sp2.press("Enter"); await p.waitForTimeout(300);
+  check("an impossible value is refused with the engine's reason, and the cell shows the model's value again", (await toastText()).includes("cannot be negative") && (await state()).m.boundaries.find(b => b.name === "Inlet").kind.speed === 0.2 && (await p.locator(`${inletCell} >> td.n input >> nth=0`).inputValue()) === "0.2", await toastText());
+  const nm = p.locator(brow("Outlet")).locator("input").first();
+  await nm.fill("Exit"); await nm.press("Enter"); await p.waitForTimeout(250);
+  check("a boundary renamed in its cell", (await state()).m.boundaries[bi("Outlet")].name === "Exit");
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(200);
+  const wk = p.locator(brow("Outlet")).locator("select").first();
+  await wk.selectOption("wall"); await p.waitForTimeout(250);
+  check("the kind changes from its list", (await state()).m.boundaries.find(b => b.name === "Outlet").kind.type === "wall");
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(200);
+  // Probes: edit, delete, paste from a sheet.
+  await p.click('.tbsub:has-text("Probes")'); await p.waitForTimeout(100);
+  const np0 = (await state()).m.probes.length;
+  const px = p.locator('[data-table="probes"] tbody tr >> nth=0').locator("td.n input").first();
+  await px.fill("0.3"); await px.press("Enter"); await p.waitForTimeout(250);
+  check("a probe's x typed in its cell", (await state()).m.probes[0].x === 0.3);
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(200);
+  await p.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: { readText: async () => window.__clip, writeText: async () => {} }, configurable: true }); window.__clip = "Name\tx\ty\nPaste A\t0.5\t0.2\nnot a row\n0.6\t0.15\n"; });
+  await p.click('.tbbar .btn:has-text("Paste from a sheet")'); await p.waitForTimeout(300);
+  const pp = (await state()).m.probes;
+  check("Paste from a sheet adds the probes it understands, named or numbered", pp.length === np0 + 2 && pp[np0].name === "Paste A" && pp[np0].x === 0.5 && pp[np0 + 1].name === `Probe ${np0 + 2}` && pp[np0 + 1].y === 0.15, JSON.stringify(pp));
+  await p.click('.bottom [data-btab="messages"]'); await p.waitForTimeout(80);
+  check("and Messages says how many rows were left out", (await text(".bottom .msgs")).includes("2 probes; 2 rows not understood, left out"), (await text(".bottom .msgs")).slice(0, 200));
+  await p.click('.bottom [data-btab="tables"]'); await p.waitForTimeout(80);
+  await p.click('[data-table="probes"] tbody tr >> nth=-1 >> .tbdel'); await p.waitForTimeout(200);
+  check("× deletes a row", (await state()).m.probes.length === np0 + 1);
+  await p.click('.tbsub:has-text("Lines")'); await p.waitForTimeout(100);
+  const nl0 = (await state()).m.lines.length;
+  await p.evaluate(() => { window.__clip = "x1;y1;x2;y2\nAcross;0.5;0;0.5;0.41\n"; });
+  await p.click('.tbbar .btn:has-text("Paste from a sheet")'); await p.waitForTimeout(300);
+  const ll = (await state()).m.lines;
+  check("lines paste too (semicolons as well as tabs)", ll.length === nl0 + 1 && ll[nl0].name === "Across" && ll[nl0].b[1] === 0.41, JSON.stringify(ll[nl0]));
+  await p.click('.tbsub:has-text("Monitors")'); await p.waitForTimeout(100);
+  check("Monitors lists what is watched and where", (await p.locator('[data-table="monitors"] tbody tr').count()) === (await state()).m.monitors.length && (await cells('[data-table="monitors"] td:first-child input')).includes("Drag on the cylinder") && (await cells('[data-table="monitors"] td:nth-child(2) select')).includes("drag"));
+  await p.click('.tbsub:has-text("Boundaries")');
+  // The model-check panel: findings with their level and fix; a click selects what it is about.
+  await p.click('.tree [data-ttab="model"]');
+  await p.click('.tree .ti:has-text("Outlet")'); await p.keyboard.press("Delete"); await p.waitForTimeout(250);
+  await p.click('.bottom [data-btab="checks"]'); await p.waitForTimeout(600);
+  const ck = await text(".bottom .schecks");
+  check("the Checks tab runs the engine's check when opened, each finding with its fix", ck.includes("no boundary") && (await p.locator(".bottom .scheck.error").count()) >= 1 && (await p.locator(".bottom .scheck.error i").first().getAttribute("title")) === "Must be fixed", ck.slice(0, 300));
+  check("the Model badge counts what must be fixed", /\d+ to fix/.test(await badge("model")) && (await p.locator('.stb.bad[data-badge="model"]').count()) === 1, await badge("model"));
+  await p.click('.bottom .scheck.error:has-text("no boundary")'); await p.waitForTimeout(200);
+  check("a finding about a free edge selects that edge", /^EDGE$/m.test(await text(".insp")) && (await text(".insp")).includes("Channel · side") && (await p.locator('.tabs button.on').innerText()).includes("Physics"), (await text(".insp")).slice(0, 120));
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+  // ? cards for the new parts
+  for (const [where, words] of [[".stbar .help", "Status badges"], ['.tree .help', "Results tree"]]) {
+    if (where === ".tree .help") await p.click('[data-ttab="results"]');
+    await p.click(where); await p.waitForTimeout(100);
+    check(`a ? card explains the ${words.toLowerCase()}`, (await text(".dlg")).includes(words), (await text(".dlg")).slice(0, 80));
+    await p.keyboard.press("Escape"); await p.waitForTimeout(60);
+  }
+  await p.click('[data-ttab="model"]');
+  await p.click('.side button:has-text("Geometry")'); await p.waitForTimeout(100);
+  await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
+
+  }
 
   // ---------- themes
   await p.click(".theme"); await p.waitForTimeout(100); // light → dark

@@ -14,7 +14,7 @@ use std::io::{BufRead, Write};
 /// What the shell adds to the engine's `Out` (src-tauri/src/main.rs `Out`), kept in step by hand.
 fn state(doc: &Doc, path: &Option<String>, saved: u64, notes: &[String], eng: &Engine) -> Value {
     let mut v = serde_json::to_value(wire::out(doc)).expect("state");
-    let named = |id: &str, title: &str, about: &str| json!({ "id": id, "title": title, "about": about });
+    let named = |id: &str, title: &str, about: &str| json!({ "id": id, "title": title, "about": about, "folder": examples::folder(id) });
     let o = v.as_object_mut().expect("an object");
     o.insert("path".into(), json!(path));
     o.insert("file".into(), json!(path.as_ref().and_then(|p| p.rsplit(['/', '\\']).next()).map(|f| f.trim_end_matches(".dflow").to_string()).unwrap_or_else(|| doc.m.name.clone())));
@@ -94,6 +94,7 @@ fn bridge() {
             }
             "summary" => Ok(json!(if eng.revision == doc.revision { eng.summary() } else { None })),
             "field" => eng.field(args["id"].as_str().unwrap_or(""), args["lines"].as_u64().unwrap_or(24) as usize).map(|v| json!(v)),
+            "field_ranges" => eng.field_ranges().map(|v| json!(v)),
             "arrows" => eng.arrows(&doc.m, args["count"].as_u64().unwrap_or(400) as usize).map(|v| json!(v)),
             "probe" => eng.probe(args["x"].as_f64().unwrap_or(f64::NAN), args["y"].as_f64().unwrap_or(f64::NAN)).map(|v| json!(v)),
             "probes" => eng.probes(&doc.m).map(|v| json!(v)),

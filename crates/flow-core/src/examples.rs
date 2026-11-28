@@ -19,6 +19,19 @@ pub const EXAMPLES: [(&str, &str, &str); 11] = [
     ("empty", "Empty model", "A blank drawing."),
 ];
 
+/// The folders of File › Examples, in order.
+pub const FOLDERS: [&str; 3] = ["Flow in channels", "Closed boxes", "Heat"];
+
+/// The folder an example belongs to ("" for the empty model).
+pub fn folder(id: &str) -> &'static str {
+    match id {
+        "channel" | "cylinder" | "step" => FOLDERS[0],
+        "cavity-100" | "cavity-1000" => FOLDERS[1],
+        "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heatsink" => FOLDERS[2],
+        _ => "",
+    }
+}
+
 /// The templates of the Geometry tab: (id, title).
 pub const TEMPLATES: [(&str, &str); 5] = [("channel", "Channel"), ("cavity-100", "Cavity"), ("step", "Step"), ("cylinder", "Cylinder in a channel"), ("heated-1e4", "Heated box")];
 
@@ -220,6 +233,8 @@ mod tests {
             assert!(notes.is_empty() && back == m, "{title}: {notes:?}");
         }
         assert!(TEMPLATES.iter().all(|(id, _)| example(id).is_some()) && example("nope").is_none());
+        // Every example but the empty one sits in a folder of File › Examples.
+        assert!(EXAMPLES.iter().all(|(id, _, _)| (*id == "empty") == folder(id).is_empty()));
     }
     #[test]
     fn the_benchmark_numbers_are_exact() {
