@@ -2,8 +2,9 @@
 // typed into as a sheet is. Every change goes to the engine as an ordinary edit (undoable; an
 // impossible value is refused with the engine's reason); nothing here calculates. Paste from a
 // sheet adds probes or lines copied from a spreadsheet.
-import { For, Show, createSignal, JSX } from "solid-js";
-import { out, M, act, toast, say, toU, fromU, ulabel, setSel, sel, KIND_NAME } from "./store";
+import { For, Show, JSX } from "solid-js";
+import { tableSub, setTableSub, out, M, act, toast, say, toU, fromU, ulabel, setSel, sel, KIND_NAME } from "./store";
+import { ParamsTable, drivenBy } from "./params";
 import { num, Boundary, BcKind, HeatBc, Monitor, MonitorKind, Probe, Line } from "./api";
 
 /** A typed number in the shown units, or null when it is not one. */
@@ -15,8 +16,8 @@ const Cell = (p: { v: string; set: (s: string) => unknown; title?: string; num?:
     onChange={e => { const el = e.currentTarget, s = el.value; if (s !== p.v) Promise.resolve(p.set(s)).then(() => { el.value = p.v; }); }} />;
 // (After the engine answers, the cell shows the model's value again: the new one, or the old one
 //  when the change was refused.)
-const NumCell = (p: { kind: string; v: number; set: (si: number) => unknown; disabled?: boolean }) =>
-  <Cell num v={num(toU(p.kind, p.v), 6)} disabled={p.disabled} set={s => { const x = typed(s); if (x === null) return toast("Type a number."); return p.set(fromU(p.kind, x)); }} />;
+const NumCell = (p: { kind: string; v: number; set: (si: number) => unknown; disabled?: boolean; by?: string }) =>
+  <Cell num v={num(toU(p.kind, p.v), 6)} disabled={p.disabled || !!drivenBy(p.by ?? "")} title={drivenBy(p.by ?? "") ? `Set by parameters: = ${drivenBy(p.by ?? "")}` : undefined} set={s => { const x = typed(s); if (x === null) return toast("Type a number."); return p.set(fromU(p.kind, x)); }} />;
 
 // ---------------------------------------------------------------- boundaries
 const KINDS: BcKind["type"][] = ["inlet", "outlet", "wall", "symmetry"];
@@ -29,14 +30,14 @@ const Boundaries = () => <table class="tbl tbtab" data-table="boundaries"><thead
   <tbody><For each={M().boundaries}>{b => <tr classList={{ on: sel().kind === "boundary" && (sel() as { id: number }).id === b.id }} onClick={() => setSel({ kind: "boundary", id: b.id })}>
     <td><Cell v={b.name} set={s => setB(b, { name: s })} /></td>
     <td><select value={b.kind.type} onChange={e => setB(b, { kind: fresh(e.currentTarget.value as BcKind["type"], b.kind) })}><For each={KINDS}>{k => <option value={k} selected={k === b.kind.type}>{KIND_NAME[k]}</option>}</For></select></td>
-    <td class="n">{b.kind.type === "inlet" ? <span class="tbpair"><NumCell kind="speed" v={b.kind.speed} set={v => setB(b, { kind: { ...(b.kind as Extract<BcKind, { type: "inlet" }>), speed: v } })} /><i>{ulabel("speed")} mean</i></span>
-      : b.kind.type === "outlet" ? <span class="tbpair"><NumCell kind="pressure" v={b.kind.pressure} set={v => setB(b, { kind: { type: "outlet", pressure: v } })} /><i>{ulabel("pressure")}</i></span>
-      : b.kind.type === "wall" ? <span class="tbpair"><NumCell kind="speed" v={b.kind.u[0]} set={v => setB(b, { kind: { type: "wall", u: [v, (b.kind as Extract<BcKind, { type: "wall" }>).u[1]] } })} /><NumCell kind="speed" v={b.kind.u[1]} set={v => setB(b, { kind: { type: "wall", u: [(b.kind as Extract<BcKind, { type: "wall" }>).u[0], v] } })} /><i>{ulabel("speed")}</i></span>
+    <td class="n">{b.kind.type === "inlet" ? <span class="tbpair"><NumCell kind="speed" by={`bc:${b.id}.speed`} v={b.kind.speed} set={v => setB(b, { kind: { ...(b.kind as Extract<BcKind, { type: "inlet" }>), speed: v } })} /><i>{ulabel("speed")} mean</i></span>
+      : b.kind.type === "outlet" ? <span class="tbpair"><NumCell kind="pressure" by={`bc:${b.id}.pressure`} v={b.kind.pressure} set={v => setB(b, { kind: { type: "outlet", pressure: v } })} /><i>{ulabel("pressure")}</i></span>
+      : b.kind.type === "wall" ? <span class="tbpair"><NumCell kind="speed" by={`bc:${b.id}.ux`} v={b.kind.u[0]} set={v => setB(b, { kind: { type: "wall", u: [v, (b.kind as Extract<BcKind, { type: "wall" }>).u[1]] } })} /><NumCell kind="speed" by={`bc:${b.id}.uy`} v={b.kind.u[1]} set={v => setB(b, { kind: { type: "wall", u: [(b.kind as Extract<BcKind, { type: "wall" }>).u[0], v] } })} /><i>{ulabel("speed")}</i></span>
       : <span class="muted">no flow across</span>}</td>
     <td><select disabled={!M().physics.heat} title={M().physics.heat ? "" : "Turn heat on (Physics) to set temperatures and heat fluxes"} onChange={e => setB(b, { heat: heatOf(e.currentTarget.value as HeatBc["type"], b.heat) })}>
       <For each={[["insulated", "Insulated"], ["temperature", "Temperature"], ["flux", "Heat flux"]] as const}>{([k, l]) => <option value={k} selected={k === b.heat.type}>{l}</option>}</For></select></td>
-    <td class="n">{b.heat.type === "temperature" ? <span class="tbpair"><NumCell kind="temp" disabled={!M().physics.heat} v={b.heat.t} set={v => setB(b, { heat: { type: "temperature", t: v } })} /><i>{ulabel("temp")}</i></span>
-      : b.heat.type === "flux" ? <span class="tbpair"><NumCell kind="flux" disabled={!M().physics.heat} v={b.heat.q} set={v => setB(b, { heat: { type: "flux", q: v } })} /><i>{ulabel("flux")}</i></span> : <span class="muted">—</span>}</td>
+    <td class="n">{b.heat.type === "temperature" ? <span class="tbpair"><NumCell kind="temp" by={`bc:${b.id}.t`} disabled={!M().physics.heat} v={b.heat.t} set={v => setB(b, { heat: { type: "temperature", t: v } })} /><i>{ulabel("temp")}</i></span>
+      : b.heat.type === "flux" ? <span class="tbpair"><NumCell kind="flux" by={`bc:${b.id}.q`} disabled={!M().physics.heat} v={b.heat.q} set={v => setB(b, { heat: { type: "flux", q: v } })} /><i>{ulabel("flux")}</i></span> : <span class="muted">—</span>}</td>
     <td class="n" classList={{ bad: !b.edges.length }}>{b.edges.length}</td></tr>}</For></tbody></table>;
 
 // ---------------------------------------------------------------- probes, lines, monitors
@@ -104,8 +105,8 @@ const paste = async (what: "probes" | "lines") => {
   if (ok) say(`Pasted from a sheet: ${rows.length} ${what === "probes" ? "probe" : "line"}${rows.length === 1 ? "" : "s"}${skipped ? `; ${skipped} row${skipped === 1 ? "" : "s"} not understood, left out` : ""}.`, skipped ? "warn" : "info");
 };
 
-const SUB: [string, string, () => JSX.Element][] = [["boundaries", "Boundaries", Boundaries], ["probes", "Probes", Probes], ["lines", "Lines", Lines], ["monitors", "Monitors", Monitors]];
-const [sub, setSub] = createSignal("boundaries");
+const SUB: [string, string, () => JSX.Element][] = [["params", "Parameters", () => ParamsTable()], ["boundaries", "Boundaries", Boundaries], ["probes", "Probes", Probes], ["lines", "Lines", Lines], ["monitors", "Monitors", Monitors]];
+const [sub, setSub] = [tableSub, setTableSub];
 export const Tables = () => (
   <Show when={out()} fallback={<p class="muted tbnone">Open or start a model first.</p>}>
     <div class="tbwrap">
@@ -116,7 +117,7 @@ export const Tables = () => (
         <span class="muted small">Type into a cell and press Enter. Values in the model's units ({M().units}).</span>
       </div>
       <div class="tbscroll"><For each={SUB}>{([k, , C]) => <Show when={sub() === k}>{C()}</Show>}</For>
-        <Show when={!(M() as unknown as Record<string, unknown[]>)[sub()].length}><p class="muted tbnone">{sub() === "boundaries" ? "No boundaries yet: Physics › Inlet, Outlet, Wall or Symmetry." : sub() === "probes" ? "No probes yet: Results › Probe, or paste rows of x and y." : sub() === "lines" ? "No plot lines yet: Results › Line Plot, or paste rows of x₁, y₁, x₂, y₂." : "No monitors yet: add them in Results (on the right)."}</p></Show>
+        <Show when={sub() !== "params" && !(M() as unknown as Record<string, unknown[]>)[sub()].length}><p class="muted tbnone">{sub() === "boundaries" ? "No boundaries yet: Physics › Inlet, Outlet, Wall or Symmetry." : sub() === "probes" ? "No probes yet: Results › Probe, or paste rows of x and y." : sub() === "lines" ? "No plot lines yet: Results › Line Plot, or paste rows of x₁, y₁, x₂, y₂." : "No monitors yet: add them in Results (on the right)."}</p></Show>
       </div>
     </div>
   </Show>

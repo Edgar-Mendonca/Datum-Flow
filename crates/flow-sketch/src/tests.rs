@@ -208,3 +208,28 @@ fn a_finished_sketch_opens_again_with_its_dimensions_and_boundaries() {
     assert_eq!(d.m.shapes[0].geom.bounds(), was);
     assert!(d.m.sketch.is_none());
 }
+
+#[test]
+fn parameters_drive_sketch_dimensions_and_keep_the_boundaries() {
+    use flow_core::doc::Doc;
+    use flow_core::params::{Param, Use};
+    let mut d = Doc::new(flow_core::examples::channel());
+    let mut sm = SketchMode::open(&d.m).unwrap();
+    sm.session.apply(Cmd::Dimension { kind: s("length"), ids: vec![s("Bottom")], value: None }).unwrap();
+    let dim = sm.session.sk.constraints.last().unwrap().id.clone();
+    d.apply(sm.finish(&d.m).unwrap().0).unwrap();
+    let t = dim_targets(&d.m);
+    assert_eq!(t.len(), 1);
+    assert_eq!(t[0].id, format!("dim:{dim}"));
+    assert!((t[0].value - 0.1).abs() < 1e-12 && t[0].kind == "len" && t[0].label.contains("Bottom"), "{t:?}");
+    d.apply(flow_core::Op::SetParams { params: vec![Param { name: s("L"), value: 0.3, kind: s("len"), note: String::new() }], uses: vec![Use { target: t[0].id.clone(), expr: s("L")}] }).unwrap();
+    let m = with_params(&d.m).unwrap();
+    let b = m.shapes[0].geom.bounds();
+    assert!((b[2] - b[0] - 0.3).abs() < 1e-9, "{b:?}");
+    let names = |m: &flow_core::model::Model| m.boundaries.iter().map(|b| b.edges.iter().map(|e| m.shapes.iter().find(|s| s.id == e.shape).unwrap().edges[e.edge as usize].clone()).collect::<Vec<_>>()).collect::<Vec<_>>();
+    assert_eq!(names(&m), names(&d.m));
+    // Through a sweep's value too.
+    let m2 = with_params(&flow_core::params::with_value(&d.m, "L", 0.15).unwrap()).unwrap();
+    assert!((m2.shapes[0].geom.bounds()[2] - 0.15).abs() < 1e-9);
+    assert!(with_params(&flow_core::params::with_value(&d.m, "L", -1.0).unwrap()).is_err());
+}

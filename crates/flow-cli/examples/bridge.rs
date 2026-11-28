@@ -32,6 +32,7 @@ fn bridge() {
     let (mut doc, mut path, mut saved, mut notes) = (Doc::new(examples::example("empty").expect("empty")), None::<String>, 0u64, Vec::<String>::new());
     let mut eng = Engine::default();
     let mut sketch: Option<flow_sketch::SketchMode> = None;
+    let mut table: Option<flow_cli::sweep::Table> = None;
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     for line in stdin.lock().lines() {
@@ -43,7 +44,7 @@ fn bridge() {
             "apply" => {
                 let op: Op = serde_json::from_value(args["op"].clone()).map_err(|e| format!("That edit could not be read: {e}"))?;
                 let (keep, before) = (keeps_results(&op), doc.revision);
-                doc.apply(op)?;
+                flow_cli::sweep::edit(&mut doc, op)?;
                 if doc.revision != before {
                     if keep && eng.revision == before { eng.revision = doc.revision } else if !keep { eng.invalidate() }
                 }
@@ -53,7 +54,7 @@ fn bridge() {
                 flow_cli::sketch::Reply::View(v) => Ok(v),
                 flow_cli::sketch::Reply::Closed => Ok(Value::Null),
                 flow_cli::sketch::Reply::Finish(op, lost) => {
-                    doc.apply(op)?;
+                    flow_cli::sweep::edit(&mut doc, op)?;
                     eng.invalidate();
                     sketch = None;
                     notes.extend(flow_cli::sketch::lost_note(&lost));
@@ -66,6 +67,7 @@ fn bridge() {
                 let m = examples::example(args["id"].as_str().unwrap_or("")).ok_or("That example does not exist.")?;
                 doc = Doc::new(m);
                 sketch = None;
+                table = None;
                 eng.invalidate();
                 (path, saved, notes) = (None, 0, vec![]);
                 Ok(state(&doc, &path, saved, &notes, &eng))
@@ -75,6 +77,7 @@ fn bridge() {
                 let (m, mut n, results) = file::read_all(args["text"].as_str().ok_or("No file was given.")?)?;
                 doc = Doc::new(m);
                 sketch = None;
+                table = None;
                 eng.invalidate();
                 if let Some(r) = results {
                     if let Err(e) = eng.from_file(&doc.m, &r, doc.revision) { n.push(e); }
@@ -106,6 +109,18 @@ fn bridge() {
                 let summary = eng.solve_now(&doc.m, doc.revision, &mut |p| { progress.push(json!(p)); (progress.len() as u64) < stop_after })?;
                 Ok(json!({ "progress": progress, "summary": summary, "out": state(&doc, &path, saved, &notes, &eng) }))
             }
+            "targets" => Ok(json!(flow_cli::sweep::targets(&doc.m))),
+            // The sweep's worker thread and its events, in one answer (as "solve").
+            "sweep" => {
+                let stop_after = args["stop_after"].as_u64().unwrap_or(u64::MAX);
+                let mut progress = vec![];
+                let r = flow_cli::sweep::run(&doc.m, &mut |p| { if p.row.is_some() || p.iteration == 0 { progress.push(json!(p)); } p.done < stop_after as usize });
+                Ok(match r {
+                    Ok(t) => { table = Some(t.clone()); json!({ "progress": progress, "table": t }) }
+                    Err(e) => json!({ "progress": progress, "error": e }),
+                })
+            }
+            "sweep_table" => Ok(json!(table)),
             "summary" => Ok(json!(if eng.revision == doc.revision { eng.summary() } else { None })),
             "field" => eng.field(args["id"].as_str().unwrap_or(""), args["lines"].as_u64().unwrap_or(24) as usize).map(|v| json!(v)),
             "field_ranges" => eng.field_ranges().map(|v| json!(v)),
@@ -116,6 +131,7 @@ fn bridge() {
             "values" => eng.values(&doc.m).map(|v| json!(v)),
             "export_text" => match args["what"].as_str().unwrap_or("") {
                 "vtu" => eng.vtu(),
+                "sweep" => table.as_ref().map(flow_cli::sweep::csv).ok_or_else(|| "Run a sweep first.".to_string()),
                 "probes" => eng.probes_csv(&doc.m),
                 "line" => eng.line_csv(&doc.m, args["index"].as_u64().unwrap_or(0) as usize),
                 _ => Err("That export does not exist.".into()),

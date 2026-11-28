@@ -740,6 +740,84 @@ fn same_shapes(a: &[Shape], b: &[Shape]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(s, t)| s.hole == t.hole && matches!((&s.geom, &t.geom), (Geom::Circle { .. }, Geom::Circle { .. }) | (Geom::Poly { .. }, Geom::Poly { .. })) && close(&flat(&s.geom), &flat(&t.geom)))
 }
 
+/// The sketch dimensions parameters can drive (`dim:<id>`), in SI (metres, radians).
+pub fn dim_targets(m: &flow_core::model::Model) -> Vec<flow_core::params::Target> {
+    let Some(sk) = m.sketch.as_ref().and_then(|v| serde_json::from_value::<Sketch>(v.clone()).ok()) else { return vec![] };
+    let curve = |i: usize| sk.curves.get(i).map(|c| c.id.clone()).unwrap_or_default();
+    let point = |i: usize| sk.points.get(i).map(|p| p.id.clone()).unwrap_or_default();
+    sk.constraints
+        .iter()
+        .filter(|c| !c.driven)
+        .filter_map(|c| {
+            let v = c.kind.value()?;
+            let (what, on, angle) = match c.kind {
+                K::Length { l, .. } => ("length", curve(l), false),
+                K::Distance { p, q, .. } => ("distance", format!("{} to {}", point(p), point(q)), false),
+                K::DistanceX { p, q, .. } => ("distance along x", format!("{} to {}", point(p), point(q)), false),
+                K::DistanceY { p, q, .. } => ("distance along y", format!("{} to {}", point(p), point(q)), false),
+                K::PointLineDistance { p, l, .. } => ("distance", format!("{} to {}", point(p), curve(l)), false),
+                K::Radius { c, .. } => ("radius", curve(c), false),
+                K::Diameter { c, .. } => ("diameter", curve(c), false),
+                K::Angle { a, b, .. } => ("angle", format!("{} and {}", curve(a), curve(b)), true),
+                _ => return None,
+            };
+            Some(flow_core::params::Target {
+                id: format!("dim:{}", c.id),
+                label: format!("Sketch: {what} of {on} ({})", c.id),
+                kind: if angle { "angle".into() } else { "len".into() },
+                value: if angle { v } else { v / MM },
+            })
+        })
+        .collect()
+}
+
+/// The model with every use of its parameters worked out, sketch dimensions included: the
+/// sketch is solved for the new sizes and its region becomes the shapes, boundaries kept on
+/// their edges.
+pub fn with_params(m: &flow_core::model::Model) -> Result<flow_core::model::Model, String> {
+    let mut m = m.clone();
+    flow_core::params::apply(&mut m, true)?;
+    let dims: Vec<(String, f64)> = m
+        .uses
+        .iter()
+        .filter_map(|u| u.target.strip_prefix("dim:").map(|id| (id.to_string(), u.expr.clone())))
+        .map(|(id, e)| flow_core::params::eval(&e, &m.params).map(|x| (id, x)))
+        .collect::<Result<_, _>>()?;
+    if dims.is_empty() {
+        return Ok(m);
+    }
+    if m.sketch.is_none() {
+        return Err("Parameters drive sketch dimensions, but the model has no sketch.".into());
+    }
+    let mut sm = SketchMode::open(&m)?;
+    let old = sm.session.sk.driving_values();
+    let mut changed = false;
+    for (id, x) in &dims {
+        let c = sm.session.sk.constraints.iter_mut().find(|c| &c.id == id).ok_or_else(|| format!("The sketch no longer has the dimension {id}."))?;
+        let angle = matches!(c.kind, K::Angle { .. } | K::LineAngle { .. });
+        let v = if angle { *x } else { x * MM };
+        if !(v.is_finite() && (angle || v > 0.0)) {
+            return Err(format!("The sketch dimension {id} would be {x}: it must be above zero."));
+        }
+        if c.kind.value() != Some(v) {
+            set_value(&mut c.kind, v);
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(m);
+    }
+    let r = sc::solve_after_edit(&mut sm.session.sk, &old, None);
+    if !r.ok() || !r.folded.is_empty() {
+        return Err(format!("The sketch cannot take those sizes: it conflicts with {}.", sm.session.names(&r.failing)));
+    }
+    sm.session.report = Some(r);
+    let (op, _) = sm.finish(&m)?;
+    let mut d = flow_core::doc::Doc::new(m);
+    d.apply(op)?;
+    Ok(d.m)
+}
+
 /// Boundaries moved onto new shapes by edge name: each boundary takes every new edge with the
 /// name of one of its old edges. A boundary none of whose edges remain is kept with no edges
 /// and listed, so the setup check can say it needs repair.

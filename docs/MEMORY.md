@@ -89,6 +89,7 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `ui/src/side.tsx` | The sidebar of views, the step-by-step Setup panel, and the Values, Plots, Checks and Verify pages |
 | `ui/src/tree.tsx`, `inspector.tsx`, `bottom.tsx` | Model tree (Model and Results tabs), inspector, bottom panel (Residuals, Monitors, Checks, Tables, Messages) |
 | `ui/src/status.tsx`, `tables.tsx`, `hint.tsx` | Status badges and the results tree; the Tables tab; hint cards |
+| `crates/flow-core/src/params.rs`, `crates/flow-cli/src/sweep.rs`, `ui/src/params.tsx` | Parameters, uses and expressions; the sweep runner and edits with sketch dimensions; the Parameters table and the Sweep page |
 | `ui/src/sketch.tsx` | The sketcher's window side: tools, constraint buttons, dimensions drawn and typed in place, finish and cancel |
 | `tests_ui/run.cjs`, `realapp.sh` | Playwright checks of the window against the real engine; screenshots of the real app |
 | `tools/commercial-names.txt` | Product names that must not appear in public words |
@@ -169,6 +170,11 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.1.7 | **The sketcher: only SolidCraft's `sketch` and `geom` crates are copied** (`vendor/solidcraft`, MIT OR Apache-2.0, their own workspace, excluded from Flow's), with `solidcore-record` from git at a pinned commit (allowed in `deny.toml`). Mesh's command layer (≈300 000 lines with its documents) is not copied: `crates/flow-sketch` is Flow's own thin layer (commands, undo, view, outline, seed) | Same solver as Mesh at a fraction of the size; apps never link each other |
 | 0.1.7 | **Sketch in mm, model in m; edge name = curve id.** Seeding from shapes uses the edges' names as curve names where they can be; renaming an edge renames its curve on the next open. `follow` moves each boundary to every new edge with one of its old names; a boundary left with none is kept, empty, and listed (needs repair) | Boundaries survive dimension changes without extra bookkeeping; readable names stay |
 | 0.1.7 | **The sketch is stored in the model (`Model.sketch`, the solver's own JSON) and finishing is one `Op::SetSketch`** (shapes, boundaries, sketch together; one undo). Opening uses the stored sketch only if its region still equals the shapes, else draws a new sketch from them | Shapes edited with the old tools must not be overwritten by a stale sketch |
+| 0.1.8 | **Parameters live in the model** (`params`, `uses`, `sweep`; `flow_core::params`): values in SI, a use = target id + expression; every edit re-works the uses (strictly for `SetParams`, skipping vanished targets otherwise), so the model always agrees with its parameters. A driven value edited by hand snaps back: the window greys it | One source of truth; no hidden state between parameters and the model |
+| 0.1.8 | **Our own small expression evaluator** (+ − × / ^ right-associative, unary minus below ^, brackets, pi, e, 13 functions), numbers in SI | No dependency for a few hundred lines; FAMILY keeps scripting languages out of the apps |
+| 0.1.8 | **Sketch dimensions as targets (`dim:<id>`) are applied by `flow_sketch::with_params`**, and `flow_cli::sweep::edit` turns a `SetParams`/`SetSketch` that touches them into one `Op::Replace`, so it stays one undo step | flow-core cannot depend on the sketcher |
+| 0.1.8 | **A sweep solves each value from scratch** with its own engine and records the monitors' final values (converged points only); its table is kept in the window, not in the file | Simple and independent points; meshes change with sizes. Keeping tables in the file can come later |
+| 0.1.8 | **The sweep's verification row builds each point with the app's parameter code** (`params::with_value`) and its own solve; `sweep::run` itself is unit-tested against the same exact answer | flow-verify cannot depend on flow-cli (flow-cli uses it) |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -185,7 +191,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.5 | **Drawing and the report:** Arc Side and Round Corner tools; outlines checked with their arcs; streamlines thinned per zoom; contours shaded with quadratic values; report tables flow over pages | ✅ |
 | 0.1.6 | **From Mesh, the window:** status badges, results tree with ranges, Tables (boundaries, probes, lines, monitors) typed in place with paste, findings that select what they are about, hints that close, examples in folders | ✅ |
 | 0.1.7 | **The sketcher** (SolidCraft's solver copied from Mesh): dimensions and constraints; boundaries follow edges by name; "needs repair" | ✅ |
-| 0.1.8 | **Parameters and sweeps** with a table and chart | ⬜ |
+| 0.1.8 | **Parameters and sweeps** with a table and chart | ✅ |
 | 0.1.9 | **More boundaries:** flow-rate and pressure inlets, profiles by formula or table, convective walls, sloping symmetry and slip, periodic | ⬜ |
 | 0.1.10 | **Fluids:** temperature-dependent properties; power law and Carreau | ⬜ |
 | 0.1.11 | **Pipes and nozzles:** axisymmetric flow | ⬜ |
@@ -236,6 +242,13 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.1. The brief's steps 2 to 6 shipped together (see Decisions).
 - **Cut or not done:** nothing from the brief's cut list was cut (DXF import, the heat-sink example, VTU export and vorticity contours are all in). Not done: the guide and Help › Tutorial (FAMILY §10, not in the brief); multi-document tabs; a drawn-arc tool (arcs are typed as a bulge); Windows/macOS test jobs in CI (the build budget asks for Linux only; Windows runs nightly and at release).
 - **2-minute demo:** File › Examples › Flow past a cylinder, Re 20 → Home › Solve (about 5 s: watch the residuals fall) → Results: speed contours with streamlines; Results › Values: "Drag on the cylinder" 0.01116 N (× 500 = drag coefficient 5.58) → Help › Verification: 36 of 36 checks pass, the cylinder row among them.
+
+### 2026-11-28: Session 3, continued (0.1.8: parameters and sweeps)
+- Engine: `flow_core::params` (Param, Use, Sweep, targets, expressions, apply, with_value; normalize drops damaged ones), `Op::SetParams`, `Op::SetSweep`; `flow_sketch::{dim_targets, with_params}`; `flow_cli::sweep` (edit, targets, run with progress and stop, csv); `flow-cli sweep`. Shell: `targets`, `sweep_start` (worker thread, `sweep-progress`, `sweep-done`; Stop shares the solve's flag), `sweep_table`, export "sweep". Bridge: the same.
+- Window: `ui/src/params.tsx` (Parameters table with uses; Sweep page with values as a list or a range, progress, table, a chart per monitor, CSV), Solve › Study group, Tell Me, help cards, driven cells greyed in Tables.
+- Verification: a new tier-1 row (channel pressure drop over a five-value sweep, exact).
+- Found while testing: `tables.tsx` → `params.tsx` → `simui.tsx` → … → `tables.tsx` is an import cycle, so the Parameters entry of the Tables list was undefined at load ("C is not a function" when the tab opened): the entry is now built lazily. Errors named targets by id; now by their label.
+- 14 new UI checks (212 in all); the sweep run in the real app under Xvfb on the shell's worker thread.
 
 ### 2026-11-28: Session 3, continued (0.1.7: the sketcher in the window)
 - Shell and bridge: `sketch_open`, `sketch_cmd`, `sketch_view`, `sketch_finish`, `sketch_cancel`, all through `flow_cli::sketch::command` so both run the same code; the open sketch closes when the model is replaced.

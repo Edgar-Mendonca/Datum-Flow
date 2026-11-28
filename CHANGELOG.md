@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.8 — 2026-11-28
+
+Parameters that drive the model, and sweeps that run it over a range.
+
+- **Parameters.** Solve › Parameters (or Tables › Parameters in the bottom panel): add named values such as U, T_hot or W, each with its kind (speed, temperature, length…) typed in the model's units.
+- **Drive a value.** Tie any of these to an expression over the parameters: an inlet's speed, an outlet's pressure, a moving wall's speed, a wall's temperature or heat flux, the fluid's temperature (its properties are read again at it) or its properties, gravity, the depth, the mesh size, a circle's centre and radius, and the sketch's dimensions. Expressions such as `2 * U` or `Re * mu / (rho * D)` use + − × / ^, brackets, pi, sqrt, exp, ln, sin, cos, min, max and more. A driven value is greyed in the tables and follows its parameter after every change; a sketch dimension re-solves the sketch, every boundary kept on its edges.
+- **Sweeps.** Solve › Sweep (or the Sweep view in the sidebar): choose a parameter and its values (a list, or a range such as `0.01 to 0.05 in 5`) and run. Each value is meshed and solved on its own; the monitors' final values make a table and a chart per monitor, saved as CSV or PNG. A value that cannot be solved is listed with the reason and the sweep carries on; Stop ends it. The model itself is not changed.
+- **Command line.** `flow-cli sweep model.dflow --param U --values 0.01,0.02,0.04 --csv out.csv`.
+- **Verified.** A new row of the verification report sweeps the channel's inlet speed over five values: the pressure drop equals 12 μ U L / H² at every one.
+- "Converged in 1 iteration" now reads as it should.
+
 ## 0.1.7 — 2026-11-28
 
 A sketcher with dimensions and constraints, the same one Datum Mesh draws with.

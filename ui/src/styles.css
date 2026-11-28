@@ -769,3 +769,13 @@ button.irow:hover, .irow span:hover { color: var(--blue); }
 /* A field's range goes under its name, so neither is cut short in a narrow tree. */
 .rtree .ti.two { flex-wrap: wrap; row-gap: 0; height: auto; padding-top: 3px; padding-bottom: 3px; }
 .rtree .ti.two small { flex-basis: 100%; max-width: none; padding-left: 22px; }
+
+/* Parameters and sweeps (0.1.8). */
+.ptables { display: flex; flex-direction: column; gap: 4px; }
+.tbadd { display: flex; gap: 10px; align-items: center; margin: 4px 8px 10px; }
+.swform { display: grid; grid-template-columns: 110px minmax(0, 420px); gap: 6px 10px; align-items: center; margin: 6px 0; }
+.swform select, .swform input { height: 26px; }
+.swrun { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.swprog { width: 180px; height: 6px; border-radius: 3px; background: var(--line2); overflow: hidden; }
+.swprog span { display: block; height: 100%; background: var(--blue); }
+.sweep tr.bad td { color: var(--crit); }

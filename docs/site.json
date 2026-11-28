@@ -26,6 +26,7 @@
   "highlights": [
     "The Datum window: ribbon, sidebar of views, a step-by-step Setup, printing and an updater",
     "A sketcher with dimensions and constraints: change a size and the region follows, with every boundary kept on its edges",
+    "Parameters that drive speeds, temperatures and sketch dimensions, and sweeps with a table and a chart of the results",
     "Status badges, a results tree with each field's range, and tables typed into in place",
     "2D steady laminar flow, with heat and natural convection",
     "Its own finite-element solver, written in Rust, inside the app",
@@ -45,19 +46,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.1.8",
-      "title": "Parameters and sweeps",
-      "when": "Next",
-      "items": [
-        "Sizes, speeds, temperatures and the fluid as named parameters",
-        "Run a model over a range of values, with a table and a chart of the results",
-        "Verified: a channel's pressure drop at every point of a sweep"
-      ]
-    },
-    {
       "v": "0.1.9",
       "title": "More boundaries",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "Flow-rate and pressure inlets; inlet profiles from a formula or a table",
         "Walls with a heat-transfer coefficient; sloping symmetry and slip walls; periodic edges"

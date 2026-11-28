@@ -100,6 +100,28 @@ pub fn poiseuille() -> Vec<Check> {
     ]
 }
 
+/// A sweep (0.1.8): the Channel example with its inlet speed as a parameter U, run at five
+/// speeds. Each point's model is built by the app's parameter code (`flow_core::params`); the
+/// pressure drop must be 12 μ U L / H² at every point.
+pub fn sweep() -> Vec<Check> {
+    use flow_core::params::{with_value, Param, Use};
+    let case = "Plane Poiseuille flow, swept";
+    let mut m = examples::channel();
+    m.solver = tight();
+    m.params = vec![Param { name: "U".into(), value: 0.05, kind: "speed".into(), note: String::new() }];
+    m.uses = vec![Use { target: "bc:2.speed".into(), expr: "U".into() }];
+    let (h, l) = (0.01, 0.1);
+    let speeds = [0.01, 0.02, 0.03, 0.04, 0.05];
+    let mut worst = 0.0f64;
+    for u in speeds {
+        let mu = match with_value(&m, "U", u).and_then(|x| solve_model(&x)) { Ok(r) => r, Err(e) => return failed(1, case, format!("At U = {u} m/s: {e}")) };
+        let v = mu.values();
+        let dp = 12.0 * m.fluid.mu * u * l / (h * h);
+        worst = worst.max(((v.mean_pressure(2) - v.mean_pressure(3)) - dp).abs() / dp);
+    }
+    vec![row(1, case, "Largest error of the pressure drop over the sweep (U = 0.01 to 0.05 m/s), relative", 0.0, worst, 1e-8, true, "exact (Δp = 12 μ U L / H² at every speed)", "exact", "Five points of a parameter sweep; each model built from the parameter U by the app's own parameter code.")]
+}
+
 /// Pure conduction between a warm and a cool wall, the fluid at rest: the temperature is a
 /// straight line and the Nusselt number is exactly 1.
 pub fn conduction() -> Vec<Check> {
@@ -381,6 +403,7 @@ pub fn quick() -> Vec<Check> {
     let mut c = vec![];
     c.extend(couette());
     c.extend(poiseuille());
+    c.extend(sweep());
     c.extend(conduction());
     c.extend(kovasznay(&[4, 8, 16]));
     c.extend(manufactured(&[8, 16, 32]));

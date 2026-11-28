@@ -31,7 +31,7 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   const b = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
   const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
-  p.on("pageerror", e => errors.push(e.message));
+  p.on("pageerror", e => errors.push(e.message + " @ " + (e.stack ?? "").split("\n").slice(0, 4).join(" | ")));
   p.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
   await p.exposeFunction("__bridge", ask);
   await p.addInitScript(() => {
@@ -52,6 +52,13 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
           const emit = (e, payload) => (window.__listeners[e] ?? []).forEach(f => f({ payload }));
           (async () => { for (const pr of r.ok.progress) { await new Promise(ok => setTimeout(ok, window.__solveDelay ?? 15)); emit("solve-progress", pr); } emit("solve-done", { summary: r.ok.summary, error: null, out: r.ok.out }); })();
           return r.ok.summary.monitor_names;
+        }
+        if (c === "sweep_start") {
+          const r = await window.__bridge("sweep", window.__stopAfter ? { stop_after: window.__stopAfter } : {});
+          if (r.err !== undefined) throw r.err;
+          const emit = (e, payload) => (window.__listeners[e] ?? []).forEach(f => f({ payload }));
+          (async () => { for (const pr of r.ok.progress) { await new Promise(ok => setTimeout(ok, 15)); emit("sweep-progress", pr); } emit("sweep-done", r.ok.table ? { table: r.ok.table } : { error: r.ok.error }); })();
+          return null;
         }
         if (c === "solve_stop") return null;
         if (c === "verification" && window.__verification) return window.__verification;
@@ -340,7 +347,7 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   await p.evaluate(() => { window.__solveDelay = 10; });
   await solved();
   ms = await state();
-  check("the solve converges and says so", ms.has_results && (await text(".srun")).includes("CONVERGED") && /Converged in \d+ iterations/.test(await text(".srun")), await text(".srun"));
+  check("the solve converges and says so", ms.has_results && (await text(".srun")).includes("CONVERGED") && /Converged in \d+ iterations?/.test(await text(".srun")), await text(".srun"));
   check("Messages keeps the outcome", (await p.evaluate(() => window.__calls.some(c => c[0] === "mesh_view"))) && true);
   const brightest = async (x, y) => { let best = [0, 0, 0]; for (let k = -2; k <= 2; k++) { const c = await pixel(x, y + 0.004 * k); if (c[0] + c[1] + c[2] > best[0] + best[1] + best[2]) best = c; } return best; };
   const sp = await brightest(1.6, 0.26), wake = await brightest(1.6, 0.012);
@@ -449,7 +456,7 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
 
   // ---------- the sidebar (FAMILY §6): its views, and the pages
   const sideLabels = await p.evaluate(() => [...document.querySelectorAll(".side button span")].map(e => e.textContent));
-  check("the sidebar lists Setup first, then the views in order, in groups", sideLabels.join(",") === "Setup,Geometry,Physics,Mesh,Solve,Results,Values,Plots,Checks,Verify" && (await p.locator(".side hr").count()) === 4, sideLabels.join(","));
+  check("the sidebar lists Setup first, then the views in order, in groups", sideLabels.join(",") === "Setup,Geometry,Physics,Mesh,Solve,Results,Values,Plots,Sweep,Checks,Verify" && (await p.locator(".side hr").count()) === 4, sideLabels.join(","));
   await openExample("Flow past a cylinder, Re 20");
   await p.click('.side button:has-text("Values")'); await p.waitForTimeout(250);
   check("Values without results says what it is for and offers Solve", (await text(".pgview")).includes("No results yet") && (await p.locator(".pgview .pgempty .btn.pri:has-text('Solve')").count()) === 1);
@@ -761,6 +768,61 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   await p.click('[data-sktool="rect"]'); await clickAt(0.02, 0.002); await clickAt(0.04, 0.008);
   await p.click("[data-skcancel]"); await p.waitForTimeout(250);
   check("Cancel closes the sketch and the model is as it was", (await p.locator("[data-sketchbar]").count()) === 0 && JSON.stringify((await state()).m.shapes) === JSON.stringify(c2.m.shapes));
+  await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
+  }
+
+  // ---------- 0.1.8: parameters drive the model; a sweep runs it over a range
+  {
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  await p.click('.recent.examples tr:has-text("Channel flow")'); await p.waitForTimeout(350);
+  await rb("Solve", "Parameters"); await p.waitForTimeout(200);
+  check("Solve › Parameters opens Tables › Parameters, empty", (await p.locator('.tbsub.on:has-text("Parameters")').count()) === 1 && (await p.locator('[data-table="params"] tbody tr').count()) === 0);
+  await p.click("[data-addparam]"); await p.waitForTimeout(200);
+  const prow = '[data-table="params"] tbody tr >> nth=0';
+  await p.fill(`${prow} >> [data-cell="pname"]`, "U"); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
+  await p.selectOption(`${prow} >> select`, "speed"); await p.waitForTimeout(200);
+  await p.fill(`${prow} >> [data-cell="pvalue"]`, "0.02"); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
+  let pm = (await state()).m;
+  check("a parameter is named, given a kind and a value (SI in the model)", pm.params.length === 1 && pm.params[0].name === "U" && pm.params[0].kind === "speed" && Math.abs(pm.params[0].value - 0.02) < 1e-15, JSON.stringify(pm.params));
+  await p.click("[data-adduse]"); await p.waitForTimeout(250);
+  pm = (await state()).m;
+  const inlet = pm.boundaries.find(b => b.name === "Inlet");
+  check("Drive a value: the inlet speed, set to U, follows it", pm.uses.length === 1 && pm.uses[0].target === `bc:${inlet.id}.speed` && pm.uses[0].expr === "U" && Math.abs(inlet.kind.speed - 0.02) < 1e-15, JSON.stringify(pm.uses));
+  await p.fill('[data-table="uses"] [data-cell="expr"]', "2 * U"); await p.keyboard.press("Enter"); await p.waitForTimeout(250);
+  check("an expression over the parameters: 2 × U gives 0.04 m/s", Math.abs((await state()).m.boundaries.find(b => b.name === "Inlet").kind.speed - 0.04) < 1e-15);
+  check("the use shows the value it sets now", (await text('[data-table="uses"] tbody tr td:nth-child(3)')).includes("0.04"), await text('[data-table="uses"] tbody'));
+  await p.fill('[data-table="uses"] [data-cell="expr"]', "2 * V"); await p.keyboard.press("Enter"); await p.waitForTimeout(250);
+  check("an expression with an unknown name is refused, with the reason", (await toastText()).includes("For Inlet: inlet speed: There is no parameter called V") && (await state()).m.uses[0].expr === "2 * U", await toastText());
+  await p.fill('[data-table="uses"] [data-cell="expr"]', "U"); await p.keyboard.press("Enter"); await p.waitForTimeout(250);
+  await shot("32-parameters"); await hear();
+  await p.click('.tbsub:has-text("Boundaries")'); await p.waitForTimeout(120);
+  const ri = (await state()).m.boundaries.findIndex(b => b.name === "Inlet");
+  const speedCell = `[data-table="boundaries"] tbody tr >> nth=${ri} >> td:nth-child(3) input`;
+  check("a value driven by a parameter is greyed in the tables, with its expression", await p.locator(speedCell).isDisabled() && (await p.getAttribute(speedCell, "title")).includes("= U"));
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+  check("Ctrl+Z undoes a parameter edit", (await state()).m.uses[0].expr === "2 * U");
+  await p.keyboard.press("Control+y"); await p.waitForTimeout(250);
+  // The sweep.
+  await rb("Solve", "Sweep"); await p.waitForTimeout(250);
+  check("Solve › Sweep opens the Sweep page", (await text(".pgview h1")).includes("Sweep") && (await p.locator(".side button.on").innerText()).toLowerCase().includes("sweep"));
+  await p.selectOption("[data-swparam]", "U"); await p.waitForTimeout(200);
+  await p.fill('[data-cell="swvalues"]', "0.01 to 0.03 in 3"); await p.keyboard.press("Enter"); await p.waitForTimeout(250);
+  const sw = (await state()).m.sweep;
+  check("values typed as a range: 0.01 to 0.03 in 3", sw.param === "U" && sw.values.length === 3 && Math.abs(sw.values[2] - 0.03) < 1e-12, JSON.stringify(sw));
+  await p.click("[data-swrun]");
+  await p.waitForFunction(() => document.querySelectorAll('[data-table="sweep"] tbody tr').length === 3 && !document.querySelector("[data-swstop]"), null, { timeout: 60000 });
+  await p.waitForTimeout(300);
+  const sm = (await state()).m, mu = sm.fluid.mu;
+  const swRows = await p.evaluate(() => [...document.querySelectorAll('[data-table="sweep"] tbody tr')].map(r => [...r.querySelectorAll("td")].map(c => c.innerText)));
+  const dpOk = swRows.every((r, i) => { const u = 0.01 * (i + 1), dp = 12 * mu * u * 0.1 / 1e-4; return Math.abs(Number(r[1]) - dp) / dp < 1e-4; });
+  check("the sweep solves each value: the pressure drop is 12 μ U L / H² at every speed", dpOk && swRows.every(r => r[3].includes("it.")), JSON.stringify(swRows));
+  check("a chart per monitor shows the sweep's points", (await p.evaluate(() => [...document.querySelectorAll(".sweep .schart canvas")].map(c => window.__chartData(c)?.[0]))).join() === "3,3");
+  check("the model itself is not changed by the sweep", Math.abs((await state()).m.boundaries.find(b => b.name === "Inlet").kind.speed - 0.02) < 1e-15);
+  await shot("33-sweep"); await hear();
+  await p.click('.sweep .btn:has-text("CSV")'); await p.waitForTimeout(300);
+  const sv = (await calls("save_file")).at(-1);
+  check("CSV saves the sweep's table", sv.name.includes("sweep of U") && sv.data.startsWith('"U","Pressure drop","Flow rate out",converged,iterations') && sv.data.trim().split("\n").length === 4, sv.data.slice(0, 120));
+  await p.click('.side button:has-text("Geometry")'); await p.waitForTimeout(100);
   await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
   }
 

@@ -25,7 +25,7 @@ Chart.register(LineController, LineElement, PointElement, LinearScale, Logarithm
 export const SERIES = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#000000"];
 const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || "#888";
 
-type Series = { label: string; data: { x: number; y: number }[]; colour?: string };
+type Series = { label: string; data: { x: number; y: number }[]; colour?: string; points?: boolean };
 /** A line chart in the family style: white plot, thin axes, light grid, crosshair tooltip. */
 const makeChart = (cv: HTMLCanvasElement, o: { x: string; y: string; log?: boolean; legend?: boolean; print?: boolean }) => {
   const ink = o.print ? "#3B4859" : css("--text2"), grid = o.print ? "#E6E8E5" : css("--line2"), axis = o.print ? "#B9BFC2" : css("--line3");
@@ -43,7 +43,7 @@ const makeChart = (cv: HTMLCanvasElement, o: { x: string; y: string; log?: boole
     },
   });
 };
-const setSeries = (c: Chart, s: Series[]) => { c.data.datasets = s.map((d, i) => ({ label: d.label, data: d.data, borderColor: d.colour ?? SERIES[i % SERIES.length], backgroundColor: d.colour ?? SERIES[i % SERIES.length] })); c.update("none"); };
+const setSeries = (c: Chart, s: Series[]) => { c.data.datasets = s.map((d, i) => ({ label: d.label, data: d.data, borderColor: d.colour ?? SERIES[i % SERIES.length], backgroundColor: d.colour ?? SERIES[i % SERIES.length], pointRadius: d.points ? 3 : 0 })); c.update("none"); };
 /** A chart that follows its series; a PNG button saves it. */
 export const LineChart = (p: { series: () => Series[]; x: string; y: string; log?: boolean; legend?: boolean; name: string; cls?: string }) => {
   let cv!: HTMLCanvasElement, chart: Chart | null = null;

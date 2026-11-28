@@ -1,6 +1,6 @@
 // Commands: one place for everything the ribbon, the shortcuts and Tell Me can run. Commands
 // whose engine part is not there yet go through `cmd(name)`, which says so in a toast.
-import { setSetupOpen, setSetupStep, setView, call, loadOut, out, setBackstage, setTab, setSel, setTool, setPickFor, setAsHole, toast, act, opts, saveOpts, setBottom, setBottomOpen, openDialog, closeDialog, setTheme, theme, tool, sel, asHole, Tab, running } from "./store";
+import { setSetupOpen, setSetupStep, setView, call, loadOut, out, setBackstage, setTab, setSel, setTool, setPickFor, setAsHole, toast, act, opts, saveOpts, setBottom, setBottomOpen, setTableSub, openDialog, closeDialog, setTheme, theme, tool, sel, asHole, Tab, running } from "./store";
 import { BcKind, Boundary, Out } from "./api";
 import { fit, zoomBy, viewPicture } from "./canvas";
 import { openSketch, sketching, skRun } from "./sketch";
@@ -56,6 +56,10 @@ export const C = {
   tool: (t: "select" | "pan" | "rect" | "circle" | "poly" | "arc" | "round") => { setPickFor(null); setTool(tool() === t && t !== "select" ? "select" : t); },
   /** The sketcher: the flow region drawn with dimensions and constraints. */
   sketch: () => { if (running()) return toast("A solve is running: stop it before sketching."); if (sketching()) return; setPickFor(null); setTool("select"); setTab("geometry"); openSketch(); },
+  /** Parameters: the Tables tab of the bottom panel. */
+  params: () => { setBottomOpen(true); setBottom("tables"); setTableSub("params"); },
+  /** The Sweep page. */
+  sweep: () => setView("sweep"),
   hole: (v: boolean) => setAsHole(v),
   del: () => { const s = sel(); if (s.kind === "shape") act({ op: "remove_shape", id: s.id }); else if (s.kind === "boundary") act({ op: "remove_boundary", id: s.id }); else toast("Select a shape or a boundary first."); },
   template: (id: string) => C.newModel(id),
@@ -92,7 +96,7 @@ export const ALL_CMDS: [string, () => void, string?][] = [
   ["Fluid", () => C.go("fluid", "physics")], ["Heat and buoyancy", () => C.go("physics", "physics")], ["Boundaries", () => C.go("boundaries", "physics")],
   ["New inlet", C.inlet], ["New outlet", C.outlet], ["New wall", C.wall], ["New symmetry line", C.symmetry], ["Wall the rest", C.wallRest],
   ["Units: SI", () => C.units("SI")], ["Units: US", () => C.units("US")],
-  ["Mesh settings", () => C.go("mesh", "mesh")], ["Generate the mesh", () => cmd("mesh")], ["Solver settings", () => C.go("solver", "solve")], ["Solve", () => cmd("solve")], ["Stop the solve", () => cmd("stop")],
+  ["Mesh settings", () => C.go("mesh", "mesh")], ["Generate the mesh", () => cmd("mesh")], ["Solver settings", () => C.go("solver", "solve")], ["Solve", () => cmd("solve")], ["Parameters", () => C.params()], ["Sweep a parameter", () => C.sweep()], ["Stop the solve", () => cmd("stop")],
   ["Results", () => C.go("results", "results")], ["Resume the solve", () => cmd("resume")], ["Mesh quality", () => cmd("mesh_quality")],
   ["Colour by speed", () => cmd("field", "speed")], ["Colour by pressure", () => cmd("field", "pressure")], ["Colour by temperature", () => cmd("field", "temperature")], ["Colour by vorticity", () => cmd("field", "vorticity")],
   ["Streamlines on or off", () => cmd("streamlines")], ["Velocity arrows on or off", () => cmd("arrows")], ["Place a probe", () => cmd("probe")], ["Draw a plot line", () => cmd("lineplot")], ["Values: flow rate, pressure drop, forces, heat", () => cmd("values")],

@@ -1,5 +1,5 @@
 {
-  "version": "0.1.7",
+  "version": "0.1.8",
   "date": "2026-11-28",
   "checks": [
     {
@@ -90,6 +90,21 @@
       "source": "exact (mass is conserved)",
       "confirmed": "exact",
       "note": "",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Plane Poiseuille flow, swept",
+      "quantity": "Largest error of the pressure drop over the sweep (U = 0.01 to 0.05 m/s), relative",
+      "reference": 0.0,
+      "result": 1.1080070106039485e-15,
+      "error": 1.1080070106039485e-15,
+      "tolerance": 1e-8,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (Δp = 12 μ U L / H² at every speed)",
+      "confirmed": "exact",
+      "note": "Five points of a parameter sweep; each model built from the parameter U by the app's own parameter code.",
       "steps": []
     },
     {
@@ -1120,7 +1135,7 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.1.6",
+      "case": "Compared with 0.1.7",
       "quantity": "Values unchanged since the last release, of those compared",
       "reference": 51.0,
       "result": 51.0,
@@ -1128,7 +1143,7 @@
       "tolerance": 51.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.1.6",
+      "source": "Datum Flow 0.1.7",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
@@ -1141,6 +1156,6 @@
     "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 536.0,
+  "seconds": 395.0,
   "machine": "4 threads, linux x86_64"
 }

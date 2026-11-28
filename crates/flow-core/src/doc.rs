@@ -45,6 +45,10 @@ pub enum Op {
     /// A finished sketch: its outline as the shapes, the boundaries moved onto their edges, and
     /// the sketch itself kept so it opens again with its dimensions (one undo step).
     SetSketch { sketch: Option<serde_json::Value>, shapes: Vec<Shape>, boundaries: Vec<Boundary> },
+    /// The parameters and what they drive; every use is worked out at once.
+    SetParams { params: Vec<crate::params::Param>, uses: Vec<crate::params::Use> },
+    /// The sweep to run (a parameter and its values).
+    SetSweep { sweep: crate::params::Sweep },
 }
 
 const UNDO_LIMIT: usize = 200;
@@ -61,7 +65,7 @@ pub struct Doc {
 /// Which part of the model an edit touches: results stay valid after edits that only change how
 /// they are shown.
 pub fn keeps_results(op: &Op) -> bool {
-    matches!(op, Op::SetName { .. } | Op::SetNotes { .. } | Op::SetUnits { .. } | Op::SetGrid { .. } | Op::SetMonitors { .. } | Op::SetProbes { .. } | Op::SetLines { .. } | Op::SetView { .. } | Op::NameEdge { .. })
+    matches!(op, Op::SetName { .. } | Op::SetNotes { .. } | Op::SetUnits { .. } | Op::SetGrid { .. } | Op::SetMonitors { .. } | Op::SetProbes { .. } | Op::SetLines { .. } | Op::SetView { .. } | Op::NameEdge { .. } | Op::SetSweep { .. })
 }
 
 impl Doc {
@@ -74,7 +78,12 @@ impl Doc {
     /// Apply one edit. On an error nothing has changed.
     pub fn apply(&mut self, op: Op) -> Result<(), String> {
         let mut m = self.m.clone();
+        let strict = matches!(op, Op::SetParams { .. });
         edit(&mut m, op)?;
+        // The model always agrees with its parameters.
+        if !m.uses.is_empty() {
+            crate::params::apply(&mut m, strict)?;
+        }
         m.normalize();
         if m == self.m {
             return Ok(());
@@ -137,6 +146,21 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
             for (n, hole, geom) in shapes {
                 edit(m, Op::AddShape { name: n, hole, geom, edges: vec![] })?;
             }
+        }
+        Op::SetParams { params, uses } => {
+            if let Err(e) = crate::params::check(&params, &uses) {
+                // Say which value in words, not by its id.
+                let named = uses.iter().fold(e, |e, u| e.replace(&format!("For {}:", u.target), &format!("For {}:", crate::params::label(m, &u.target))));
+                return Err(named);
+            }
+            m.params = params;
+            m.uses = uses;
+        }
+        Op::SetSweep { sweep } => {
+            if sweep.values.len() > 200 { return Err("A sweep runs at most 200 values.".into()); }
+            if !sweep.values.iter().all(|x| x.is_finite()) { return Err("Every value of the sweep must be a number.".into()); }
+            if !sweep.param.is_empty() && !m.params.iter().any(|p| p.name == sweep.param) { return Err(format!("There is no parameter called {}.", sweep.param)); }
+            m.sweep = sweep;
         }
         Op::SetSketch { sketch, shapes, boundaries } => {
             for s in &shapes {

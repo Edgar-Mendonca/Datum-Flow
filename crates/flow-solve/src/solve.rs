@@ -281,7 +281,7 @@ pub fn solve(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>
     let mut why = String::new();
     if opt.continuation != Continuation::Always {
         match run.level(&mut x, &mut r, 1.0, opt.tol, opt.max_iter, opt.picard, solver, on) {
-            Ok(End::Converged) => { let n = run.iter; return Ok(finish(run, x, r, true, false, format!("Converged in {n} iterations."), stats)); }
+            Ok(End::Converged) => { let n = run.iter; return Ok(finish(run, x, r, true, false, format!("Converged in {n} iteration{}.", if n == 1 { "" } else { "s" }), stats)); }
             Ok(End::Stopped) => return Ok(finish(run, x, r, false, true, "Stopped before it converged. Solve again to carry on from here.".into(), stats)),
             Ok(End::Failed(e)) | Err(e) => why = e,
         }

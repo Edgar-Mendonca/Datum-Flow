@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.1.7**, run on 2026-11-28 (4 threads, linux x86_64; 536 s). **52 of 52 checks pass**.
+Version **0.1.8**, run on 2026-11-28 (4 threads, linux x86_64; 395 s). **53 of 53 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -23,6 +23,7 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Plane Poiseuille flow | Pressure drop inlet to outlet (Pa) | 0.6012 | 0.6012 | 1.1e-15 | 1.0e-8 | **PASS** | exact (u = 6 U (y/H)(1 − y/H), Δp = 12 μ U L / H²) |
 | Plane Poiseuille flow | Friction force on the plates (N per metre depth) | 0.006012 | 0.006012 | 1.3e-15 | 1.0e-8 | **PASS** | exact (it balances the pressure drop: Δp H) |
 | Plane Poiseuille flow | Net flow through all boundaries, over the flow in | 0 | 2.168404e-16 | 2.2e-16 abs | 1.0e-10 abs | **PASS** | exact (mass is conserved) |
+| Plane Poiseuille flow, swept | Largest error of the pressure drop over the sweep (U = 0.01 to 0.05 m/s), relative | 0 | 1.108007e-15 | 1.1e-15 abs | 1.0e-8 abs | **PASS** | exact (Δp = 12 μ U L / H² at every speed) |
 | Conduction between two walls | Largest error of the temperature, over the temperature difference | 0 | 1.136868e-13 | 1.1e-13 abs | 1.0e-8 abs | **PASS** | exact (T falls in a straight line) |
 | Conduction between two walls | Nusselt number on the warm wall | 1 | 1 | 1.9e-13 | 1.0e-8 | **PASS** | exact (Nu = 1 without flow) |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
@@ -32,6 +33,7 @@ Notes:
 - **Couette flow: Largest error of the velocity, over the plate speed.** Re 100 on the gap; a regular mesh of 64 elements.
 - **Plane Poiseuille flow: Largest error of the velocity, over the mean speed.** The Channel example: water, Re 500, automatic mesh, fully developed inlet, pressure outlet.
 - **Plane Poiseuille flow: Friction force on the plates (N per metre depth).** From the reactions at the wall nodes.
+- **Plane Poiseuille flow, swept: Largest error of the pressure drop over the sweep (U = 0.01 to 0.05 m/s), relative.** Five points of a parameter sweep; each model built from the parameter U by the app's own parameter code.
 - **Conduction between two walls: Largest error of the temperature, over the temperature difference.** The Heated cavity example with buoyancy off.
 - **Conduction between two walls: Nusselt number on the warm wall.** From the reactions of the energy equation.
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
@@ -147,11 +149,11 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.1.6 | Values unchanged since the last release, of those compared | 51 | 51 | 0 abs | 5.1e1 abs | **PASS** | Datum Flow 0.1.6 |
+| Compared with 0.1.7 | Values unchanged since the last release, of those compared | 51 | 51 | 0 abs | 5.1e1 abs | **PASS** | Datum Flow 0.1.7 |
 
 Notes:
 
-- **Compared with 0.1.6: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.1.7: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 
