@@ -519,12 +519,20 @@ pub struct Model {
     pub probes: Vec<Probe>,
     pub lines: Vec<Line>,
     pub view: View,
+    /// The sketch the shapes were drawn with (the sketcher's own form, mm), kept so it opens
+    /// again with its constraints and dimensions; none when the shapes were drawn directly.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sketch: Option<serde_json::Value>,
+    /// Named values that drive the model (`params`), what they drive (`uses`), and the sweep last set up.
+    pub params: Vec<crate::params::Param>,
+    pub uses: Vec<crate::params::Use>,
+    pub sweep: crate::params::Sweep,
 }
 impl Default for Model {
     fn default() -> Self {
         Model {
             name: "Untitled".into(), notes: String::new(), units: Units::SI, grid: 0.01, shapes: vec![], fluid: Fluid::default(), physics: Physics::default(),
-            boundaries: vec![], mesh: MeshSettings::default(), solver: SolverSettings::default(), monitors: vec![], probes: vec![], lines: vec![], view: View::default(),
+            boundaries: vec![], mesh: MeshSettings::default(), solver: SolverSettings::default(), monitors: vec![], probes: vec![], lines: vec![], view: View::default(), sketch: None, params: vec![], uses: vec![], sweep: Default::default(),
         }
     }
 }
@@ -691,6 +699,31 @@ impl Model {
         self.view.ranges.retain(|k, r| k.len() < 40 && r[0].is_finite() && r[1].is_finite() && r[1] > r[0]);
         if self.view.ranges.len() != before {
             notes.push("Colour ranges with impossible values were set back to automatic.".into());
+        }
+        // Parameters: valid names, numbers, no repeats; uses that can be worked out; a sweep of numbers.
+        let before = (self.params.len(), self.uses.len());
+        let mut seen = vec![];
+        self.params.retain(|p| {
+            let ok = crate::params::bad_name(&p.name).is_none() && p.value.is_finite() && !seen.contains(&p.name);
+            seen.push(p.name.clone());
+            ok
+        });
+        self.params.truncate(200);
+        let ps = self.params.clone();
+        let mut targets = vec![];
+        self.uses.retain(|u| {
+            let ok = !u.target.is_empty() && !targets.contains(&u.target) && crate::params::eval(&u.expr, &ps).is_ok();
+            targets.push(u.target.clone());
+            ok
+        });
+        self.uses.truncate(500);
+        if (self.params.len(), self.uses.len()) != before {
+            notes.push("Some parameters or their uses could not be read and were left out.".into());
+        }
+        self.sweep.values.retain(|x| x.is_finite());
+        self.sweep.values.truncate(200);
+        if !self.params.iter().any(|p| p.name == self.sweep.param) {
+            self.sweep.param.clear();
         }
         notes
     }

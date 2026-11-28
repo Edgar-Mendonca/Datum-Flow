@@ -37,7 +37,7 @@ Grouped by how much each matters to the engineers Flow is for (2D sizing, proces
 
 | From Mesh | Use in Flow | Size |
 | --- | --- | --- |
-| The sketcher (dimensions drawn and changed in place, constraints with icons, sizes typed while drawing, the sketch panel, drag within constraints, box select, right-click menus) | Draw the flow region with dimensions and parameters; boundaries follow edges by name when the sketch changes | Large: Mesh's sketcher runs on a geometry engine of about 31 000 lines (MIT or Apache-2.0) that Flow would copy in |
+| The sketcher (dimensions drawn and changed in place, constraints with icons, sizes typed while drawing, the sketch panel, drag within constraints, box select, right-click menus) | Draw the flow region with dimensions and parameters; boundaries follow edges by name when the sketch changes | Large: Flow writes its own constraint solver |
 | Parameters and expressions (`W / 2`) | Sizes, speeds and temperatures as parameters; the base for sweeps | Medium |
 | "Needs repair" items when geometry changes | A boundary whose edge is gone is kept, named, and the solve says why it waits | Small |
 | Status badges in words (model, solve, balance) and a model-check panel | Above the view: the model's state, the solve's, mass and heat balance | Small |
@@ -67,7 +67,7 @@ Later releases (0.3 and on) stay as in the roadmap: heat through solids, bigger 
 
 ## Decisions for the user
 
-1. **The sketcher**: copy Mesh's geometry engine into Flow (one sketcher across the family, proven by the user's own review in Mesh; a larger build) or write a smaller sketcher for Flow alone. Recommended: copy Mesh's.
+1. **The sketcher**: a sketcher with constraints and dimensions like Mesh's. Decided: yes; since 0.1.9 its solver is Flow's own.
 2. **Order**: 2D depth (0.1.6 to 0.1.13) before time-dependent flow (0.2). Recommended: yes; most of Flow's users work steady 2D and axisymmetric cases.
 3. **Scripting**: FAMILY §2 keeps Python out of the apps (Plot alone has it). Recommended: parameters, sweeps and `flow-cli` instead.
 

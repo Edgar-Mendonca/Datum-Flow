@@ -33,7 +33,8 @@ fn the_cylinder_benchmark_passes() {
     let rows = cases::cylinder();
     assert_pass(&rows);
     // Beyond its band, the drag is right to four figures even on these coarse meshes.
-    assert!(rows[0].error < 1e-4 && rows[0].steps.len() == 3, "{:?}", rows[0]);
+    let drag = rows.iter().find(|r| r.quantity == "Drag coefficient").expect("the ten-digit drag row");
+    assert!(drag.error < 1e-4 && drag.steps.len() == 3, "{drag:?}");
 }
 
 #[test]

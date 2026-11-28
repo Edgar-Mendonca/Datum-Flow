@@ -11,6 +11,9 @@ import { Help } from "./help";
 import { wire } from "./cmds";
 import { fit, viewPicture, cursor } from "./canvas";
 import { setPanel } from "./bottom";
+import { selectFor } from "./status";
+import { Hint } from "./hint";
+import { setTreeTab } from "./tree";
 import { setReportPages, setReportFlow, Block } from "./print";
 import { mesh, showQuality, setShowQuality, issues, runChecks, running, rows, monValues, monNames, summary, field, placing, lineStart, hoverSample, hoverAt, ui, exportProbes, exportLine, stop, Issue, Sample, ValueRow, Report, Check, Summary, ResRow } from "./sim";
 import { lut, fieldRange, autoRange, QUALITY, meshPicture } from "./draw";
@@ -22,7 +25,7 @@ Chart.register(LineController, LineElement, PointElement, LinearScale, Logarithm
 export const SERIES = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#000000"];
 const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || "#888";
 
-type Series = { label: string; data: { x: number; y: number }[]; colour?: string };
+type Series = { label: string; data: { x: number; y: number }[]; colour?: string; points?: boolean };
 /** A line chart in the family style: white plot, thin axes, light grid, crosshair tooltip. */
 const makeChart = (cv: HTMLCanvasElement, o: { x: string; y: string; log?: boolean; legend?: boolean; print?: boolean }) => {
   const ink = o.print ? "#3B4859" : css("--text2"), grid = o.print ? "#E6E8E5" : css("--line2"), axis = o.print ? "#B9BFC2" : css("--line3");
@@ -40,7 +43,7 @@ const makeChart = (cv: HTMLCanvasElement, o: { x: string; y: string; log?: boole
     },
   });
 };
-const setSeries = (c: Chart, s: Series[]) => { c.data.datasets = s.map((d, i) => ({ label: d.label, data: d.data, borderColor: d.colour ?? SERIES[i % SERIES.length], backgroundColor: d.colour ?? SERIES[i % SERIES.length] })); c.update("none"); };
+const setSeries = (c: Chart, s: Series[]) => { c.data.datasets = s.map((d, i) => ({ label: d.label, data: d.data, borderColor: d.colour ?? SERIES[i % SERIES.length], backgroundColor: d.colour ?? SERIES[i % SERIES.length], pointRadius: d.points ? 3 : 0 })); c.update("none"); };
 /** A chart that follows its series; a PNG button saves it. */
 export const LineChart = (p: { series: () => Series[]; x: string; y: string; log?: boolean; legend?: boolean; name: string; cls?: string }) => {
   let cv!: HTMLCanvasElement, chart: Chart | null = null;
@@ -93,10 +96,16 @@ const MonitorPanel = () => <div class="spanel"><RunLine />
   }}</For></div></div>;
 
 // ---------------------------------------------------------------- checks
-const goIssue = (i: Issue) => { if (i.boundary) { setSel({ kind: "boundary", id: i.boundary }); setTab("physics"); } else if (/mesh|triangle/i.test(i.text)) { setSel({ kind: "mesh" }); setTab("mesh"); } else if (/turbulent|Re ≈|Ra ≈/.test(i.text)) { setSel({ kind: "solver" }); setTab("solve"); } else if (/heat|temperature|gravity|buoyancy/i.test(i.text)) { setSel({ kind: "physics" }); setTab("physics"); } else { setSel({ kind: "boundaries" }); setTab("physics"); } };
+// A click selects what the finding is about (a boundary, a free edge, a shape) and shows its tab.
+const goIssue = (i: Issue) => selectFor(i.text, i.boundary ?? 0);
+const LEVEL: Record<string, [string, string]> = { error: ["!", "Must be fixed"], warning: ["⚠", "Worth a look"], warn: ["⚠", "Worth a look"], info: ["i", "Note"], ok: ["✓", "Fine"] };
 export const ChecksPanel = () => (
   <div class="schecks">
-    <For each={issues() ?? []}>{i => <button class={`scheck ${i.level}`} onClick={() => goIssue(i)}><i>{i.level === "ok" ? "✓" : "!"}</i><div><b>{i.text}</b><Show when={i.fix}><span>{i.fix}</span></Show></div></button>}</For>
+    {/* The drawing's own problem leads: nothing else can be checked until the region can be meshed. */}
+    <Show when={out()?.geometry_problem && !(issues() ?? []).some(i => i.text === out()!.geometry_problem)}>
+      <button class="scheck error" data-geom onClick={() => selectFor(out()!.geometry_problem!, 0)}><i title="Must be fixed">!</i><div><b>{out()!.geometry_problem}</b><span>Fix the drawing under Geometry: the flow region must be one closed area.</span></div></button>
+    </Show>
+    <For each={issues() ?? []}>{i => <button class={`scheck ${i.level}`} onClick={() => goIssue(i)}><i title={(LEVEL[i.level] ?? LEVEL.info)[1]}>{(LEVEL[i.level] ?? LEVEL.info)[0]}</i><div><b>{i.text}</b><Show when={i.fix}><span>{i.fix}</span></Show></div></button>}</For>
     <p class="muted">{out()?.has_mesh ? "Checked against the mesh." : "Checked without a mesh: generate it for the full list."} <button class="btn sm" onClick={() => runChecks()}>Check again</button></p>
   </div>
 );
@@ -169,6 +178,10 @@ export const SimOverlay = () => (
     <Show when={out()?.has_results && field() && !showQuality()}><Legend2 /></Show>
     <Show when={mesh() && showQuality()}><div class="sleg sq2"><b>Smallest angle</b><For each={QUALITY}>{([l, c, w]) => <span><i style={{ background: c }} />{l} ({w})</span>}</For></div></Show>
     <Show when={placing()}><div class="shint">{placing() === "probe" ? "Click where you want to read the values. Esc when done." : lineStart() ? "Click the other end of the line. Esc cancels." : "Click the first end of the line to plot along. Esc cancels."}</div></Show>
+    <Show when={out()?.has_results && !running() && !placing()}>
+      <Hint id="results-tip" cls="hint-tl" title="Reading the results"><span>The Results tab of the model tree lists each field with its range; click one to show it. Point at the view to read the values there, or add probes and lines (Results › Probe, Line Plot) and type them in the Tables tab below.</span>
+        <div><button class="btn sm" onClick={() => setTreeTab("results")}>Show the Results tree</button></div></Hint>
+    </Show>
     <Show when={running()}><div class="sbusy"><i class="spin" />Solving · iteration {Math.max(0, rows().length - 1)}<button class="btn sm" onClick={stop}>Stop</button></div></Show>
   </div>
 );

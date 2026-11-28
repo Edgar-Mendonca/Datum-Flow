@@ -31,11 +31,22 @@ export interface View { field: string; map: string; arrows: boolean; streamlines
 export interface Model {
   name: string; notes: string; units: "SI" | "US"; grid: number; shapes: Shape[]; fluid: Fluid; physics: Physics; boundaries: Boundary[];
   mesh: MeshSettings; solver: SolverSettings; monitors: Monitor[]; probes: Probe[]; lines: Line[]; view: View;
+  sketch?: unknown; params: Param[]; uses: Use[]; sweep: Sweep;
 }
+/** A named value (SI) that drives the model; `kind` is a unit kind ("" a plain number, "angle" radians). */
+export interface Param { name: string; value: number; kind: string; note: string }
+/** One value of the model set by an expression over the parameters. */
+export interface Use { target: string; expr: string }
+export interface Sweep { param: string; values: number[] }
+/** A value parameters can drive (from the engine). */
+export interface ParamTarget { id: string; label: string; kind: string; value: number }
+export interface SweepRow { value: number; converged: boolean; iterations: number; seconds: number; message: string; monitors: (number | null)[] }
+export interface SweepTable { param: string; kind: string; monitor_names: string[]; monitor_kinds: string[]; rows: SweepRow[]; stopped: boolean }
+export interface SweepProgress { done: number; total: number; value: number; row: SweepRow | null; iteration: number }
 export interface Unit { factor: number; offset: number; label: string }
 export interface Numbers { speed: number; length: number; dt: number; re: number; ra: number; pr: number; through: boolean }
 export interface EdgeInfo { shape: number; edge: number; name: string; boundary: number; length: number }
-export interface Named { id: string; title: string; about: string }
+export interface Named { id: string; title: string; about: string; folder: string }
 /** What the window gets after every action. */
 export interface Out {
   m: Model; can_undo: boolean; can_redo: boolean; revision: number; units: Record<string, Unit>; numbers: Numbers; turbulent: string | null;
@@ -50,7 +61,8 @@ export type Op =
   | { op: "move_shape"; id: number; dx: number; dy: number } | { op: "remove_shape"; id: number } | { op: "name_edge"; shape: number; edge: number; name: string }
   | { op: "set_fluid"; fluid: Fluid } | { op: "set_physics"; physics: Physics } | { op: "set_boundary"; boundary: Boundary } | { op: "remove_boundary"; id: number } | { op: "wall_the_rest" }
   | { op: "set_mesh"; mesh: MeshSettings } | { op: "set_solver"; solver: SolverSettings } | { op: "set_monitors"; monitors: Monitor[] } | { op: "set_probes"; probes: Probe[] }
-  | { op: "set_lines"; lines: Line[] } | { op: "set_view"; view: View } | { op: "replace"; model: Model };
+  | { op: "set_lines"; lines: Line[] } | { op: "set_view"; view: View } | { op: "replace"; model: Model }
+  | { op: "set_params"; params: Param[]; uses: Use[] } | { op: "set_sweep"; sweep: Sweep };
 export interface Options { autosave: number; beta: boolean; theme: string; openLast: boolean; units: "SI" | "US"; snap: boolean; grid: boolean; map: string; paper: string; landscape: boolean; company: string; keepResults: boolean }
 
 /** A number typed by a person: "−" and "," are understood ("1,5" is 1.5, "1,200" is 1200); empty

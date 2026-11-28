@@ -1,6 +1,10 @@
 // The model tree: everything in the model in the order it is set up. A click selects a part; the
-// inspector on the right shows it.
-import { For, Show } from "solid-js";
+// inspector on the right shows it. The Results tab lists what the solve found (from Datum Mesh).
+
+/** Which tab of the tree is open: the model as set up, or its results. */
+export const [treeTab, setTreeTab] = createSignal<"model" | "results">("model");
+import { For, Show, createSignal } from "solid-js";
+import { ResultsTree } from "./status";
 import { out, sel, setSel, setTab, Sel, KIND_NAME, fmt, pickFor } from "./store";
 import { Icon } from "./ui";
 import { Help } from "./help";
@@ -19,7 +23,8 @@ export const Tree = () => {
   const free = () => o().edges.filter(e => !e.boundary).length;
   return (
     <aside class="tree">
-      <header><b>Model</b><Help k="tree" /></header>
+      <header class="ttabs"><button classList={{ on: treeTab() === "model" }} data-ttab="model" onClick={() => setTreeTab("model")}>Model</button><button classList={{ on: treeTab() === "results" }} data-ttab="results" onClick={() => setTreeTab("results")}>Results{o().has_results && <b class="dot ok" />}</button><span class="grow" /><Help k={treeTab() === "model" ? "tree" : "resultstree"} /></header>
+      <Show when={treeTab() === "model"} fallback={<ResultsTree />}>
       <div class="tlist">
         <Row s={{ kind: "model" }} icon="model" label={o().m.name} head />
         <Row s={{ kind: "geometry" }} icon="rect" label="Geometry" note={o().m.shapes.length ? String(o().m.shapes.length) : "empty"} bad={!!o().geometry_problem && o().m.shapes.length > 0} tab="geometry" head />
@@ -34,6 +39,7 @@ export const Tree = () => {
         <Row s={{ kind: "results" }} icon="contour" label="Results" note={o().has_results ? "solved" : "not solved"} tab="results" head />
         <Show when={o().m.monitors.length}><For each={o().m.monitors}>{m => <div class="ti leaf" style={{ "padding-left": "22px" }}><Icon n="monitor" /><span>{m.name}</span></div>}</For></Show>
       </div>
+      </Show>
     </aside>
   );
 };

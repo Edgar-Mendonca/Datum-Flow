@@ -7,6 +7,7 @@ import { C, cmd } from "./cmds";
 import { Icon, Num } from "./ui";
 import { Help } from "./help";
 import { num, Fluid, invoke } from "./api";
+import { SweepPage } from "./params";
 import { issues, runChecks, genMesh, solve, mesh, summary, probeData, exportLine, exportProbes } from "./sim";
 import type { ValueRow, Report, Sample } from "./sim";
 import { ValuesTable, valuesTsv, LineChart, QUANT, ChecksPanel, VerTable, verSummary, verificationFlow, checkCount, checkBad } from "./simui";
@@ -19,7 +20,7 @@ const SIDE: (Item | "-")[] = [
   ["setup", "setup", "Setup", "Set up a model step by step"], "-",
   ["geometry", "rect", "Geometry", "Draw the flow region"], ["physics", "fluid", "Physics", "Fluid, heat and boundaries"], ["mesh", "mesh", "Mesh", "Mesh the region and read its quality"], "-",
   ["solve", "solve", "Solve", "Solve and follow the residuals"], ["results", "contour", "Results", "Contours, streamlines, probes"], "-",
-  ["values", "values", "Values", "Flow rates, pressure drops, forces, heat"], ["plots", "plots", "Plots", "Probes and plots along lines"], "-",
+  ["values", "values", "Values", "Flow rates, pressure drops, forces, heat"], ["plots", "plots", "Plots", "Probes and plots along lines"], ["sweep", "sweep", "Sweep", "Run the model over a range of a parameter"], "-",
   ["checks", "wizard", "Checks", "What is missing before a solve"], ["verification", "verify", "Verify", "How the solver compares with known answers"],
 ];
 /** The tree section each 2D view selects. */
@@ -150,6 +151,8 @@ export const ViewPage = () => (
   <Show when={PAGES.includes(view())}>
     <Show when={view() === "values"}><ValuesPage /></Show>
     <Show when={view() === "plots"}><PlotsPage /></Show>
+    <Show when={view() === "sweep"}><Page title="Sweep" help="sweep" lead="One model run over a range of one parameter: a speed, a temperature, a size. The monitors' final values make a table and a chart.">
+      <SweepPage /></Page></Show>
     <Show when={view() === "checks"}><ChecksPage /></Show>
     <Show when={view() === "verification"}><VerificationPage /></Show>
   </Show>

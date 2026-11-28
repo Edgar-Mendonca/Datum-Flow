@@ -13,6 +13,9 @@ pub const USAGE: &str = "Datum Flow command line
         results starts from them. --save writes the model with its results, to open solved.
         --vtu writes the fields for a viewer such as ParaView, --probes the probes as CSV,
         --lines one CSV per plot line (<prefix>-1.csv, …), --json prints the values as JSON.
+  flow-cli sweep <model.dflow> [--param <name> --values <a,b,…>] [--csv <file>]
+        Solve the model at each value of one parameter (SI units) and print the monitors'
+        values as a table; without --param, the sweep set up in the model is run.
   flow-cli check <model.dflow>      Mesh the model and list what the setup check finds.
   flow-cli mesh <model.dflow>       Mesh the model and print the quality report.
   flow-cli example <id> [<file>]    Write a built-in example as a .dflow (ids: flow-cli examples).
@@ -145,6 +148,36 @@ fn go(args: &[String]) -> Result<(i32, String), String> {
                 }
             }
             Ok((if s.converged { 0 } else { 1 }, o))
+        }
+        "sweep" => {
+            let (mut m, notes, _) = load(&need_file()?)?;
+            o.push_str(&notes);
+            if let Some(p) = opt("--param") {
+                m.sweep.param = p;
+            }
+            if let Some(v) = opt("--values") {
+                m.sweep.values = v.split(',').map(|x| x.trim().parse::<f64>().map_err(|_| format!("\"{x}\" is not a number."))).collect::<Result<_, _>>()?;
+            }
+            let mut lines = String::new();
+            let r = crate::sweep::run(&m, &mut |p| {
+                if let Some(row) = &p.row {
+                    let _ = writeln!(lines, "{}/{}  {} = {}  {}", p.done, p.total, m.sweep.param, row.value, row.message);
+                }
+                true
+            })?;
+            o.push_str(&lines);
+            let _ = writeln!(o);
+            let kind = |k: &str| if k.is_empty() { "ratio".to_string() } else { k.to_string() };
+            let _ = writeln!(o, "{:<16}{}", r.param, r.monitor_names.iter().map(|n| format!("{n:>24}")).collect::<String>());
+            for row in &r.rows {
+                let cells: String = row.monitors.iter().zip(&r.monitor_kinds).map(|(v, k)| format!("{:>24}", if v.is_finite() { show(m.units, k, *v, 5) } else { "—".into() })).collect();
+                let _ = writeln!(o, "{:<16}{cells}", show(m.units, &kind(&r.kind), row.value, 5));
+            }
+            if let Some(path) = opt("--csv") {
+                write(&path, &crate::sweep::csv(&r))?;
+                let _ = writeln!(o, "Wrote {path}");
+            }
+            Ok((if r.rows.iter().all(|x| x.converged) { 0 } else { 1 }, o))
         }
         "help" | "--help" | "-h" => Ok((0, format!("{USAGE}\n"))),
         other => Err(format!("\"{other}\" is not a command.\n\n{USAGE}")),

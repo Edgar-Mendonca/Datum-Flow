@@ -1,8 +1,9 @@
 // Commands: one place for everything the ribbon, the shortcuts and Tell Me can run. Commands
 // whose engine part is not there yet go through `cmd(name)`, which says so in a toast.
-import { setSetupOpen, setSetupStep, setView, call, loadOut, out, setBackstage, setTab, setSel, setTool, setPickFor, setAsHole, toast, act, opts, saveOpts, setBottom, setBottomOpen, openDialog, closeDialog, setTheme, theme, tool, sel, asHole, Tab, running } from "./store";
+import { setSetupOpen, setSetupStep, setView, call, loadOut, out, setBackstage, setTab, setSel, setTool, setPickFor, setAsHole, toast, act, opts, saveOpts, setBottom, setBottomOpen, setTableSub, openDialog, closeDialog, setTheme, theme, tool, sel, asHole, Tab, running } from "./store";
 import { BcKind, Boundary, Out } from "./api";
 import { fit, zoomBy, viewPicture } from "./canvas";
+import { openSketch, sketching, skRun } from "./sketch";
 import { askYes, askPick } from "./ui";
 import * as H from "./help";
 
@@ -49,10 +50,16 @@ export const C = {
   save: async (asNew = false) => { const o = await loadOut("save", { path: null, asNew }); if (o) toast(`Saved ${(o as Out).path}`, true); },
   print: () => setBackstage("print"),
   picture: async () => { const data = viewPicture(); if (!data) return toast("Open a model first."); const p = await call<string | null>("save_file", { name: `${out()?.m.name ?? "View"}.png`, data }); if (p) toast(`Saved ${p}`, true); },
-  undo: () => (running() ? toast("A solve is running: stop it before undoing.") : loadOut("undo")),
-  redo: () => (running() ? toast("A solve is running: stop it before redoing.") : loadOut("redo")),
+  undo: () => (sketching() ? skRun({ type: "undo" }) : running() ? toast("A solve is running: stop it before undoing.") : loadOut("undo")),
+  redo: () => (sketching() ? skRun({ type: "redo" }) : running() ? toast("A solve is running: stop it before redoing.") : loadOut("redo")),
   // geometry
   tool: (t: "select" | "pan" | "rect" | "circle" | "poly" | "arc" | "round") => { setPickFor(null); setTool(tool() === t && t !== "select" ? "select" : t); },
+  /** The sketcher: the flow region drawn with dimensions and constraints. */
+  sketch: () => { if (running()) return toast("A solve is running: stop it before sketching."); if (sketching()) return; setPickFor(null); setTool("select"); setTab("geometry"); openSketch(); },
+  /** Parameters: the Tables tab of the bottom panel. */
+  params: () => { setBottomOpen(true); setBottom("tables"); setTableSub("params"); },
+  /** The Sweep page. */
+  sweep: () => setView("sweep"),
   hole: (v: boolean) => setAsHole(v),
   del: () => { const s = sel(); if (s.kind === "shape") act({ op: "remove_shape", id: s.id }); else if (s.kind === "boundary") act({ op: "remove_boundary", id: s.id }); else toast("Select a shape or a boundary first."); },
   template: (id: string) => C.newModel(id),
@@ -70,7 +77,7 @@ export const C = {
   fit: () => fit(),
   zoomIn: () => zoomBy(1.25),
   zoomOut: () => zoomBy(0.8),
-  panel: (t: "residuals" | "monitors" | "checks" | "messages") => { setBottom(t); setBottomOpen(true); },
+  panel: (t: "residuals" | "monitors" | "checks" | "tables" | "messages") => { setBottom(t); setBottomOpen(true); },
   theme: () => setTheme(theme() === "auto" ? "light" : theme() === "light" ? "dark" : "auto"),
   snap: (on: boolean) => saveOpts({ ...opts(), snap: on }),
   // help
@@ -83,13 +90,13 @@ export const ALL_CMDS: [string, () => void, string?][] = [
   ["New model", () => setBackstage("home"), "Ctrl+N"], ["Open…", () => C.open(), "Ctrl+O"], ["Save", () => C.save(), "Ctrl+S"], ["Save As…", () => C.save(true), "Ctrl+Shift+S"], ["Print…", C.print, "Ctrl+P"],
   ["Examples", () => setBackstage("home")], ["Options", () => setBackstage("options")], ["Check for updates", () => setBackstage("about")], ["Roadmap", () => setBackstage("roadmap")],
   ["Undo", C.undo, "Ctrl+Z"], ["Redo", C.redo, "Ctrl+Y"],
-  ["Draw a rectangle", () => { setTab("geometry"); C.tool("rect"); }], ["Draw a circle", () => { setTab("geometry"); C.tool("circle"); }], ["Draw a polygon", () => { setTab("geometry"); C.tool("poly"); }],
+  ["Sketch with dimensions", () => C.sketch()], ["Draw a rectangle", () => { setTab("geometry"); C.tool("rect"); }], ["Draw a circle", () => { setTab("geometry"); C.tool("circle"); }], ["Draw a polygon", () => { setTab("geometry"); C.tool("poly"); }],
   ["Add to the flow region (new shapes)", () => C.hole(false)], ["Subtract from the flow region (new shapes)", () => C.hole(true)], ["Delete the selection", C.del, "Del"], ["Import DXF…", () => cmd("import_dxf")],
   ["Template: Channel", () => C.template("channel")], ["Template: Cavity", () => C.template("cavity-100")], ["Template: Step", () => C.template("step")], ["Template: Cylinder in a channel", () => C.template("cylinder")], ["Template: Heated box", () => C.template("heated-1e4")],
   ["Fluid", () => C.go("fluid", "physics")], ["Heat and buoyancy", () => C.go("physics", "physics")], ["Boundaries", () => C.go("boundaries", "physics")],
   ["New inlet", C.inlet], ["New outlet", C.outlet], ["New wall", C.wall], ["New symmetry line", C.symmetry], ["Wall the rest", C.wallRest],
   ["Units: SI", () => C.units("SI")], ["Units: US", () => C.units("US")],
-  ["Mesh settings", () => C.go("mesh", "mesh")], ["Generate the mesh", () => cmd("mesh")], ["Solver settings", () => C.go("solver", "solve")], ["Solve", () => cmd("solve")], ["Stop the solve", () => cmd("stop")],
+  ["Mesh settings", () => C.go("mesh", "mesh")], ["Generate the mesh", () => cmd("mesh")], ["Solver settings", () => C.go("solver", "solve")], ["Solve", () => cmd("solve")], ["Parameters", () => C.params()], ["Sweep a parameter", () => C.sweep()], ["Stop the solve", () => cmd("stop")],
   ["Results", () => C.go("results", "results")], ["Resume the solve", () => cmd("resume")], ["Mesh quality", () => cmd("mesh_quality")],
   ["Colour by speed", () => cmd("field", "speed")], ["Colour by pressure", () => cmd("field", "pressure")], ["Colour by temperature", () => cmd("field", "temperature")], ["Colour by vorticity", () => cmd("field", "vorticity")],
   ["Streamlines on or off", () => cmd("streamlines")], ["Velocity arrows on or off", () => cmd("arrows")], ["Place a probe", () => cmd("probe")], ["Draw a plot line", () => cmd("lineplot")], ["Values: flow rate, pressure drop, forces, heat", () => cmd("values")],

@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.1.5**, run on 2026-11-18 (4 threads, linux x86_64; 440 s). **48 of 48 checks pass**.
+Version **0.1.9**, run on 2026-11-28 (4 threads, linux x86_64; 403 s). **53 of 53 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -23,25 +23,27 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Plane Poiseuille flow | Pressure drop inlet to outlet (Pa) | 0.6012 | 0.6012 | 1.1e-15 | 1.0e-8 | **PASS** | exact (u = 6 U (y/H)(1 − y/H), Δp = 12 μ U L / H²) |
 | Plane Poiseuille flow | Friction force on the plates (N per metre depth) | 0.006012 | 0.006012 | 1.3e-15 | 1.0e-8 | **PASS** | exact (it balances the pressure drop: Δp H) |
 | Plane Poiseuille flow | Net flow through all boundaries, over the flow in | 0 | 2.168404e-16 | 2.2e-16 abs | 1.0e-10 abs | **PASS** | exact (mass is conserved) |
+| Plane Poiseuille flow, swept | Largest error of the pressure drop over the sweep (U = 0.01 to 0.05 m/s), relative | 0 | 1.108007e-15 | 1.1e-15 abs | 1.0e-8 abs | **PASS** | exact (Δp = 12 μ U L / H² at every speed) |
 | Conduction between two walls | Largest error of the temperature, over the temperature difference | 0 | 1.136868e-13 | 1.1e-13 abs | 1.0e-8 abs | **PASS** | exact (T falls in a straight line) |
 | Conduction between two walls | Nusselt number on the warm wall | 1 | 1 | 1.9e-13 | 1.0e-8 | **PASS** | exact (Nu = 1 without flow) |
-| Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948) *(secondary sources)* |
+| Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
 
 Notes:
 
 - **Couette flow: Largest error of the velocity, over the plate speed.** Re 100 on the gap; a regular mesh of 64 elements.
 - **Plane Poiseuille flow: Largest error of the velocity, over the mean speed.** The Channel example: water, Re 500, automatic mesh, fully developed inlet, pressure outlet.
 - **Plane Poiseuille flow: Friction force on the plates (N per metre depth).** From the reactions at the wall nodes.
+- **Plane Poiseuille flow, swept: Largest error of the pressure drop over the sweep (U = 0.01 to 0.05 m/s), relative.** Five points of a parameter sweep; each model built from the parameter U by the app's own parameter code.
 - **Conduction between two walls: Largest error of the temperature, over the temperature difference.** The Heated cavity example with buoyancy off.
 - **Conduction between two walls: Nusselt number on the warm wall.** From the reactions of the energy equation.
-- **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The formula was checked for consistency (it satisfies continuity) and against later papers that quote it.
+- **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
 
 ## 2. Order of accuracy
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Kovasznay flow, Re 40 | Observed order of accuracy: velocity (L2 norm) | 3 | 3.00284 | 2.8e-3 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948); formal orders 3 and 2 |
-| Kovasznay flow, Re 40 | Observed order of accuracy: pressure (L2 norm) | 2 | 2.040704 | 4.1e-2 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948); formal orders 3 and 2 |
+| Kovasznay flow, Re 40 | Observed order of accuracy: velocity (L2 norm) | 3 | 3.00284 | 2.8e-3 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) and Fig. 2 (R = 40); formal orders 3 and 2 |
+| Kovasznay flow, Re 40 | Observed order of accuracy: pressure (L2 norm) | 2 | 2.040704 | 4.1e-2 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) and Fig. 2 (R = 40); formal orders 3 and 2 |
 | Manufactured solution: flow, heat and buoyancy | Observed order of accuracy: velocity (L2 norm) | 3 | 2.969699 | 3.0e-2 abs | 1.0e-1 abs | **PASS** | Method of manufactured solutions (Salari & Knupp 2000); formal orders 3, 2, 3 |
 | Manufactured solution: flow, heat and buoyancy | Observed order of accuracy: pressure (L2 norm) | 2 | 2.037439 | 3.7e-2 abs | 1.0e-1 abs | **PASS** | Method of manufactured solutions (Salari & Knupp 2000); formal orders 3, 2, 3 |
 | Manufactured solution: flow, heat and buoyancy | Observed order of accuracy: temperature (L2 norm) | 3 | 2.988451 | 1.2e-2 abs | 1.0e-1 abs | **PASS** | Method of manufactured solutions (Salari & Knupp 2000); formal orders 3, 2, 3 |
@@ -58,9 +60,13 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Cylinder in a channel, Re 20 | Drag coefficient | 5.57953523384 | 5.579581 | 8.1e-6 | 6.3e-4 | **PASS** | Schäfer & Turek (1996), case 2D-1; reference values from the benchmark's results page *(secondary sources)* |
-| Cylinder in a channel, Re 20 | Lift coefficient | 0.010618948146 | 0.01068514 | 6.2e-3 | 3.9e-2 | **PASS** | Schäfer & Turek (1996), case 2D-1; reference values from the benchmark's results page *(secondary sources)* |
-| Cylinder in a channel, Re 20 | Pressure difference, front to back of the cylinder (Pa) | 0.11752016697 | 0.117506 | 1.2e-4 | 3.7e-4 | **PASS** | Schäfer & Turek (1996), case 2D-1; reference values from the benchmark's results page *(secondary sources)* |
+| Cylinder in a channel, Re 20 | Drag coefficient, within the paper's interval | 5.58 | 5.579581 | 4.2e-4 abs | 1.0e-2 abs | **PASS** | Schäfer & Turek (1996), Table 3: the interval the authors estimated from all the groups' results *(original paper)* |
+| Cylinder in a channel, Re 20 | Lift coefficient, within the paper's interval | 0.0107 | 0.01068514 | 1.5e-5 abs | 3.0e-4 abs | **PASS** | Schäfer & Turek (1996), Table 3: the interval the authors estimated from all the groups' results *(original paper)* |
+| Cylinder in a channel, Re 20 | Length of the recirculation behind the cylinder (m), within the paper's interval | 0.0847 | 0.08455634 | 1.4e-4 abs | 5.0e-4 abs | **PASS** | Schäfer & Turek (1996), Table 3: the interval the authors estimated from all the groups' results *(original paper)* |
+| Cylinder in a channel, Re 20 | Pressure difference, front to back (Pa), within the paper's interval | 0.1174 | 0.117506 | 1.1e-4 abs | 2.0e-4 abs | **PASS** | Schäfer & Turek (1996), Table 3: the interval the authors estimated from all the groups' results *(original paper)* |
+| Cylinder in a channel, Re 20 | Drag coefficient | 5.57953523384 | 5.579581 | 8.1e-6 | 6.3e-4 | **PASS** | Schäfer & Turek (1996), case 2D-1; reference value from the benchmark's results pages *(secondary sources)* |
+| Cylinder in a channel, Re 20 | Lift coefficient | 0.010618948146 | 0.01068514 | 6.2e-3 | 3.9e-2 | **PASS** | Schäfer & Turek (1996), case 2D-1; reference value from the benchmark's results pages *(secondary sources)* |
+| Cylinder in a channel, Re 20 | Pressure difference, front to back of the cylinder (Pa) | 0.11752016697 | 0.117506 | 1.2e-4 | 3.7e-4 | **PASS** | Schäfer & Turek (1996), case 2D-1; reference value from the benchmark's results pages *(secondary sources)* |
 | Cylinder in a channel, Re 20 | Net flow through all boundaries, over the flow in | 0 | 8.462066e-16 | 8.5e-16 abs | 1.0e-10 abs | **PASS** | exact (mass is conserved) |
 | Lid-driven cavity, Re 1000 | Stream function at the centre of the main eddy | -0.1189366 | -0.1189355 | 9.5e-6 | 5.5e-4 | **PASS** | Botella & Peyret (1998), spectral solution N = 160, Table 6 *(original paper)* |
 | Lid-driven cavity, Re 1000 | Main eddy centre, x | 0.5308 | 0.5308911 | 9.1e-5 abs | 2.0e-3 abs | **PASS** | Botella & Peyret (1998), spectral solution N = 160, Table 6 *(original paper)* |
@@ -90,7 +96,11 @@ Notes:
 
 Notes:
 
-- **Cylinder in a channel, Re 20: Drag coefficient.** The three meshes do not converge steadily, so the band is 3 × the largest change between meshes: 3.15e-4. Tolerance: twice that band. Coefficient = 2 F / (ρ U² D) with the mean inlet speed. Meshes, coarse to fine (element size → value): 0.0175 → 5.580078; 0.013 → 5.579493; 0.00945 → 5.579581.
+- **Cylinder in a channel, Re 20: Drag coefficient, within the paper's interval.** Interval 5.57 to 5.59; on the fine mesh.
+- **Cylinder in a channel, Re 20: Lift coefficient, within the paper's interval.** Interval 0.0104 to 0.011; on the fine mesh.
+- **Cylinder in a channel, Re 20: Length of the recirculation behind the cylinder (m), within the paper's interval.** Interval 0.0842 to 0.0852; on the fine mesh.
+- **Cylinder in a channel, Re 20: Pressure difference, front to back (Pa), within the paper's interval.** Interval 0.1172 to 0.1176; on the fine mesh.
+- **Cylinder in a channel, Re 20: Drag coefficient.** The three meshes do not converge steadily, so the band is 3 × the largest change between meshes: 3.15e-4. Tolerance: twice that band. Coefficient = 2 F / (ρ U² D) with the mean inlet speed. The case's definitions were checked against the original paper; this ten-digit value comes from the authors' later reference computation, published on the benchmark's results pages, and lies inside the paper's interval. Meshes, coarse to fine (element size → value): 0.0175 → 5.580078; 0.013 → 5.579493; 0.00945 → 5.579581.
 - **Cylinder in a channel, Re 20: Lift coefficient.** The three meshes do not converge steadily, so the band is 3 × the largest change between meshes: 1.95e-2. Tolerance: twice that band.  Meshes, coarse to fine (element size → value): 0.0175 → 0.01063344; 0.013 → 0.0106157; 0.00945 → 0.01068514.
 - **Cylinder in a channel, Re 20: Pressure difference, front to back of the cylinder (Pa).** Grid Convergence Index of the fine mesh 1.85e-4 (apparent order 13.43, extrapolated value 0.1174886). Tolerance: twice that band.  Meshes, coarse to fine (element size → value): 0.0175 → 0.1183825; 0.013 → 0.1175216; 0.00945 → 0.117506.
 - **Cylinder in a channel, Re 20: Net flow through all boundaries, over the flow in.** On the fine mesh.
@@ -139,16 +149,15 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.1.4 | Values unchanged since the last release, of those compared | 47 | 47 | 0 abs | 4.7e1 abs | **PASS** | Datum Flow 0.1.4 |
+| Compared with 0.1.8 | Values unchanged since the last release, of those compared | 52 | 52 | 0 abs | 5.2e1 abs | **PASS** | Datum Flow 0.1.8 |
 
 Notes:
 
-- **Compared with 0.1.4: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.1.8: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 
-- The cylinder benchmark's reference values (Schäfer & Turek 1996) are still from secondary sources: the benchmark authors' own code and results pages. The pages of the paper that define the case and give its results (549–566) have not been checked.
-- Kovasznay's exact solution (1948) is checked for consistency (it satisfies the equations) and against later papers that quote it, not against the 1948 paper.
+- The cylinder benchmark's ten-digit reference values come from the benchmark authors' later reference computation (their results pages), not from the 1996 paper, which gives intervals; the case's definitions and the intervals were checked against the paper, and Datum Flow is checked against both.
 - The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.
 - Flows that are turbulent, time-dependent, compressible or three-dimensional: this version does not solve them.
 - Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.

@@ -9,6 +9,7 @@ pub mod fluid;
 pub mod model;
 pub mod numbers;
 pub mod pack;
+pub mod params;
 pub mod units;
 pub mod wire;
 

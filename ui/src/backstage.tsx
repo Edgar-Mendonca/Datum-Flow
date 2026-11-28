@@ -53,6 +53,15 @@ const Mini = (p: { id: string }) => {
 const Home = () => {
   const [recent] = createResource(() => call<{ path: string; name: string; modified: string }[]>("recent"));
   const ex = () => (out()?.examples ?? []).filter(e => e.id !== "empty");
+  // Examples in folders (the engine says which), filtered by every word typed in the search.
+  const [find, setFind] = createSignal("");
+  const folders = () => {
+    const words = find().toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = ex().filter(e => words.every(w => `${e.title} ${e.about} ${e.folder}`.toLowerCase().includes(w)));
+    const order = ["Flow in channels", "Closed boxes", "Heat"]; // the engine's folders, in its order
+    const names = [...new Set(hit.map(e => e.folder || "Other"))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+    return names.map(f => [f, hit.filter(e => (e.folder || "Other") === f)] as const);
+  };
   return (
     <div class="home">
       <div>
@@ -63,10 +72,13 @@ const Home = () => {
           <For each={out()?.templates ?? []}>{t => <button class="tile" onClick={() => C.template(t.id)}><div class="pic"><Mini id={t.id} /><small>template</small></div><b>{t.title}</b><span>{t.about}</span></button>}</For>
           <button class="tile" onClick={() => setBackstage("roadmap")}><div class="pic"><svg class="ic"><use href="#i-roadmap" /></svg></div><b>Roadmap</b><span>Where Datum Flow is heading, release by release.</span></button>
         </div>
-        <h2 id="examples">Examples</h2>
-        <table class="recent examples"><tbody>
-          <For each={ex()}>{e => <tr class="f" onClick={() => C.newModel(e.id)}><td class="epic"><Mini id={e.id} /></td><td><b>{e.title}</b><div class="p">{e.about}</div></td></tr>}</For>
-        </tbody></table>
+        <div class="exhead"><h2 id="examples">Examples</h2><input class="exsearch" type="search" placeholder="Search the examples" value={find()} onInput={e => setFind(e.currentTarget.value)} aria-label="Search the examples" /><Help k="examples" /></div>
+        <For each={folders()} fallback={<p class="muted">No example matches “{find()}”.</p>}>{([f, list]) => <>
+          <h3 class="exfolder"><svg class="ic"><use href="#i-folder" /></svg>{f}<small>{list.length}</small></h3>
+          <table class="recent examples"><tbody>
+            <For each={list}>{e => <tr class="f" onClick={() => C.newModel(e.id)}><td class="epic"><Mini id={e.id} /></td><td><b>{e.title}</b><div class="p">{e.about}</div></td></tr>}</For>
+          </tbody></table>
+        </>}</For>
         <h2>Recent</h2>
         <table class="recent"><tbody>
           <For each={recent() ?? []} fallback={<tr><td class="muted">Models you open or save appear here.</td></tr>}>{r => <tr class="f" onClick={() => C.open(r.path)}><td><b>{r.name}</b><div class="p">{r.path}</div></td><td class="p">{r.modified}</td></tr>}</For>

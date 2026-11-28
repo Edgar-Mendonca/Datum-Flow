@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.1.9 — 2026-11-28
+
+The sketcher now runs on Datum Flow's own solver.
+
+- **Our own sketch solver.** Constraints and dimensions are written as equations and solved together by a damped Newton method, written for Datum Flow. It counts the sizes still free, finds which points are fully defined, says which constraints conflict, and moves the drawing as little as it must.
+- **Our own region finder.** Curves are cut where they cross or touch, loose ends are left out, and the closed regions and holes are traced from what remains.
+- Nothing changes in use: the tools, dimensions, constraints and files are as before, and sketches saved by 0.1.7 and 0.1.8 open with their dimensions.
+- Dragging a point now goes as near the cursor as the constraints allow, also when the cursor is past where it can go.
+- The app is smaller: the outside sketch code is gone.
+
+## 0.1.8 — 2026-11-28
+
+Parameters that drive the model, and sweeps that run it over a range.
+
+- **Parameters.** Solve › Parameters (or Tables › Parameters in the bottom panel): add named values such as U, T_hot or W, each with its kind (speed, temperature, length…) typed in the model's units.
+- **Drive a value.** Tie any of these to an expression over the parameters: an inlet's speed, an outlet's pressure, a moving wall's speed, a wall's temperature or heat flux, the fluid's temperature (its properties are read again at it) or its properties, gravity, the depth, the mesh size, a circle's centre and radius, and the sketch's dimensions. Expressions such as `2 * U` or `Re * mu / (rho * D)` use + − × / ^, brackets, pi, sqrt, exp, ln, sin, cos, min, max and more. A driven value is greyed in the tables and follows its parameter after every change; a sketch dimension re-solves the sketch, every boundary kept on its edges.
+- **Sweeps.** Solve › Sweep (or the Sweep view in the sidebar): choose a parameter and its values (a list, or a range such as `0.01 to 0.05 in 5`) and run. Each value is meshed and solved on its own; the monitors' final values make a table and a chart per monitor, saved as CSV or PNG. A value that cannot be solved is listed with the reason and the sweep carries on; Stop ends it. The model itself is not changed.
+- **Command line.** `flow-cli sweep model.dflow --param U --values 0.01,0.02,0.04 --csv out.csv`.
+- **Verified.** A new row of the verification report sweeps the channel's inlet speed over five values: the pressure drop equals 12 μ U L / H² at every one.
+- "Converged in 1 iteration" now reads as it should.
+
+## 0.1.7 — 2026-11-28
+
+A sketcher with dimensions and constraints.
+
+- **Geometry › Sketch.** Draw the flow region with lines, rectangles, circles and arcs. Points snap to other points and to the grid; lines drawn level or upright stay that way.
+- **Dimensions.** The Dimension tool sizes a line, a circle, an arc, the distance between two points or from a point to a line, and asks for the value at once. Double-click any dimension's value to change it, and the sketch follows. A dimension can be made "measure only".
+- **Constraints.** Pick items (Shift adds more) and choose Parallel, Perpendicular, Equal, Tangent, Concentric, Coincident, Midpoint, On curve, Fix or an angle; each shows as a small mark. A constraint that cannot hold is refused, and the message says what it conflicts with.
+- **Drag to see what is free.** Drag a point and the sketch moves as far as its constraints allow. The bar says Solved with how many sizes are still free, or Fully defined.
+- **Boundaries stay on their edges.** Finish turns the closed regions into the flow region, with circles inside as bodies, in one step that Ctrl+Z undoes. Every boundary keeps its edges through a change of size, and edges keep their names. A boundary whose edge was deleted is kept with no edges, and Messages and Checks say so.
+- **The sketch is kept with the model.** It opens again with its dimensions and constraints; shapes drawn the old way open as a new sketch.
+- Undo and Redo work inside the sketch while it is open; Cancel leaves the model as it was.
+
+## 0.1.6 — 2026-11-28
+
+The window learns from Datum Mesh: status at a glance, a results tree, tables you type into, hints that close, and examples in folders.
+
+- **Status badges.** Three badges above the view say how things stand: Model (ready, or how many things to fix), Solve (not solved, converged in n steps, stopped) and Balance (how well mass and heat balance). Each opens the place that explains it. They stay in view on every page.
+- **Results tree.** The model tree has a Results tab: how the solve ended, every field with its lowest and highest value, the monitors, probes and lines, and the balances. Click a field to show it.
+- **Tables.** A Tables tab in the bottom panel lists boundaries, probes, plot lines and monitors. Type into a cell and press Enter; Ctrl+Z undoes it. A value the engine refuses is shown with the reason and put back. Paste rows from a spreadsheet: the rows understood are added, and Messages says how many were left out.
+- **Checks you can act on.** Each finding in Checks shows its level and its fix; clicking one selects what it is about (a free edge, a boundary) and opens the right tab. The Checks tab runs the full check when opened.
+- **Hints.** Short hint cards over the view close with ×, or for good with "Don't show again". Help › Show Hints Again brings them back.
+- **Examples in folders.** File › Examples groups the examples (Flow in channels, Closed boxes, Heat) and has a search.
+- **Under the hood.** The cylinder benchmark is now also checked within the intervals of the 1996 paper (drag, lift, recirculation length, pressure difference), and the Grid Convergence Index is tested on all three worked examples of Celik et al. (2008). Two libraries the window uses were updated for security advisories. The engine for the sketcher (next release) is in, not yet in the window.
+
 ## 0.1.5 — 2026-11-18
 
 Arcs and rounded corners, smoother colours, readable streamlines, and reports whose tables flow over pages.

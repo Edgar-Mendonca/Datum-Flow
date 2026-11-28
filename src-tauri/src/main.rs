@@ -61,11 +61,15 @@ struct App {
     engine: Engine,
     /// Set while a solve runs on its worker thread; storing true asks it to stop.
     stop: Option<Arc<AtomicBool>>,
+    /// The sketch being drawn, while the sketcher is open.
+    sketch: Option<flow_sketch::SketchMode>,
+    /// The last sweep's table (kept while the window is open, not in the file).
+    sweep: Option<flow_cli::sweep::Table>,
 }
 
 impl App {
     fn new(opts: Options) -> App {
-        let mut a = App { doc: Doc::new(Model::default()), path: None, saved: None, notes: vec![], opts, engine: Engine::default(), stop: None };
+        let mut a = App { doc: Doc::new(Model::default()), path: None, saved: None, notes: vec![], opts, engine: Engine::default(), stop: None, sketch: None, sweep: None };
         a.load(Model::default(), None, vec![]);
         a
     }
@@ -78,6 +82,8 @@ impl App {
             }
         }
         self.doc = Doc::new(m);
+        self.sketch = None;
+        self.sweep = None;
         // A model just loaded (a file, an example, a blank drawing) has nothing to lose yet.
         self.saved = Some(self.doc.revision);
         self.path = path;
@@ -113,6 +119,8 @@ struct Named {
     id: &'static str,
     title: &'static str,
     about: &'static str,
+    /// The folder of File › Examples ("" outside them).
+    folder: &'static str,
 }
 
 /// What the window gets after every action: the engine's view of the model (`wire::Out`) plus
@@ -141,8 +149,8 @@ fn out(a: &App) -> Out {
         dirty: a.dirty(),
         notes: a.notes.clone(),
         version: env!("CARGO_PKG_VERSION"),
-        examples: examples::EXAMPLES.iter().map(|(id, title, about)| Named { id, title, about }).collect(),
-        templates: examples::TEMPLATES.iter().map(|(id, title)| Named { id, title, about: examples::EXAMPLES.iter().find(|e| e.0 == *id).map(|e| e.2).unwrap_or("") }).collect(),
+        examples: examples::EXAMPLES.iter().map(|(id, title, about)| Named { id, title, about, folder: examples::folder(id) }).collect(),
+        templates: examples::TEMPLATES.iter().map(|(id, title)| Named { id, title, about: examples::EXAMPLES.iter().find(|e| e.0 == *id).map(|e| e.2).unwrap_or(""), folder: examples::folder(id) }).collect(),
         has_mesh: a.engine.has_mesh() && a.engine.revision == a.doc.revision,
         has_results: a.engine.has_results() && a.engine.revision == a.doc.revision,
     }
@@ -167,7 +175,7 @@ fn apply(st: State<St>, op: Op) -> R<Out> {
     guard(|| {
         let keep = keeps_results(&op);
         let before = a.doc.revision;
-        a.doc.apply(op)?;
+        flow_cli::sweep::edit(&mut a.doc, op)?;
         if a.doc.revision != before {
             if keep {
                 // The mesh and results still describe this model: they follow it to its new revision.
@@ -180,6 +188,51 @@ fn apply(st: State<St>, op: Op) -> R<Out> {
         }
         Ok(out(&a))
     })
+}
+
+/// The sketcher's commands (flow_cli::sketch): open, edit and view answer with the sketch.
+fn sketch_view_of(st: &St, cmd: &str, args: serde_json::Value) -> R<serde_json::Value> {
+    let mut a = st.lock();
+    let a = &mut *a;
+    guard(|| match flow_cli::sketch::command(&mut a.sketch, &a.doc, cmd, &args)? {
+        flow_cli::sketch::Reply::View(v) => Ok(v),
+        _ => Ok(serde_json::Value::Null),
+    })
+}
+
+#[tauri::command]
+fn sketch_open(st: State<St>, px: f64) -> R<serde_json::Value> {
+    sketch_view_of(&st, "sketch_open", serde_json::json!({ "px": px }))
+}
+
+#[tauri::command]
+fn sketch_cmd(st: State<St>, cmd: serde_json::Value, px: f64) -> R<serde_json::Value> {
+    sketch_view_of(&st, "sketch_cmd", serde_json::json!({ "cmd": cmd, "px": px }))
+}
+
+#[tauri::command]
+fn sketch_view(st: State<St>, px: f64) -> R<serde_json::Value> {
+    sketch_view_of(&st, "sketch_view", serde_json::json!({ "px": px }))
+}
+
+/// Finish the sketch: its regions become the model's shapes (one undo step).
+#[tauri::command]
+fn sketch_finish(st: State<St>) -> R<Out> {
+    let mut a = st.lock();
+    let a = &mut *a;
+    guard(|| {
+        let flow_cli::sketch::Reply::Finish(op, lost) = flow_cli::sketch::command(&mut a.sketch, &a.doc, "sketch_finish", &serde_json::Value::Null)? else { return Err("No sketch is open.".into()) };
+        flow_cli::sweep::edit(&mut a.doc, op)?;
+        a.engine.invalidate();
+        a.sketch = None;
+        a.notes.extend(flow_cli::sketch::lost_note(&lost));
+        Ok(out(a))
+    })
+}
+
+#[tauri::command]
+fn sketch_cancel(st: State<St>) {
+    st.lock().sketch = None;
 }
 
 #[tauri::command]
@@ -289,6 +342,49 @@ fn solve_start(app: AppHandle, st: State<St>) -> R<Vec<String>> {
     Ok(names)
 }
 
+/// The values parameters can drive in the open model.
+#[tauri::command]
+fn targets(st: State<St>) -> Vec<flow_core::params::Target> {
+    flow_cli::sweep::targets(&st.lock().doc.m)
+}
+
+/// Run the model's sweep on a worker thread: "sweep-progress" after each iteration and point,
+/// "sweep-done" with the table or an error. Solve › Stop (solve_stop) stops it.
+#[tauri::command]
+fn sweep_start(app: AppHandle, st: State<St>) -> R<()> {
+    let mut a = st.lock();
+    if a.stop.is_some() {
+        return Err("A solve is already running.".into());
+    }
+    let m = a.doc.m.clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    a.stop = Some(stop.clone());
+    std::thread::Builder::new().name("sweep".into()).spawn(move || {
+        let ran = guard(|| flow_cli::sweep::run(&m, &mut |p| {
+            let _ = app.emit("sweep-progress", p);
+            !stop.load(Ordering::Relaxed)
+        }));
+        let st = app.state::<St>();
+        let mut a = st.lock();
+        a.stop = None;
+        let done = match ran {
+            Ok(t) => {
+                a.sweep = Some(t.clone());
+                serde_json::json!({ "table": t })
+            }
+            Err(e) => serde_json::json!({ "error": e }),
+        };
+        let _ = app.emit("sweep-done", done);
+    }).map_err(|e| format!("Could not start the sweep: {e}"))?;
+    Ok(())
+}
+
+/// The last sweep's table, if one ran since the model was opened.
+#[tauri::command]
+fn sweep_table(st: State<St>) -> Option<flow_cli::sweep::Table> {
+    st.lock().sweep.clone()
+}
+
 /// Ask the running solve to stop after its current iteration.
 #[tauri::command]
 fn solve_stop(st: State<St>) {
@@ -308,6 +404,13 @@ fn summary(st: State<St>) -> Option<flow_cli::engine::Summary> {
 async fn field(st: State<'_, St>, id: String, lines: Option<usize>) -> R<flow_cli::engine::NodalField> {
     let mut a = st.lock();
     guard(|| a.engine.field(&id, lines.unwrap_or(24)))
+}
+
+/// The smallest and largest value of every field (the results tree).
+#[tauri::command]
+async fn field_ranges(st: State<'_, St>) -> R<Vec<flow_cli::engine::FieldRange>> {
+    let mut a = st.lock();
+    guard(|| a.engine.field_ranges())
 }
 
 #[tauri::command]
@@ -348,6 +451,7 @@ async fn export_text(st: State<'_, St>, what: String, index: Option<usize>) -> R
         "vtu" => a.engine.vtu(),
         "probes" => a.engine.probes_csv(&a.doc.m),
         "line" => a.engine.line_csv(&a.doc.m, index.unwrap_or(0)),
+        "sweep" => a.sweep.as_ref().map(flow_cli::sweep::csv).ok_or_else(|| "Run a sweep first.".into()),
         _ => Err("That export does not exist.".into()),
     })
 }
@@ -718,7 +822,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            state, apply, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, summary, field, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update
+            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, targets, sweep_start, sweep_table, summary, field, field_ranges, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update
         ])
         .run(tauri::generate_context!())
         .expect("Datum Flow failed to start");

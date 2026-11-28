@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/flow-core", "crates/flow-mesh", "crates/flow-solve", "crates/flow-post", "crates/flow-verify", "crates/flow-cli", "src-tauri"]
+members = ["crates/flow-core", "crates/flow-mesh", "crates/flow-solve", "crates/flow-post", "crates/flow-verify", "crates/flow-cli", "crates/flow-sketch", "src-tauri"]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.1.9"
 license = "MIT"
 edition = "2021"
 authors = ["Edgar Mendonca"]
@@ -13,6 +13,7 @@ repository = "https://github.com/Edgar-Mendonca/Datum-Flow"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 flow-core = { path = "crates/flow-core" }
+flow-sketch = { path = "crates/flow-sketch" }
 flow-mesh = { path = "crates/flow-mesh" }
 flow-solve = { path = "crates/flow-solve" }
 flow-post = { path = "crates/flow-post" }

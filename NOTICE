@@ -1,7 +1,7 @@
 Datum Flow
 Copyright (c) 2026 Edgar Mendonca. MIT licence.
 
-Datum Flow's solver, mesher driver and results code are its own. It builds on these
+Datum Flow's solver, sketcher, mesher driver and results code are its own. It builds on these
 open-source parts, each used under its own licence:
 
 Engine (Rust crates)

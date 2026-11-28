@@ -12,7 +12,7 @@
   "steps": [
     {
       "title": "Draw the geometry",
-      "text": "Rectangles, circles, polygons and arcs, added together or cut out as bodies in the flow. Or start from a template: channel, cavity, step, cylinder, heated box."
+      "text": "Sketch the region with dimensions and constraints, or draw rectangles, circles, polygons and arcs, added together or cut out as bodies in the flow. Or start from a template: channel, cavity, step, cylinder, heated box."
     },
     {
       "title": "Set the flow",
@@ -25,6 +25,9 @@
   ],
   "highlights": [
     "The Datum window: ribbon, sidebar of views, a step-by-step Setup, printing and an updater",
+    "Its own sketcher with dimensions and constraints: change a size and the region follows, with every boundary kept on its edges",
+    "Parameters that drive speeds, temperatures and sketch dimensions, and sweeps with a table and a chart of the results",
+    "Status badges, a results tree with each field's range, and tables typed into in place",
     "2D steady laminar flow, with heat and natural convection",
     "Its own finite-element solver, written in Rust, inside the app",
     "Automatic meshing with refinement at walls, corners and wakes, and a mesh quality report",
@@ -43,13 +46,55 @@
   ],
   "roadmap": [
     {
-      "v": "0.1.6",
-      "title": "Guide and tutorial",
+      "v": "0.1.10",
+      "title": "More boundaries",
       "when": "Next",
       "items": [
+        "Flow-rate and pressure inlets; inlet profiles from a formula or a table",
+        "Walls with a heat-transfer coefficient; sloping symmetry and slip walls; periodic edges"
+      ]
+    },
+    {
+      "v": "0.1.11",
+      "title": "More fluids",
+      "when": "Soon",
+      "items": [
+        "Properties that change with temperature",
+        "Non-Newtonian fluids (power law, Carreau), verified on exact and published cases"
+      ]
+    },
+    {
+      "v": "0.1.12",
+      "title": "Pipes and nozzles",
+      "when": "Soon",
+      "items": [
+        "Axisymmetric flow, verified against the exact flow in a round pipe and published Nusselt numbers"
+      ]
+    },
+    {
+      "v": "0.1.13",
+      "title": "Adaptive meshes and boundary layers",
+      "when": "Soon",
+      "items": [
+        "Refine where the error is largest until a chosen value stops changing",
+        "Thin layers of elements along walls"
+      ]
+    },
+    {
+      "v": "0.1.14",
+      "title": "More results",
+      "when": "Soon",
+      "items": [
+        "Formulas over fields; the flow across any line; particle paths from a seed line"
+      ]
+    },
+    {
+      "v": "0.1.15",
+      "title": "Guide and tutorial",
+      "when": "Soon",
+      "items": [
         "Help › Guide: a printable user guide with pictures of the real window",
-        "Help › Tutorial: one example that uses every view, with a note on each",
-        "The cylinder benchmark's reference values checked against its original paper"
+        "Help › Tutorial: one example that uses every view, with a note on each"
       ]
     },
     {
@@ -96,22 +141,6 @@
     },
     {
       "v": "0.3.0",
-      "title": "Boundary layers",
-      "when": "Later",
-      "items": [
-        "Thin layers of elements along walls, with a wall-distance helper"
-      ]
-    },
-    {
-      "v": "0.3.1",
-      "title": "Pipes and nozzles",
-      "when": "Later",
-      "items": [
-        "Axisymmetric flow, verified against the exact flow in a round pipe"
-      ]
-    },
-    {
-      "v": "0.3.2",
       "title": "Heat through solids",
       "when": "Later",
       "items": [
@@ -119,7 +148,7 @@
       ]
     },
     {
-      "v": "0.3.3",
+      "v": "0.3.1",
       "title": "Heat-sink cases",
       "when": "Later",
       "items": [
@@ -140,14 +169,6 @@
       "when": "Later",
       "items": [
         "Assembly on every core; meshes of a million unknowns"
-      ]
-    },
-    {
-      "v": "0.4.2",
-      "title": "Parameter sweeps",
-      "when": "Later",
-      "items": [
-        "Run one model over a range of speeds, temperatures or sizes, with a table of the results"
       ]
     },
     {
@@ -212,6 +233,15 @@
       "when": "Later",
       "items": [
         "Flat plate, bump and step cases in the verification report"
+      ]
+    },
+    {
+      "v": "0.7.3",
+      "title": "Large eddy simulation",
+      "when": "Later",
+      "items": [
+        "Large eddy simulation (LES) in 3D, time-dependent: the larger eddies solved, the smallest modelled (Smagorinsky and dynamic models)",
+        "Verified on turbulent channel flow against published direct simulations"
       ]
     },
     {

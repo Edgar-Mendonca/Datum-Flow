@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 flow-core.workspace = true
 flow-cli.workspace = true
+flow-sketch.workspace = true
 flow-mesh.workspace = true
 flow-post.workspace = true
 flow-verify.workspace = true
