@@ -221,6 +221,10 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - **Cut or not done:** nothing from the brief's cut list was cut (DXF import, the heat-sink example, VTU export and vorticity contours are all in). Not done: the guide and Help › Tutorial (FAMILY §10, not in the brief); multi-document tabs; a drawn-arc tool (arcs are typed as a bulge); Windows/macOS test jobs in CI (the build budget asks for Linux only; Windows runs nightly and at release).
 - **2-minute demo:** File › Examples › Flow past a cylinder, Re 20 → Home › Solve (about 5 s: watch the residuals fall) → Results: speed contours with streamlines; Results › Values: "Drag on the cylinder" 0.01116 N (× 500 = drag coefficient 5.58) → Help › Verification: 36 of 36 checks pass, the cylinder row among them.
 
+### 2026-11-28: Session 3 (review: where Flow stands, what Mesh added, the tools used worldwide)
+- The user asked, after a break, for a review before more building: improvements from Datum Mesh (0.10.0 to 0.10.14), a comparison with widely used CFD tools (commercial and open source, given in the chat with names; the repository keeps none), a plan, and the papers still needed. Guide and tutorial wait.
+- Written: `docs/PLAN-NEXT.md` (gaps, what to take from Mesh, releases 0.1.6 to 0.1.14 proposed, three decisions for the user, papers). Nothing built; the roadmap is changed only after the user's answers.
+
 ### 2026-11-18: Session 2, continued (0.1.5: arcs, rounded corners, contours, streamlines, flowing reports)
 - Engine: `Op::ArcThrough`, `Op::RoundCorner` (with renumbering of edges, boundaries and local sizes), `bulge_through`, `arc_mid`, outline crossings checked with arcs; tests of each against exact geometry.
 - Window: Arc Side and Round Corner tools with previews, streamline thinning, quadratic contour shading, self-laying-out report pages; 8 new UI checks.
