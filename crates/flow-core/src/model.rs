@@ -519,12 +519,16 @@ pub struct Model {
     pub probes: Vec<Probe>,
     pub lines: Vec<Line>,
     pub view: View,
+    /// The sketch the shapes were drawn with (the sketcher's own form, mm), kept so it opens
+    /// again with its constraints and dimensions; none when the shapes were drawn directly.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sketch: Option<serde_json::Value>,
 }
 impl Default for Model {
     fn default() -> Self {
         Model {
             name: "Untitled".into(), notes: String::new(), units: Units::SI, grid: 0.01, shapes: vec![], fluid: Fluid::default(), physics: Physics::default(),
-            boundaries: vec![], mesh: MeshSettings::default(), solver: SolverSettings::default(), monitors: vec![], probes: vec![], lines: vec![], view: View::default(),
+            boundaries: vec![], mesh: MeshSettings::default(), solver: SolverSettings::default(), monitors: vec![], probes: vec![], lines: vec![], view: View::default(), sketch: None,
         }
     }
 }

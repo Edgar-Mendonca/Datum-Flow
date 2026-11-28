@@ -42,6 +42,9 @@ pub enum Op {
     SetView { view: View },
     /// Replace the whole model (templates and examples).
     Replace { model: Box<Model> },
+    /// A finished sketch: its outline as the shapes, the boundaries moved onto their edges, and
+    /// the sketch itself kept so it opens again with its dimensions (one undo step).
+    SetSketch { sketch: Option<serde_json::Value>, shapes: Vec<Shape>, boundaries: Vec<Boundary> },
 }
 
 const UNDO_LIMIT: usize = 200;
@@ -134,6 +137,24 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
             for (n, hole, geom) in shapes {
                 edit(m, Op::AddShape { name: n, hole, geom, edges: vec![] })?;
             }
+        }
+        Op::SetSketch { sketch, shapes, boundaries } => {
+            for s in &shapes {
+                if let Some(p) = s.geom.problem() { return Err(format!("The sketch's region cannot be used: {p}.")); }
+                if s.edges.len() != s.geom.edges() { return Err("The sketch's region has an edge without a name.".into()); }
+            }
+            let mut ids: Vec<u32> = shapes.iter().map(|s| s.id).collect();
+            ids.sort();
+            ids.dedup();
+            if ids.len() != shapes.len() || ids.contains(&0) { return Err("The sketch's regions need different ids.".into()); }
+            for b in &boundaries {
+                for e in &b.edges {
+                    if !shapes.iter().any(|s| s.id == e.shape && (e.edge as usize) < s.edges.len()) { return Err(format!("Boundary {} points at an edge the sketch does not have.", b.name)); }
+                }
+            }
+            m.shapes = shapes;
+            m.boundaries = boundaries;
+            m.sketch = sketch;
         }
         Op::SetGeom { id, geom } => {
             if let Some(p) = geom.problem() { return Err(format!("This shape cannot be used: {p}.")); }

@@ -100,6 +100,7 @@ pub fn read_all(text: &str) -> Result<(Model, Vec<String>, Option<Value>), Strin
         probes: list(&o, "probes", "probes", &mut notes),
         lines: list(&o, "lines", "plot lines", &mut notes),
         view: take(&o, "view", "The view settings", &mut notes),
+        sketch: o.get("sketch").filter(|s| s.is_object()).cloned(),
     };
     notes.extend(m.normalize());
     let results = root.get("results").filter(|r| r.is_object()).cloned();

@@ -173,3 +173,38 @@ fn the_sketch_round_trips_through_the_file() {
     assert_eq!(serde_json::to_string(&back.sk).unwrap(), serde_json::to_string(&ss.sk).unwrap());
     assert_eq!(back.outline().unwrap(), ss.outline().unwrap());
 }
+
+#[test]
+fn a_finished_sketch_opens_again_with_its_dimensions_and_boundaries() {
+    use flow_core::doc::Doc;
+    let mut d = Doc::new(flow_core::examples::channel());
+    let walls_before: Vec<usize> = d.m.boundaries.iter().map(|b| b.edges.len()).collect();
+    let mut sm = SketchMode::open(&d.m).unwrap();
+    assert!(!sm.session.can_undo());
+    let first = sm.session.sk.curves[0].id.clone();
+    sm.session.apply(Cmd::Dimension { kind: s("length"), ids: vec![first], value: None }).unwrap();
+    let dim = sm.session.sk.constraints.last().unwrap().id.clone();
+    let was = d.m.shapes[0].geom.bounds();
+    sm.session.apply(Cmd::SetValue { id: dim.clone(), value: (was[2] - was[0]) * 2000.0 }).unwrap();
+    let (op, lost) = sm.finish(&d.m).unwrap();
+    assert!(lost.is_empty());
+    d.apply(op).unwrap();
+    let now = d.m.shapes[0].geom.bounds();
+    assert!(((now[2] - now[0]) - 2.0 * (was[2] - was[0])).abs() < 1e-9, "{was:?} {now:?}");
+    assert_eq!(d.m.boundaries.iter().map(|b| b.edges.len()).collect::<Vec<_>>(), walls_before);
+    for sh in &d.m.shapes {
+        for e in 0..sh.edges.len() {
+            assert!(d.m.boundary_of(EdgeRef { shape: sh.id, edge: e as u32 }).is_some(), "{} edge {e}", sh.name);
+        }
+    }
+    assert!(d.m.shapes.iter().all(|sh| d.m.boundary(sh.id).is_none()), "shape and boundary ids share one counter");
+    // The sides keep the names they had.
+    assert_eq!(d.m.shapes[0].edges, flow_core::examples::channel().shapes[0].edges);
+    // Opened again: the same sketch, its dimension still there.
+    let again = SketchMode::open(&d.m).unwrap();
+    assert!(again.session.sk.constraints.iter().any(|c| c.id == dim));
+    // One undo gives the channel back.
+    d.undo();
+    assert_eq!(d.m.shapes[0].geom.bounds(), was);
+    assert!(d.m.sketch.is_none());
+}

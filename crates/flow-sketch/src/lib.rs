@@ -154,6 +154,26 @@ impl Session {
         if words.is_empty() { "other constraints".into() } else { words.join(", ") }
     }
 
+    /// Give curve `old` the name `new` (an edge's name in the model). False when the name cannot
+    /// be used: empty, too long, with a dot, or already the name of something else.
+    pub fn rename_curve(&mut self, old: &str, new: &str) -> bool {
+        let new = new.trim();
+        if old == new {
+            return true;
+        }
+        let taken = self.sk.points.iter().any(|p| p.id == new) || self.sk.curves.iter().any(|c| c.id == new) || self.sk.constraints.iter().any(|c| c.id == new);
+        if new.is_empty() || new.chars().count() > 60 || new.contains('.') || taken {
+            return false;
+        }
+        match self.sk.curves.iter_mut().find(|c| c.id == old) {
+            Some(c) => {
+                c.id = new.to_string();
+                true
+            }
+            None => false,
+        }
+    }
+
     /// An existing point at `p` (mm), if any.
     fn point_at(&self, p: [f64; 2]) -> Option<usize> {
         self.sk.points.iter().position(|q| (q.pos.x - p[0]).hypot(q.pos.y - p[1]) < MERGE)
@@ -604,6 +624,9 @@ impl Session {
     /// boundaries keep their edges (see [`follow`]): returned is the shapes renamed to match.
     pub fn seed(shapes: &[Shape]) -> Result<(Self, Vec<Shape>), String> {
         let mut s = Session::new();
+        if shapes.is_empty() {
+            return Ok((s, vec![]));
+        }
         let mut renamed = shapes.to_vec();
         let mm = |p: [f64; 2]| [p[0] * MM, p[1] * MM];
         for (si, sh) in shapes.iter().enumerate() {
@@ -630,13 +653,85 @@ impl Session {
                     }
                 }
             }
+            // The edges keep their names where the sketch can use them as curve names.
+            for (k, n) in names.iter_mut().enumerate() {
+                if let Some(want) = sh.edges.get(k) {
+                    if s.rename_curve(n, want) {
+                        *n = want.trim().to_string();
+                    }
+                }
+            }
             renamed[si].edges = names;
         }
         if !s.solve() {
             return Err("The shapes could not be drawn as a sketch.".into());
         }
+        // Drawn from shapes, the history starts here.
+        s.undo.clear();
         Ok((s, renamed))
     }
+}
+
+/// The sketcher open on a model: the session and the model's shapes as the sketch names their
+/// edges, so boundaries can follow them when the sketch is finished.
+#[derive(Clone, Debug)]
+pub struct SketchMode {
+    pub session: Session,
+    base: Vec<Shape>,
+}
+
+impl SketchMode {
+    /// Open the sketcher: the stored sketch when its region is still the model's shapes, else a
+    /// new sketch drawn from the shapes (an empty one for an empty model).
+    pub fn open(m: &flow_core::model::Model) -> Result<Self, String> {
+        if let Some(v) = &m.sketch {
+            if let Ok(mut s) = Session::from_value(v) {
+                if let Ok(o) = s.outline() {
+                    if same_shapes(&o, &m.shapes) {
+                        // Edges renamed in the model since: their curves take the new names.
+                        let mut base = m.shapes.clone();
+                        for (sh, b) in o.iter().zip(base.iter_mut()) {
+                            for (k, curve) in sh.edges.iter().enumerate() {
+                                if let Some(want) = b.edges.get_mut(k) {
+                                    if !s.rename_curve(curve, want) {
+                                        *want = curve.clone();
+                                    }
+                                }
+                            }
+                        }
+                        return Ok(SketchMode { session: s, base });
+                    }
+                }
+            }
+        }
+        let (session, base) = Session::seed(&m.shapes)?;
+        Ok(SketchMode { session, base })
+    }
+
+    /// Finish: the edit that puts the sketch's region in the model, and the boundaries that lost
+    /// all their edges (kept, with none, to be repaired).
+    pub fn finish(&self, m: &flow_core::model::Model) -> Result<(flow_core::doc::Op, Vec<String>), String> {
+        let mut shapes = self.session.outline()?;
+        // Shapes and boundaries share one counter of ids.
+        let first = m.boundaries.iter().map(|b| b.id).max().unwrap_or(0);
+        for (i, s) in shapes.iter_mut().enumerate() {
+            s.id = first + 1 + i as u32;
+        }
+        let (boundaries, lost) = follow(&self.base, &m.boundaries, &shapes);
+        Ok((flow_core::doc::Op::SetSketch { sketch: Some(self.session.to_value()), shapes, boundaries }, lost))
+    }
+}
+
+/// The same region: the same outlines and holes, in order, to a nanometre.
+fn same_shapes(a: &[Shape], b: &[Shape]) -> bool {
+    let close = |x: &[f64], y: &[f64]| x.len() == y.len() && x.iter().zip(y).all(|(p, q)| (p - q).abs() <= 1e-9);
+    let flat = |g: &Geom| -> Vec<f64> {
+        match g {
+            Geom::Circle { c, r } => vec![c[0], c[1], *r],
+            Geom::Poly { pts, bulge } => pts.iter().flat_map(|p| [p[0], p[1]]).chain(bulge.iter().copied()).collect(),
+        }
+    };
+    a.len() == b.len() && a.iter().zip(b).all(|(s, t)| s.hole == t.hole && matches!((&s.geom, &t.geom), (Geom::Circle { .. }, Geom::Circle { .. }) | (Geom::Poly { .. }, Geom::Poly { .. })) && close(&flat(&s.geom), &flat(&t.geom)))
 }
 
 /// Boundaries moved onto new shapes by edge name: each boundary takes every new edge with the
