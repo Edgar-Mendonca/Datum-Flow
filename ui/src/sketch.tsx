@@ -4,7 +4,7 @@
 // Dimensions are drawn as dimensions and changed by a double-click on the value; constraints
 // show as small marks; Finish turns the closed regions into the model's shapes, with each
 // boundary kept on its edges.
-import { For, Show, createEffect, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createRoot, createSignal, on } from "solid-js";
 import { call, loadOut, out, snapOn, toast, toU, fromU, ulabel } from "./store";
 import { setLayer, removeLayer, setClickHook, redraw, toScreen, xf, setRegionFill } from "./canvas";
 import { num, Pt } from "./api";
@@ -59,6 +59,7 @@ const refresh = async () => { const v = await call<SkView>("sketch_view", { px: 
 export const openSketch = async () => {
   const v = await call<SkView>("sketch_open", { px: px() });
   if (!v) return;
+  watchZoom();
   setSketch(v); setPicks([]); setDraft([]); setSkTool(v.curves.length ? "select" : "rect");
   setRegionFill(false);
   setLayer({ id: "sketch", z: 50, draw });
@@ -80,8 +81,13 @@ export const finishSketch = async () => {
 export const cancelSketch = async () => { await call("sketch_cancel"); close(); };
 
 // Dimensions are laid out for the zoom: lay them out again when it changes.
-let zoomTimer = 0;
-createEffect(on(() => xf().k, () => { if (!sketching()) return; clearTimeout(zoomTimer); zoomTimer = window.setTimeout(refresh, 120); }, { defer: true }));
+// (Started on the first open: the canvas and this file import each other.)
+let zoomTimer = 0, watching = false;
+const watchZoom = () => {
+  if (watching) return;
+  watching = true;
+  createRoot(() => createEffect(on(() => xf().k, () => { if (!sketching()) return; clearTimeout(zoomTimer); zoomTimer = window.setTimeout(refresh, 120); }, { defer: true })));
+};
 
 // ---------- picking (screen distances)
 const near = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);

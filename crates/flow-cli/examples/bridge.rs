@@ -31,6 +31,7 @@ fn state(doc: &Doc, path: &Option<String>, saved: u64, notes: &[String], eng: &E
 fn bridge() {
     let (mut doc, mut path, mut saved, mut notes) = (Doc::new(examples::example("empty").expect("empty")), None::<String>, 0u64, Vec::<String>::new());
     let mut eng = Engine::default();
+    let mut sketch: Option<flow_sketch::SketchMode> = None;
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     for line in stdin.lock().lines() {
@@ -48,11 +49,23 @@ fn bridge() {
                 }
                 Ok(state(&doc, &path, saved, &notes, &eng))
             }
+            "sketch_open" | "sketch_cmd" | "sketch_view" | "sketch_finish" | "sketch_cancel" => match flow_cli::sketch::command(&mut sketch, &doc, cmd, args)? {
+                flow_cli::sketch::Reply::View(v) => Ok(v),
+                flow_cli::sketch::Reply::Closed => Ok(Value::Null),
+                flow_cli::sketch::Reply::Finish(op, lost) => {
+                    doc.apply(op)?;
+                    eng.invalidate();
+                    sketch = None;
+                    notes.extend(flow_cli::sketch::lost_note(&lost));
+                    Ok(state(&doc, &path, saved, &notes, &eng))
+                }
+            },
             "undo" => { doc.undo(); eng.invalidate(); Ok(state(&doc, &path, saved, &notes, &eng)) }
             "redo" => { doc.redo(); eng.invalidate(); Ok(state(&doc, &path, saved, &notes, &eng)) }
             "new_doc" => {
                 let m = examples::example(args["id"].as_str().unwrap_or("")).ok_or("That example does not exist.")?;
                 doc = Doc::new(m);
+                sketch = None;
                 eng.invalidate();
                 (path, saved, notes) = (None, 0, vec![]);
                 Ok(state(&doc, &path, saved, &notes, &eng))
@@ -61,6 +74,7 @@ fn bridge() {
             "open" => {
                 let (m, mut n, results) = file::read_all(args["text"].as_str().ok_or("No file was given.")?)?;
                 doc = Doc::new(m);
+                sketch = None;
                 eng.invalidate();
                 if let Some(r) = results {
                     if let Err(e) = eng.from_file(&doc.m, &r, doc.revision) { n.push(e); }

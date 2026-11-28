@@ -463,6 +463,10 @@ impl Session {
                 json!({ "id": c.id, "kind": kind, "pts": pts, "points": ends, "construction": c.construction, "done": det_c(i) })
             })
             .collect();
+        let centre = {
+            let n = sk.points.len().max(1) as f64;
+            sk.points.iter().fold(Vec2::new(0.0, 0.0), |a, p| a + p.pos) * (1.0 / n)
+        };
         let half = |s: &str| Vec2::new(px * (3.6 * s.chars().count() as f64 + 4.0), px * 8.0);
         let cons: Vec<Value> = sk
             .constraints
@@ -473,7 +477,9 @@ impl Session {
                 if value.is_some() {
                     let text = dim_text(&c.kind, value.unwrap_or(0.0));
                     if let Some(f) = sc::dim_frame(sk, &c.kind) {
-                        let lay = sc::dim_layout(&f, c.text, px, half(&text));
+                        // Placed by itself, a linear dimension goes on the side away from the middle.
+                        let place = c.text.or_else(|| sc::default_text(&f, centre, px));
+                        let lay = sc::dim_layout(&f, place, px, half(&text));
                         o["lines"] = json!(lay.lines.iter().map(|l| l.iter().map(|p| a(*p)).collect::<Vec<_>>()).collect::<Vec<_>>());
                         o["arrows"] = json!(lay.arrows.iter().map(|(t, d)| [a(*t), a(*d)]).collect::<Vec<_>>());
                         o["text"] = json!(a(lay.text));

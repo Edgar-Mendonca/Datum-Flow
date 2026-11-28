@@ -3,6 +3,7 @@
 import { setSetupOpen, setSetupStep, setView, call, loadOut, out, setBackstage, setTab, setSel, setTool, setPickFor, setAsHole, toast, act, opts, saveOpts, setBottom, setBottomOpen, openDialog, closeDialog, setTheme, theme, tool, sel, asHole, Tab, running } from "./store";
 import { BcKind, Boundary, Out } from "./api";
 import { fit, zoomBy, viewPicture } from "./canvas";
+import { openSketch, sketching, skRun } from "./sketch";
 import { askYes, askPick } from "./ui";
 import * as H from "./help";
 
@@ -49,10 +50,12 @@ export const C = {
   save: async (asNew = false) => { const o = await loadOut("save", { path: null, asNew }); if (o) toast(`Saved ${(o as Out).path}`, true); },
   print: () => setBackstage("print"),
   picture: async () => { const data = viewPicture(); if (!data) return toast("Open a model first."); const p = await call<string | null>("save_file", { name: `${out()?.m.name ?? "View"}.png`, data }); if (p) toast(`Saved ${p}`, true); },
-  undo: () => (running() ? toast("A solve is running: stop it before undoing.") : loadOut("undo")),
-  redo: () => (running() ? toast("A solve is running: stop it before redoing.") : loadOut("redo")),
+  undo: () => (sketching() ? skRun({ type: "undo" }) : running() ? toast("A solve is running: stop it before undoing.") : loadOut("undo")),
+  redo: () => (sketching() ? skRun({ type: "redo" }) : running() ? toast("A solve is running: stop it before redoing.") : loadOut("redo")),
   // geometry
   tool: (t: "select" | "pan" | "rect" | "circle" | "poly" | "arc" | "round") => { setPickFor(null); setTool(tool() === t && t !== "select" ? "select" : t); },
+  /** The sketcher: the flow region drawn with dimensions and constraints. */
+  sketch: () => { if (running()) return toast("A solve is running: stop it before sketching."); if (sketching()) return; setPickFor(null); setTool("select"); setTab("geometry"); openSketch(); },
   hole: (v: boolean) => setAsHole(v),
   del: () => { const s = sel(); if (s.kind === "shape") act({ op: "remove_shape", id: s.id }); else if (s.kind === "boundary") act({ op: "remove_boundary", id: s.id }); else toast("Select a shape or a boundary first."); },
   template: (id: string) => C.newModel(id),
@@ -83,7 +86,7 @@ export const ALL_CMDS: [string, () => void, string?][] = [
   ["New model", () => setBackstage("home"), "Ctrl+N"], ["Open…", () => C.open(), "Ctrl+O"], ["Save", () => C.save(), "Ctrl+S"], ["Save As…", () => C.save(true), "Ctrl+Shift+S"], ["Print…", C.print, "Ctrl+P"],
   ["Examples", () => setBackstage("home")], ["Options", () => setBackstage("options")], ["Check for updates", () => setBackstage("about")], ["Roadmap", () => setBackstage("roadmap")],
   ["Undo", C.undo, "Ctrl+Z"], ["Redo", C.redo, "Ctrl+Y"],
-  ["Draw a rectangle", () => { setTab("geometry"); C.tool("rect"); }], ["Draw a circle", () => { setTab("geometry"); C.tool("circle"); }], ["Draw a polygon", () => { setTab("geometry"); C.tool("poly"); }],
+  ["Sketch with dimensions", () => C.sketch()], ["Draw a rectangle", () => { setTab("geometry"); C.tool("rect"); }], ["Draw a circle", () => { setTab("geometry"); C.tool("circle"); }], ["Draw a polygon", () => { setTab("geometry"); C.tool("poly"); }],
   ["Add to the flow region (new shapes)", () => C.hole(false)], ["Subtract from the flow region (new shapes)", () => C.hole(true)], ["Delete the selection", C.del, "Del"], ["Import DXF…", () => cmd("import_dxf")],
   ["Template: Channel", () => C.template("channel")], ["Template: Cavity", () => C.template("cavity-100")], ["Template: Step", () => C.template("step")], ["Template: Cylinder in a channel", () => C.template("cylinder")], ["Template: Heated box", () => C.template("heated-1e4")],
   ["Fluid", () => C.go("fluid", "physics")], ["Heat and buoyancy", () => C.go("physics", "physics")], ["Boundaries", () => C.go("boundaries", "physics")],

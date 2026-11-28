@@ -61,11 +61,13 @@ struct App {
     engine: Engine,
     /// Set while a solve runs on its worker thread; storing true asks it to stop.
     stop: Option<Arc<AtomicBool>>,
+    /// The sketch being drawn, while the sketcher is open.
+    sketch: Option<flow_sketch::SketchMode>,
 }
 
 impl App {
     fn new(opts: Options) -> App {
-        let mut a = App { doc: Doc::new(Model::default()), path: None, saved: None, notes: vec![], opts, engine: Engine::default(), stop: None };
+        let mut a = App { doc: Doc::new(Model::default()), path: None, saved: None, notes: vec![], opts, engine: Engine::default(), stop: None, sketch: None };
         a.load(Model::default(), None, vec![]);
         a
     }
@@ -78,6 +80,7 @@ impl App {
             }
         }
         self.doc = Doc::new(m);
+        self.sketch = None;
         // A model just loaded (a file, an example, a blank drawing) has nothing to lose yet.
         self.saved = Some(self.doc.revision);
         self.path = path;
@@ -182,6 +185,51 @@ fn apply(st: State<St>, op: Op) -> R<Out> {
         }
         Ok(out(&a))
     })
+}
+
+/// The sketcher's commands (flow_cli::sketch): open, edit and view answer with the sketch.
+fn sketch_view_of(st: &St, cmd: &str, args: serde_json::Value) -> R<serde_json::Value> {
+    let mut a = st.lock();
+    let a = &mut *a;
+    guard(|| match flow_cli::sketch::command(&mut a.sketch, &a.doc, cmd, &args)? {
+        flow_cli::sketch::Reply::View(v) => Ok(v),
+        _ => Ok(serde_json::Value::Null),
+    })
+}
+
+#[tauri::command]
+fn sketch_open(st: State<St>, px: f64) -> R<serde_json::Value> {
+    sketch_view_of(&st, "sketch_open", serde_json::json!({ "px": px }))
+}
+
+#[tauri::command]
+fn sketch_cmd(st: State<St>, cmd: serde_json::Value, px: f64) -> R<serde_json::Value> {
+    sketch_view_of(&st, "sketch_cmd", serde_json::json!({ "cmd": cmd, "px": px }))
+}
+
+#[tauri::command]
+fn sketch_view(st: State<St>, px: f64) -> R<serde_json::Value> {
+    sketch_view_of(&st, "sketch_view", serde_json::json!({ "px": px }))
+}
+
+/// Finish the sketch: its regions become the model's shapes (one undo step).
+#[tauri::command]
+fn sketch_finish(st: State<St>) -> R<Out> {
+    let mut a = st.lock();
+    let a = &mut *a;
+    guard(|| {
+        let flow_cli::sketch::Reply::Finish(op, lost) = flow_cli::sketch::command(&mut a.sketch, &a.doc, "sketch_finish", &serde_json::Value::Null)? else { return Err("No sketch is open.".into()) };
+        a.doc.apply(op)?;
+        a.engine.invalidate();
+        a.sketch = None;
+        a.notes.extend(flow_cli::sketch::lost_note(&lost));
+        Ok(out(a))
+    })
+}
+
+#[tauri::command]
+fn sketch_cancel(st: State<St>) {
+    st.lock().sketch = None;
 }
 
 #[tauri::command]
@@ -727,7 +775,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            state, apply, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, summary, field, field_ranges, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update
+            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, summary, field, field_ranges, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update
         ])
         .run(tauri::generate_context!())
         .expect("Datum Flow failed to start");

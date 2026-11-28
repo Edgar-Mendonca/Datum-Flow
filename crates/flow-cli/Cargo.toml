@@ -19,6 +19,7 @@ path = "src/main.rs"
 serde.workspace = true
 serde_json.workspace = true
 flow-core.workspace = true
+flow-sketch.workspace = true
 flow-mesh.workspace = true
 flow-solve.workspace = true
 flow-post.workspace = true

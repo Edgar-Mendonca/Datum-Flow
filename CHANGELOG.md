@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.7 — 2026-11-28
+
+A sketcher with dimensions and constraints, the same one Datum Mesh draws with.
+
+- **Geometry › Sketch.** Draw the flow region with lines, rectangles, circles and arcs. Points snap to other points and to the grid; lines drawn level or upright stay that way.
+- **Dimensions.** The Dimension tool sizes a line, a circle, an arc, the distance between two points or from a point to a line, and asks for the value at once. Double-click any dimension's value to change it, and the sketch follows. A dimension can be made "measure only".
+- **Constraints.** Pick items (Shift adds more) and choose Parallel, Perpendicular, Equal, Tangent, Concentric, Coincident, Midpoint, On curve, Fix or an angle; each shows as a small mark. A constraint that cannot hold is refused, and the message says what it conflicts with.
+- **Drag to see what is free.** Drag a point and the sketch moves as far as its constraints allow. The bar says Solved with how many sizes are still free, or Fully defined.
+- **Boundaries stay on their edges.** Finish turns the closed regions into the flow region, with circles inside as bodies, in one step that Ctrl+Z undoes. Every boundary keeps its edges through a change of size, and edges keep their names. A boundary whose edge was deleted is kept with no edges, and Messages and Checks say so.
+- **The sketch is kept with the model.** It opens again with its dimensions and constraints; shapes drawn the old way open as a new sketch.
+- Undo and Redo work inside the sketch while it is open; Cancel leaves the model as it was.
+
 ## 0.1.6 — 2026-11-28
 
 The window learns from Datum Mesh: status at a glance, a results tree, tables you type into, hints that close, and examples in folders.

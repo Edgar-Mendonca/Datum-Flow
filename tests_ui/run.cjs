@@ -706,6 +706,64 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
 
   }
 
+  // ---------- 0.1.7: the sketcher (dimensions and constraints; boundaries follow their edges)
+  {
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  await p.click('.recent.examples tr:has-text("Channel flow")'); await p.waitForTimeout(350);
+  const c0 = await state();
+  await rb("Geometry", "Sketch"); await p.waitForSelector("[data-sketchbar]");
+  const sv = async () => (await ask("sketch_view", { px: 0.1 })).ok;
+  let v = await sv();
+  check("Geometry › Sketch draws the shapes as a sketch: four lines named after their edges", v.curves.length === 4 && ["Bottom", "Right", "Top", "Left"].every(n => v.curves.some(c => c.id === n)), JSON.stringify(v.curves.map(c => c.id)));
+  check("the sketch bar says how far it is defined and offers Finish", /Solved|Fully defined/.test(await text("[data-skstatus]")) && (await text("[data-skstatus]")).includes("1 region") && !(await p.locator("[data-skfinish]").isDisabled()), await text("[data-skstatus]"));
+  // A dimension on the bottom line, typed in place: the channel becomes twice as long.
+  await p.click('[data-sktool="dim"]');
+  await clickAt(0.03, 0.0);
+  await p.waitForSelector("[data-skvalue]");
+  check("the dimension tool asks for the size at once, showing the size as drawn", (await p.inputValue("[data-skvalue]")) === "0.1", await p.inputValue("[data-skvalue]"));
+  await p.fill("[data-skvalue]", "0.2"); await p.keyboard.press("Enter"); await p.waitForTimeout(250);
+  v = await sv();
+  const dim = v.constraints.find(c => c.kind === "length");
+  check("the dimension drives the sketch: the bottom line is now 0.2 m", !!dim && Math.abs(dim.value - 200) < 1e-6 && v.status !== "conflict", JSON.stringify(dim));
+  await shot("31-sketch"); await hear();
+  check("the dimension is drawn with its value", (await p.evaluate(() => document.querySelector("[data-sketchbar]") !== null)) && dim.lines.length > 0 && dim.label === "200");
+  // A constraint that conflicts is refused with the reason, and nothing changes.
+  await p.click('[data-sktool="select"]');
+  await clickAt(0.07, 0.0);
+  check("picking the bottom line offers the constraints a line can take", (await p.locator('[data-skcons="vertical"]').count()) === 1 && (await p.locator("[data-skcons]").count()) === 2);
+  await p.click('[data-skcons="vertical"]'); await p.waitForTimeout(250);
+  check("a constraint that conflicts is refused, with what it conflicts with", (await text("#toast")).includes("conflicts") && (await sv()).constraints.length === v.constraints.length, await text("#toast"));
+  // Finish: one edit, the boundaries on the same edges.
+  await p.click("[data-skfinish]"); await p.waitForTimeout(400);
+  const c1 = await state();
+  const wide = g => { const xs = g.pts.map(q => q[0]); return Math.max(...xs) - Math.min(...xs); };
+  check("Finish makes the sketch the flow region: the channel is 0.2 m long", (await p.locator("[data-sketchbar]").count()) === 0 && Math.abs(wide(c1.m.shapes[0].geom) - 0.2) < 1e-9 && !!c1.m.sketch, JSON.stringify(c1.m.shapes[0].geom));
+  const edgesOf = m => m.boundaries.map(b => `${b.name}:${b.edges.map(e => m.shapes.find(s => s.id === e.shape).edges[e.edge]).sort().join("+")}`).join(",");
+  check("every boundary is on the same edges after the dimension change", edgesOf(c1.m) === edgesOf(c0.m) && c1.m.shapes[0].edges.slice().sort().join() === "Bottom,Left,Right,Top", `${edgesOf(c0.m)} | ${edgesOf(c1.m)}`);
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+  check("one Ctrl+Z gives the channel back", Math.abs(wide((await state()).m.shapes[0].geom) - 0.1) < 1e-9);
+  await p.keyboard.press("Control+y"); await p.waitForTimeout(250);
+  // Opened again: the same sketch with its dimension. A circle drawn inside becomes a body.
+  await rb("Geometry", "Sketch"); await p.waitForSelector("[data-sketchbar]");
+  check("the sketch opens again with its dimension", (await sv()).constraints.some(c => c.kind === "length" && Math.abs(c.value - 200) < 1e-6));
+  await p.click('[data-sktool="circle"]');
+  await p.keyboard.down("Alt"); await clickAt(0.1, 0.005); await clickAt(0.1025, 0.005); await p.keyboard.up("Alt");
+  v = await sv();
+  check("Circle: centre, then a point on it", v.curves.length === 5 && v.curves[4].kind === "circle", JSON.stringify(v.curves.map(c => c.kind)) + " " + (await toastText()));
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(200);
+  check("Ctrl+Z in the sketcher undoes in the sketch, not the model", (await sv()).curves.length === 4 && (await state()).m.shapes.length === 1);
+  await p.keyboard.press("Control+y"); await p.waitForTimeout(200);
+  await p.keyboard.press("Enter"); await p.waitForTimeout(400);
+  const c2 = await state();
+  check("Enter finishes: the circle is a body in the flow, the boundaries unchanged", c2.m.shapes.length === 2 && c2.m.shapes.some(s => s.hole && s.geom.type === "circle") && edgesOf(c2.m) === edgesOf(c1.m), JSON.stringify(c2.m.shapes.map(s => [s.hole, s.geom.type])));
+  // Cancel leaves the model as it was.
+  await rb("Geometry", "Sketch"); await p.waitForSelector("[data-sketchbar]");
+  await p.click('[data-sktool="rect"]'); await clickAt(0.02, 0.002); await clickAt(0.04, 0.008);
+  await p.click("[data-skcancel]"); await p.waitForTimeout(250);
+  check("Cancel closes the sketch and the model is as it was", (await p.locator("[data-sketchbar]").count()) === 0 && JSON.stringify((await state()).m.shapes) === JSON.stringify(c2.m.shapes));
+  await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
+  }
+
   // ---------- themes
   await p.click(".theme"); await p.waitForTimeout(100); // light → dark
   const dark = await p.evaluate(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor }));

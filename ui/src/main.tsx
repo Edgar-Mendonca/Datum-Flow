@@ -16,6 +16,7 @@ import { out, setOut, backstage, setBackstage, setOpts, opts, dialogs, call, ope
 import { C } from "./cmds";
 import { TitleBar, Ribbon, palette } from "./ribbon";
 import { Canvas, xf, cursor, viewSize } from "./canvas";
+import { SketchOverlay } from "./sketch";
 import { Tree } from "./tree";
 import { Inspector } from "./inspector";
 import { Bottom } from "./bottom";
@@ -111,7 +112,7 @@ const App = () => {
           {/* The status badges stay above the view and above the pages (from Datum Mesh). */}
           <div class="stagecol"><StatusBadges />
           <div class="stage">
-            <div class="centre"><div class="viewwrap"><Canvas /><SimOverlay /></div><Bottom /></div>
+            <div class="centre"><div class="viewwrap"><Canvas /><SimOverlay /><SketchOverlay /></div><Bottom /></div>
             {/* Setup sits where the properties are while it is open, as in Datum Plan. */}
             <Show when={setupOpen() && !picked()} fallback={<Show when={inspOpen() || setupOpen()}><Inspector /></Show>}><SetupPanel /></Show>
             <Show when={PAGES.includes(view())}><ViewPage /></Show>

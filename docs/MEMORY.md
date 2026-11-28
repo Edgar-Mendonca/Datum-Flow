@@ -184,7 +184,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.4 | **Results kept with the model:** results saved in the .dflow file, so a model opens solved; a manual range for the colour legend; `flow-cli --save` | ✅ |
 | 0.1.5 | **Drawing and the report:** Arc Side and Round Corner tools; outlines checked with their arcs; streamlines thinned per zoom; contours shaded with quadratic values; report tables flow over pages | ✅ |
 | 0.1.6 | **From Mesh, the window:** status badges, results tree with ranges, Tables (boundaries, probes, lines, monitors) typed in place with paste, findings that select what they are about, hints that close, examples in folders | ✅ |
-| 0.1.7 | **The sketcher** (SolidCraft's solver copied from Mesh): dimensions and constraints; boundaries follow edges by name; "needs repair" | ⬜ |
+| 0.1.7 | **The sketcher** (SolidCraft's solver copied from Mesh): dimensions and constraints; boundaries follow edges by name; "needs repair" | ✅ |
 | 0.1.8 | **Parameters and sweeps** with a table and chart | ⬜ |
 | 0.1.9 | **More boundaries:** flow-rate and pressure inlets, profiles by formula or table, convective walls, sloping symmetry and slip, periodic | ⬜ |
 | 0.1.10 | **Fluids:** temperature-dependent properties; power law and Carreau | ⬜ |
@@ -236,6 +236,13 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.1. The brief's steps 2 to 6 shipped together (see Decisions).
 - **Cut or not done:** nothing from the brief's cut list was cut (DXF import, the heat-sink example, VTU export and vorticity contours are all in). Not done: the guide and Help › Tutorial (FAMILY §10, not in the brief); multi-document tabs; a drawn-arc tool (arcs are typed as a bulge); Windows/macOS test jobs in CI (the build budget asks for Linux only; Windows runs nightly and at release).
 - **2-minute demo:** File › Examples › Flow past a cylinder, Re 20 → Home › Solve (about 5 s: watch the residuals fall) → Results: speed contours with streamlines; Results › Values: "Drag on the cylinder" 0.01116 N (× 500 = drag coefficient 5.58) → Help › Verification: 36 of 36 checks pass, the cylinder row among them.
+
+### 2026-11-28: Session 3, continued (0.1.7: the sketcher in the window)
+- Shell and bridge: `sketch_open`, `sketch_cmd`, `sketch_view`, `sketch_finish`, `sketch_cancel`, all through `flow_cli::sketch::command` so both run the same code; the open sketch closes when the model is replaced.
+- Window: Geometry › Sketch (and Tell Me), `SketchOverlay` in the view (tools, constraint buttons for the picked items, Measure only, Construction, Delete, status, Undo, Redo, Finish, Cancel), dimensions drawn by the solver's own layout (placed away from the sketch's middle) and typed in place, the model's edges hidden while sketching, Ctrl+Z and the toolbar's Undo act in the sketch. Help card "Sketch".
+- Found while testing: `sketch.tsx` and `canvas.tsx` import each other, and a zoom watch at module level read the canvas before it existed (the window did not start): the watch now starts on the first open.
+- 15 new UI checks (198 in all): opening names lines after their edges, a dimension typed in place doubles the channel, a conflicting constraint is refused, Finish keeps every boundary on its edges, one Ctrl+Z undoes, the sketch reopens with its dimension, a circle becomes a body, Ctrl+Z in the sketch, Cancel. Checked in the real app under Xvfb.
+- Not done: sizes typed while drawing (Mesh's W/H boxes), box select, right-click menus, polygon and slot tools; dragging a dimension's value to move it. Left for later releases.
 
 ### 2026-11-28: Session 3, continued (0.1.6: the window from Mesh; the sketcher's engine)
 - 0.1.6 (a parallel worker, reviewed and released here): status badges (Model, Solve, Balance) above the view and pages; the Results tab of the tree with each field's range (`Engine::field_ranges`, shell and bridge `field_ranges`); Tables (boundaries, probes, lines, monitors) typed in place, with paste and undo; Checks findings with level and fix that select their subject; hint cards (`ui/src/hint.tsx`); examples in folders with a search (`examples::FOLDERS`). 183 UI checks pass; checked in the real app under Xvfb (badges, hint, tree tabs on a solved channel).

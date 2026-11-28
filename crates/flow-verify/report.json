@@ -1,5 +1,5 @@
 {
-  "version": "0.1.6",
+  "version": "0.1.7",
   "date": "2026-11-28",
   "checks": [
     {
@@ -1120,15 +1120,15 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.1.5",
+      "case": "Compared with 0.1.6",
       "quantity": "Values unchanged since the last release, of those compared",
-      "reference": 47.0,
-      "result": 47.0,
+      "reference": 51.0,
+      "result": 51.0,
       "error": 0.0,
-      "tolerance": 47.0,
+      "tolerance": 51.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.1.5",
+      "source": "Datum Flow 0.1.6",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
@@ -1141,6 +1141,6 @@
     "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 452.0,
+  "seconds": 536.0,
   "machine": "4 threads, linux x86_64"
 }
