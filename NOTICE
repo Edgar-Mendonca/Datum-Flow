@@ -10,6 +10,11 @@ Engine (Rust crates)
 - faer (MIT, https://github.com/sarah-quinones/faer-rs): sparse LU factorisation for the
   linear systems.
 - serde and serde_json (MIT OR Apache-2.0): reading and writing the .dflow file.
+- SolidCraft's sketch and geometry crates (MIT OR Apache-2.0,
+  https://github.com/tangency-labs/solidcraft), copied in vendor/solidcraft: the sketcher's
+  constraint solver and closed-region search. With them: solidcore-record (MIT OR Apache-2.0,
+  https://github.com/tangency-labs/solidcore), ttf-parser and harfrust (MIT OR Apache-2.0) and
+  the Liberation Sans font (SIL Open Font Licence 1.1, vendor/solidcraft/assets/fonts).
 
 Desktop shell (Rust crates)
 - Tauri 2 and tauri-plugin-dialog (MIT OR Apache-2.0, https://tauri.app).

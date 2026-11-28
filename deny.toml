@@ -18,3 +18,5 @@ wildcards = "allow"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# The sketch solver's vector types (MIT OR Apache-2.0), pinned to one commit (vendor/README.md).
+allow-git = ["https://github.com/tangency-labs/solidcore"]

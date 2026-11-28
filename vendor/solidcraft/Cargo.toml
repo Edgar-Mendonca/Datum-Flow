@@ -1,0 +1,31 @@
+# SolidCraft's 2D sketch solver and its geometry crate (MIT OR Apache-2.0,
+# https://github.com/tangency-labs/solidcraft), copied from Datum Mesh's app/ (commit f8a98ee) so
+# that Datum Flow draws with the same sketcher. Kept as their own small workspace: built as
+# libraries of Flow, not linted or tested as Flow's code. Changes are noted in vendor/README.md.
+[workspace]
+resolver = "3"
+members = ["crates/geom", "crates/sketch"]
+
+[workspace.package]
+version = "0.7.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+authors = ["SolidCraft contributors"]
+repository = "https://github.com/tangency-labs/solidcraft"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+ttf-parser = { version = "0.25", default-features = false, features = ["std", "variable-fonts"] }
+solidcore-record = { git = "https://github.com/tangency-labs/solidcore", rev = "f5e8e9a29e0c9b7cf6c4040a5bc8878382b3c62f" }
+solidcraft-geom = { path = "crates/geom" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+too_many_arguments = "allow"
+type_complexity = "allow"
+neg_cmp_op_on_partial_ord = "allow"
