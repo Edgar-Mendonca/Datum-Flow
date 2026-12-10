@@ -71,15 +71,6 @@ Later releases (0.3 and on) stay as in the roadmap: heat through solids, bigger 
 2. **Order**: 2D depth (0.1.6 to 0.1.13) before time-dependent flow (0.2). Recommended: yes; most of Flow's users work steady 2D and axisymmetric cases.
 3. **Scripting**: FAMILY §2 keeps Python out of the apps (Plot alone has it). Recommended: parameters, sweeps and `flow-cli` instead.
 
-## Papers still needed
+## Papers
 
-Now:
-- Schäfer & Turek (1996), the whole paper (pages 547–566): the cylinder benchmark's definitions and results (only 547–548 were supplied). It also defines the time-dependent cases for 0.2.
-- Kovasznay (1948), *Proc. Cambridge Phil. Soc.* 44(1), 58–62.
-- Celik, Ghia, Roache, Freitas, Coleman, Raad (2008), *J. Fluids Eng.* 130(7), 078001: the Grid Convergence Index procedure the report uses.
-
-For the releases above:
-- Shah & London (1978), *Laminar Flow Forced Convection in Ducts* (Academic Press): the chapters on parallel plates and circular pipes (Nusselt numbers, entrance lengths) for 0.1.9 and 0.1.11.
-- A published power-law lid-driven cavity benchmark for 0.1.10, e.g. Neofytou (2005), *Advances in Engineering Software* 36, 664–680.
-- John (2004), "Reference values for drag and lift of a two-dimensional time-dependent flow around a cylinder", *Int. J. Numer. Meth. Fluids* 44, 777–788, for 0.2.
-- Optional: Salari & Knupp (2000), Sandia report SAND2000-1444 (the method of manufactured solutions, cited by the report).
+Received and read: see `docs/REFERENCES.md` (2026-12-10). Still missing: John (2004) and Salari & Knupp (2000), both optional, and the large eddy simulation papers for 0.7.3.

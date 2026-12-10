@@ -91,6 +91,7 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `crates/flow-core/src/params.rs`, `crates/flow-cli/src/sweep.rs`, `ui/src/params.tsx` | Parameters, uses and expressions; the sweep runner and edits with sketch dimensions; the Parameters table and the Sweep page |
 | `ui/src/sketch.tsx` | The sketcher's window side: tools, constraint buttons, dimensions drawn and typed in place, finish and cancel |
 | `tests_ui/run.cjs`, `realapp.sh` | Playwright checks of the window against the real engine; screenshots of the real app |
+| `docs/REFERENCES.md` | The reference values on file, with the equation or table each comes from, and the papers still missing |
 | `tools/commercial-names.txt` | Product names that must not appear in public words |
 | `.github/workflows/ci.yml`, `nightly.yml`, `release.yml` | Fast checks on push; heavy checks nightly; the release with build provenance |
 
@@ -244,6 +245,9 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.1. The brief's steps 2 to 6 shipped together (see Decisions).
 - **Cut or not done:** nothing from the brief's cut list was cut (DXF import, the heat-sink example, VTU export and vorticity contours are all in). Not done: the guide and Help › Tutorial (FAMILY §10, not in the brief); multi-document tabs; a drawn-arc tool (arcs are typed as a bulge); Windows/macOS test jobs in CI (the build budget asks for Linux only; Windows runs nightly and at release).
 - **2-minute demo:** File › Examples › Flow past a cylinder, Re 20 → Home › Solve (about 5 s: watch the residuals fall) → Results: speed contours with streamlines; Results › Values: "Drag on the cylinder" 0.01116 N (× 500 = drag coefficient 5.58) → Help › Verification: 36 of 36 checks pass, the cylinder row among them.
+
+### 2026-12-10: Session 3, continued (papers received)
+- The user sent a zip of the papers: Shah & London (1978) Chapters II, V and VI; Neofytou (2005); Li, Hong, Shi & Chai (2014, power-law cavity); the Schäfer & Turek benchmark report; and the papers already on file. All read; the values each release will use, with their equations and tables, are in `docs/REFERENCES.md`. Still missing: John (2004, optional now), Salari & Knupp (2000, optional), the LES papers (0.7.3).
 
 ### 2026-11-28: Session 3, continued (0.1.9: Flow's own sketch solver; history cleaned)
 - The user's rule: no code from other projects; solvers from published methods and our own code. The only outside code was the sketch solver copied for 0.1.7. Replaced by Flow's own (`crates/flow-sketch/src/{model,solve,regions,dims}.rs`, about 1 500 lines instead of 67 000): constraints as equations, solved together by damped Newton (Levenberg–Marquardt) with a central-difference Jacobian, dense; free sizes = unknowns − rank of the Jacobian, defined points from its null space (reduced row echelon form); dragging holds the point at the cursor, else lets the constraints pull it back the least; regions: curves cut where they meet, loose ends trimmed, faces traced with the interior on the left, groups nested by containment. The stored form is unchanged: sketches saved by 0.1.7 and 0.1.8 open with their dimensions (a test keeps a 0.1.7 sketch); they are matched to the model's shapes by edge midpoints, in any order.
