@@ -66,6 +66,7 @@ export const C = {
   // physics
   inlet: () => newBoundary({ type: "inlet", speed: 1, profile: "uniform" }),
   outlet: () => newBoundary({ type: "outlet", pressure: 0 }),
+  pressureInlet: () => newBoundary({ type: "pressure_inlet", pressure: 0 }),
   wall: () => newBoundary({ type: "wall", u: [0, 0] }),
   symmetry: () => newBoundary({ type: "symmetry" }),
   wallRest: async () => { if (await act({ op: "wall_the_rest" })) { const l = out()!.m.boundaries; setSel({ kind: "boundary", id: l[l.length - 1].id }); toast("Every free edge is now a fixed wall.", true); } },
@@ -94,7 +95,7 @@ export const ALL_CMDS: [string, () => void, string?][] = [
   ["Add to the flow region (new shapes)", () => C.hole(false)], ["Subtract from the flow region (new shapes)", () => C.hole(true)], ["Delete the selection", C.del, "Del"], ["Import DXF…", () => cmd("import_dxf")],
   ["Template: Channel", () => C.template("channel")], ["Template: Cavity", () => C.template("cavity-100")], ["Template: Step", () => C.template("step")], ["Template: Cylinder in a channel", () => C.template("cylinder")], ["Template: Heated box", () => C.template("heated-1e4")],
   ["Fluid", () => C.go("fluid", "physics")], ["Heat and buoyancy", () => C.go("physics", "physics")], ["Boundaries", () => C.go("boundaries", "physics")],
-  ["New inlet", C.inlet], ["New outlet", C.outlet], ["New wall", C.wall], ["New symmetry line", C.symmetry], ["Wall the rest", C.wallRest],
+  ["New inlet", C.inlet], ["New outlet", C.outlet], ["New pressure inlet", C.pressureInlet], ["New wall", C.wall], ["New symmetry line", C.symmetry], ["Wall the rest", C.wallRest],
   ["Units: SI", () => C.units("SI")], ["Units: US", () => C.units("US")],
   ["Mesh settings", () => C.go("mesh", "mesh")], ["Generate the mesh", () => cmd("mesh")], ["Solver settings", () => C.go("solver", "solve")], ["Solve", () => cmd("solve")], ["Parameters", () => C.params()], ["Sweep a parameter", () => C.sweep()], ["Stop the solve", () => cmd("stop")],
   ["Results", () => C.go("results", "results")], ["Resume the solve", () => cmd("resume")], ["Mesh quality", () => cmd("mesh_quality")],

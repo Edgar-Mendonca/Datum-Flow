@@ -1,7 +1,7 @@
 // The inspector: the values of whatever is selected in the tree or the view. Every change is one
 // edit sent to the engine (`act`); the window never works a result out itself.
 import { For, Show, Switch, Match, JSX, createSignal, createMemo } from "solid-js";
-import { Geom, Pt, Shape, Boundary, Fluid, MeshSettings, SolverSettings, Physics, Target, Monitor, MonitorKind, View, num, invoke } from "./api";
+import { Geom, Pt, Shape, Boundary, Fluid, MeshSettings, SolverSettings, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, num, invoke } from "./api";
 import { out, M, sel, setSel, act, fmt, toU, fromU, ulabel, toast, setTool, tool, pickFor, setPickFor, boundaryOf, shapeOf, edgeInfo, KIND_NAME, sameEdge, snapOn, setSnapOn, opts, saveOpts, setupOpen } from "./store";
 import { Icon, Num, Pick, Check, Text, Seg, askText } from "./ui";
 import { Help } from "./help";
@@ -207,9 +207,9 @@ const BoundariesCard = () => {
   const free = () => out()!.edges.filter(e => !e.boundary);
   return <>
     <Sec t="Boundaries" h="boundaries">
-      <div class="ibtns"><button class="btn sm" onClick={C.inlet}><Icon n="inlet" />Inlet</button><button class="btn sm" onClick={C.outlet}><Icon n="outlet" />Outlet</button><button class="btn sm" onClick={C.wall}><Icon n="wall" />Wall</button><button class="btn sm" onClick={C.symmetry}><Icon n="sym" />Symmetry</button></div>
+      <div class="ibtns"><button class="btn sm" onClick={C.inlet}><Icon n="inlet" />Inlet</button><button class="btn sm" onClick={C.outlet}><Icon n="outlet" />Outlet</button><button class="btn sm" onClick={C.pressureInlet}><Icon n="inlet" />Pressure inlet</button><button class="btn sm" onClick={C.wall}><Icon n="wall" />Wall</button><button class="btn sm" onClick={C.symmetry}><Icon n="sym" />Symmetry</button></div>
       <For each={M().boundaries} fallback={<p class="muted">No boundaries yet. Add an inlet, an outlet and walls, then click the edges each applies to.</p>}>{b =>
-        <button class="irow" classList={{ bad: !b.edges.length }} onClick={() => setSel({ kind: "boundary", id: b.id })}><Icon n={b.kind.type === "inlet" ? "inlet" : b.kind.type === "outlet" ? "outlet" : b.kind.type === "symmetry" ? "sym" : "wall"} /><span>{b.name}</span><small>{KIND_NAME[b.kind.type]} · {b.edges.length} edge{b.edges.length === 1 ? "" : "s"}</small></button>}</For>
+        <button class="irow" classList={{ bad: !b.edges.length }} onClick={() => setSel({ kind: "boundary", id: b.id })}><Icon n={b.kind.type === "inlet" || b.kind.type === "pressure_inlet" ? "inlet" : b.kind.type === "outlet" ? "outlet" : b.kind.type === "symmetry" || b.kind.type === "periodic" ? "sym" : "wall"} /><span>{b.name}</span><small>{KIND_NAME[b.kind.type]} · {b.edges.length} edge{b.edges.length === 1 ? "" : "s"}</small></button>}</For>
     </Sec>
     <Sec t="Edges without a boundary">
       <Show when={free().length} fallback={<Note kind="ok">Every edge has a boundary.</Note>}>
@@ -221,10 +221,22 @@ const BoundariesCard = () => {
   </>;
 };
 
+/** The length of a boundary's edges (m). */
+const edgeLen = (b: Boundary) => b.edges.reduce((s, e) => s + (edgeInfo(e)?.length ?? 0), 0);
+
 const BoundaryCard = (p: { b: Boundary }) => {
   const b = () => p.b, put = (x: Partial<Boundary>) => act({ op: "set_boundary", boundary: { ...b(), ...x } });
   const k = () => b().kind, h = () => b().heat;
-  const setKind = (t: string) => put({ kind: t === "inlet" ? { type: "inlet", speed: 1, profile: "uniform" } : t === "outlet" ? { type: "outlet", pressure: 0 } : t === "wall" ? { type: "wall", u: [0, 0] } : { type: "symmetry" } });
+  const others = () => M().boundaries.filter(x => x.id !== b().id);
+  const setKind = (t: string) => {
+    if (t === "periodic" && !others().length) return toast("A periodic boundary repeats another one: add the boundary on the opposite edge first.");
+    put({ kind: t === "inlet" ? { type: "inlet", speed: 1, profile: "uniform" } : t === "outlet" ? { type: "outlet", pressure: 0 } : t === "pressure_inlet" ? { type: "pressure_inlet", pressure: 0 } : t === "wall" ? { type: "wall", u: [0, 0] } : t === "periodic" ? { type: "periodic", partner: others()[0].id, pressure_drop: 0 } : { type: "symmetry" } });
+  };
+  /** Rows of "s, speed" typed or pasted, s from 0 to 1 along the edge, speeds in the shown unit. */
+  const parseTable = (s: string): Pt[] | null => {
+    const rows = s.split(/\r?\n/).map(l => l.split(/[\t;, ]+/).filter(x => x).map(Number)).filter(r => r.length);
+    return rows.length >= 2 && rows.every(r => r.length === 2 && r.every(isFinite)) ? rows.map(r => [r[0], fromU("speed", r[1])] as Pt) : null;
+  };
   const picking = () => tool() === "pick" && pickFor() === b().id;
   return <>
     <Sec t="Boundary" h="boundaries" tools={<button class="btn sm" title="Delete this boundary (Del)" onClick={() => act({ op: "remove_boundary", id: b().id })}>Delete</button>}>
@@ -232,22 +244,45 @@ const BoundaryCard = (p: { b: Boundary }) => {
       <F l="Kind"><select onChange={e => setKind(e.currentTarget.value)}><For each={Object.entries(KIND_NAME)}>{([key, l]) => <option value={key} selected={key === k().type}>{l}</option>}</For></select></F>
       <Switch>
         <Match when={k().type === "inlet" && (k() as Extract<Boundary["kind"], { type: "inlet" }>)}>{x => <>
-          <F l="Mean speed"><Num kind="speed" value={x().speed} min={0} set={v => put({ kind: { ...x(), speed: v } })} /></F>
-          <F l="Profile" hint="Uniform: the same speed across the inlet. Fully developed: a parabola between two walls, with this mean speed."><Seg options={[["uniform", "Uniform"], ["parabolic", "Developed"]]} value={x().profile} set={v => put({ kind: { ...x(), profile: v as "uniform" | "parabolic" } })} /></F>
+          <F l="Profile" hint="Uniform: the same speed across the inlet. Developed: a parabola between two walls. Formula or table: the speed at each place across the inlet."><Pick options={[["uniform", "Uniform"], ["parabolic", "Fully developed"], ["formula", "By formula"], ["table", "By table"]]} value={x().profile} set={v => put({ kind: { ...x(), profile: v as Profile, formula: v === "formula" && !x().formula ? `6 * ${num(x().speed, 6)} * s * (1 - s)` : x().formula, table: v === "table" && !(x().table ?? []).length ? [[0, x().speed], [1, x().speed]] : x().table } })} /></F>
+          <Show when={x().profile === "uniform" || x().profile === "parabolic"}>
+            <F l="Given by" hint="A mean speed, or the flow rate through the inlet (per the model's depth)."><Seg options={[["speed", "Speed"], ["rate", "Flow rate"]]} value={x().rate == null ? "speed" : "rate"} set={v => put({ kind: { ...x(), rate: v === "rate" ? x().speed * (edgeLen(b()) || 1) * M().physics.depth : null } })} /></F>
+            <Show when={x().rate == null} fallback={<F l="Flow rate"><Num kind="flow" value={x().rate ?? 0} min={0} set={v => put({ kind: { ...x(), rate: v } })} /></F>}>
+              <F l="Mean speed"><Num kind="speed" value={x().speed} min={0} set={v => put({ kind: { ...x(), speed: v } })} /></F>
+            </Show>
+          </Show>
+          <Show when={x().profile === "formula"}>
+            <F l="Speed (SI)" hint="The speed into the region in m/s, written with s (0 to 1 along the edge, from its start), x and y (m), numbers and the model's parameters, e.g. 6 * U * s * (1 - s)."><Text value={x().formula ?? ""} set={v => put({ kind: { ...x(), formula: v } })} /></F>
+          </Show>
+          <Show when={x().profile === "table"}>
+            <F l={`Table (s, ${ulabel("speed")})`} hint="One row per line: the place along the edge (0 to 1 from its start) and the speed there. Paste from a spreadsheet; the speed is straight between rows.">
+              <textarea class="itable" rows={5} value={(x().table ?? []).map(r => `${num(r[0], 6)}\t${num(toU("speed", r[1]), 6)}`).join("\n")} onChange={e => { const v = parseTable(e.currentTarget.value); if (!v) { e.currentTarget.value = (x().table ?? []).map(r => `${r[0]}\t${toU("speed", r[1])}`).join("\n"); return toast("Type two numbers on each line: the place (0 to 1) and the speed."); } put({ kind: { ...x(), table: v } }); }} />
+            </F>
+          </Show>
         </>}</Match>
         <Match when={k().type === "outlet" && (k() as Extract<Boundary["kind"], { type: "outlet" }>)}>{x =>
           <F l="Pressure" hint="Relative pressure at the outlet; every pressure shown is measured from it."><Num kind="pressure" value={x().pressure} set={v => put({ kind: { ...x(), pressure: v } })} /></F>}</Match>
+        <Match when={k().type === "pressure_inlet" && (k() as Extract<Boundary["kind"], { type: "pressure_inlet" }>)}>{x =>
+          <F l="Pressure" hint="The pressure held on the inlet. The flow it drives depends on the rest of the model: an outlet at a lower pressure, the walls."><Num kind="pressure" value={x().pressure} set={v => put({ kind: { ...x(), pressure: v } })} /></F>}</Match>
+        <Match when={k().type === "periodic" && (k() as Extract<Boundary["kind"], { type: "periodic" }>)}>{x => <>
+          <F l="Repeats" hint="The boundary on the opposite edge: the flow leaving through one comes back in through the other (a repeating section). Both edges must be straight, the same length, one a shifted copy of the other."><select onChange={e => put({ kind: { ...x(), partner: +e.currentTarget.value } })}><For each={others()}>{o => <option value={o.id} selected={o.id === x().partner}>{o.name}</option>}</For></select></F>
+          <F l="Pressure drop" hint="How much lower the pressure is here than on the edge it repeats: what drives the flow through a repeating section."><Num kind="pressure" value={x().pressure_drop} set={v => put({ kind: { ...x(), pressure_drop: v } })} /></F>
+        </>}</Match>
         <Match when={k().type === "wall" && (k() as Extract<Boundary["kind"], { type: "wall" }>)}>{x => <>
           <F l="Wall speed x" hint="Zero for a fixed wall. A moving wall (a lid, a belt) drags the fluid along."><Num kind="speed" value={x().u[0]} set={v => put({ kind: { ...x(), u: [v, x().u[1]] } })} /></F>
           <F l="Wall speed y"><Num kind="speed" value={x().u[1]} set={v => put({ kind: { ...x(), u: [x().u[0], v] } })} /></F>
         </>}</Match>
-        <Match when={k().type === "symmetry"}><p class="muted">No flow crosses this line and the fluid slides along it freely. In 0.1 symmetry lines must run along x or y.</p></Match>
+        <Match when={k().type === "symmetry"}><p class="muted">No flow crosses this line and the fluid slides along it freely: a symmetry line, or a wall without friction. It may slope or curve.</p></Match>
       </Switch>
     </Sec>
-    <Show when={M().physics.heat} fallback={<Show when={h().type !== "insulated"}><Sec t="Heat"><Note kind="warn">This boundary has a {h().type === "temperature" ? "temperature" : "heat flux"}, but Heat is off (Physics › Heat).</Note><p><button class="btn sm" onClick={() => put({ heat: { type: "insulated" } })}>Remove it</button> <button class="btn sm" onClick={() => C.heat(true)}>Turn Heat on</button></p></Sec></Show>}>
+    <Show when={M().physics.heat} fallback={<Show when={h().type !== "insulated"}><Sec t="Heat"><Note kind="warn">This boundary has a {h().type === "temperature" ? "temperature" : h().type === "convective" ? "heat-transfer coefficient" : "heat flux"}, but Heat is off (Physics › Heat).</Note><p><button class="btn sm" onClick={() => put({ heat: { type: "insulated" } })}>Remove it</button> <button class="btn sm" onClick={() => C.heat(true)}>Turn Heat on</button></p></Sec></Show>}>
       <Sec t="Heat" h="heat">
-        <F l="Heat"><select onChange={e => { const t = e.currentTarget.value; put({ heat: t === "temperature" ? { type: "temperature", t: M().physics.t_ref } : t === "flux" ? { type: "flux", q: 0 } : { type: "insulated" } }); }}>
-          <option value="insulated" selected={h().type === "insulated"}>{k().type === "outlet" ? "Leaves with the flow" : "Insulated"}</option><option value="temperature" selected={h().type === "temperature"}>Temperature</option><option value="flux" selected={h().type === "flux"}>Heat flux</option></select></F>
+        <F l="Heat"><select onChange={e => { const t = e.currentTarget.value; put({ heat: t === "temperature" ? { type: "temperature", t: M().physics.t_ref } : t === "flux" ? { type: "flux", q: 0 } : t === "convective" ? { type: "convective", h: 10, t_inf: M().physics.t_ref } : { type: "insulated" } }); }}>
+          <option value="insulated" selected={h().type === "insulated"}>{k().type === "outlet" ? "Leaves with the flow" : "Insulated"}</option><option value="temperature" selected={h().type === "temperature"}>Temperature</option><option value="flux" selected={h().type === "flux"}>Heat flux</option><option value="convective" selected={h().type === "convective"}>To the outside (h, T∞)</option></select></F>
+        <Show when={h().type === "convective" && (h() as Extract<HeatBc, { type: "convective" }>)}>{c => <>
+          <F l="h" hint="The heat-transfer coefficient to the outside: heat leaves at h × (T − T∞) per area."><Num kind="htc" value={c().h} min={0} set={v => put({ heat: { ...c(), h: v } })} /></F>
+          <F l="T∞" hint="The temperature outside."><Num kind="temp" value={c().t_inf} set={v => put({ heat: { ...c(), t_inf: v } })} /></F>
+        </>}</Show>
         <Show when={h().type === "temperature"}><F l="Temperature"><Num kind="temp" value={(h() as { t: number }).t} set={v => put({ heat: { type: "temperature", t: v } })} /></F></Show>
         <Show when={h().type === "flux"}><F l="Heat flux" hint="Heat entering the fluid through this boundary; negative leaves."><Num kind="flux" value={(h() as { q: number }).q} set={v => put({ heat: { type: "flux", q: v } })} /></F></Show>
       </Sec>

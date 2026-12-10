@@ -5,12 +5,13 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 11] = [
+pub const EXAMPLES: [(&str, &str, &str); 12] = [
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
     ("channel", "Channel flow", "Water between two plates: the exact parabolic profile and pressure drop."),
     ("cylinder", "Flow past a cylinder, Re 20", "The standard benchmark: drag, lift and pressure difference."),
     ("step", "Backward-facing step", "Air over a step: how far the recirculation reaches."),
+    ("cylinder-row", "Row of cylinders, one section", "A repeating section of an endless row: periodic ends, slip lines between the rows."),
     ("heated-1e3", "Heated cavity, Ra 10³", "Natural convection between a warm and a cool wall: almost pure conduction."),
     ("heated-1e4", "Heated cavity, Ra 10⁴", "Natural convection: one roll, Nusselt number 2.24."),
     ("heated-1e5", "Heated cavity, Ra 10⁵", "Natural convection: boundary layers form on the walls."),
@@ -25,7 +26,7 @@ pub const FOLDERS: [&str; 3] = ["Flow in channels", "Closed boxes", "Heat"];
 /// The folder an example belongs to ("" for the empty model).
 pub fn folder(id: &str) -> &'static str {
     match id {
-        "channel" | "cylinder" | "step" => FOLDERS[0],
+        "channel" | "cylinder" | "step" | "cylinder-row" => FOLDERS[0],
         "cavity-100" | "cavity-1000" => FOLDERS[1],
         "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heatsink" => FOLDERS[2],
         _ => "",
@@ -69,7 +70,7 @@ pub fn channel() -> Model {
         shapes: vec![rect(1, "Channel", 0.0, 0.0, 0.1, 0.01)],
         fluid: fluid::preset("water", 293.15).expect("water"),
         boundaries: vec![
-            bc(2, "Inlet", 1, &[3], BcKind::Inlet { speed: 0.05, profile: Profile::Parabolic }, HeatBc::Insulated),
+            bc(2, "Inlet", 1, &[3], BcKind::inlet(0.05, Profile::Parabolic), HeatBc::Insulated),
             bc(3, "Outlet", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
             bc(4, "Plates", 1, &[0, 2], wall(), HeatBc::Insulated),
         ],
@@ -94,7 +95,7 @@ pub fn cylinder() -> Model {
         fluid: Fluid { name: "Benchmark fluid (ν = 0.001 m²/s)".into(), source: "Schäfer & Turek (1996): density 1 kg/m³, kinematic viscosity 0.001 m²/s.".into(), ..fluid::custom("", 1.0, 0.001, 1.0, 1.0, 0.0) },
         physics: Physics { length: 0.1, ..Default::default() },
         boundaries: vec![
-            bc(3, "Inlet", 1, &[3], BcKind::Inlet { speed: 0.2, profile: Profile::Parabolic }, HeatBc::Insulated),
+            bc(3, "Inlet", 1, &[3], BcKind::inlet(0.2, Profile::Parabolic), HeatBc::Insulated),
             bc(4, "Outlet", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
             bc(5, "Channel walls", 1, &[0, 2], wall(), HeatBc::Insulated),
             bc(6, "Cylinder", 2, &[0], wall(), HeatBc::Insulated),
@@ -126,7 +127,7 @@ pub fn step(re: f64) -> Model {
         fluid: air,
         physics: Physics { length: 2.0 * h, ..Default::default() },
         boundaries: vec![
-            bc(2, "Inlet", 1, &[5], BcKind::Inlet { speed, profile: Profile::Parabolic }, HeatBc::Insulated),
+            bc(2, "Inlet", 1, &[5], BcKind::inlet(speed, Profile::Parabolic), HeatBc::Insulated),
             bc(3, "Outlet", 1, &[3], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
             bc(4, "Walls", 1, &[0, 1, 2, 4], wall(), HeatBc::Insulated),
         ],
@@ -180,7 +181,7 @@ pub fn heatsink() -> Model {
         fluid: fluid::preset("air", 293.15).expect("air"),
         physics: Physics { heat: true, buoyancy: false, length: 2.0 * gap, ..Default::default() },
         boundaries: vec![
-            bc(2, "Inlet", 1, &[7], BcKind::Inlet { speed: 1.0, profile: Profile::Uniform }, HeatBc::Temperature { t: 293.15 }),
+            bc(2, "Inlet", 1, &[7], BcKind::inlet(1.0, Profile::Uniform), HeatBc::Temperature { t: 293.15 }),
             bc(3, "Outlet", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
             bc(4, "Fin", 1, &[3, 4, 5], wall(), HeatBc::Temperature { t: 333.15 }),
             bc(5, "Symmetry", 1, &[0, 2, 6], BcKind::Symmetry, HeatBc::Insulated),
@@ -197,6 +198,31 @@ pub fn heatsink() -> Model {
 }
 
 /// An example or template by its id.
+/// One section of an endless row of cylinders across a stream: the flow leaving the right comes
+/// back on the left (periodic), driven by a pressure drop; the lines between neighbouring rows
+/// are symmetry (slip) lines.
+pub fn cylinder_row() -> Model {
+    Model {
+        name: "Row of cylinders, one section".into(),
+        notes: "One repeating section of an endless row of cylinders in water. The left and right edges are a periodic pair: what leaves on the right comes back on the left, 0.02 Pa higher. The top and bottom are symmetry lines between rows. Look at the drag on the cylinder and the flow rate the pressure drop drives.".into(),
+        grid: 0.002,
+        shapes: vec![
+            rect(1, "Section", 0.0, 0.0, 0.04, 0.02),
+            Shape { id: 2, name: "Cylinder".into(), hole: true, geom: Geom::Circle { c: [0.02, 0.01], r: 0.004 }, edges: vec!["Cylinder".into()] },
+        ],
+        fluid: fluid::preset("water", 293.15).expect("water"),
+        boundaries: vec![
+            bc(3, "Upstream", 1, &[3], BcKind::Periodic { partner: 4, pressure_drop: -0.02 }, HeatBc::Insulated),
+            bc(4, "Downstream", 1, &[1], BcKind::Periodic { partner: 3, pressure_drop: 0.02 }, HeatBc::Insulated),
+            bc(5, "Between rows", 1, &[0, 2], BcKind::Symmetry, HeatBc::Insulated),
+            bc(6, "Cylinder", 2, &[0], wall(), HeatBc::Insulated),
+        ],
+        mesh: MeshSettings { size: 0.001, ..Default::default() },
+        monitors: vec![mon("Drag on the cylinder", MonitorKind::Drag { boundary: 6 }), mon("Flow through the section", MonitorKind::FlowRate { boundary: 4 })],
+        ..Default::default()
+    }
+}
+
 pub fn example(id: &str) -> Option<Model> {
     let mut m = match id {
         "cavity-100" => cavity(100.0),
@@ -204,6 +230,7 @@ pub fn example(id: &str) -> Option<Model> {
         "channel" => channel(),
         "cylinder" => cylinder(),
         "step" => step(100.0),
+        "cylinder-row" => cylinder_row(),
         "heated-1e3" => heated_cavity(1e3),
         "heated-1e4" => heated_cavity(1e4),
         "heated-1e5" => heated_cavity(1e5),

@@ -363,7 +363,7 @@ impl Engine {
         let heat = r.solved.dofs.heat;
         for b in m.boundaries.iter().filter(|b| mesh.edges.iter().any(|e| e.boundary == b.id)) {
             match b.kind {
-                BcKind::Inlet { .. } | BcKind::Outlet { .. } => {
+                BcKind::Inlet { .. } | BcKind::Outlet { .. } | BcKind::PressureInlet { .. } | BcKind::Periodic { .. } => {
                     row("Boundaries", format!("{}: flow out", b.name), v.flow_rate(b.id), "flow", "");
                     row("Boundaries", format!("{}: mean pressure", b.name), v.mean_pressure(b.id), "pressure", "");
                     if heat { row("Boundaries", format!("{}: mean temperature", b.name), v.mean_temperature(b.id), "temp", ""); }
@@ -378,6 +378,9 @@ impl Engine {
                     }
                 }
                 BcKind::Symmetry => {}
+            }
+            if heat && matches!(b.heat, HeatBc::Convective { .. }) && !matches!(b.kind, BcKind::Wall { .. }) {
+                row("Boundaries", format!("{}: heat into the fluid", b.name), v.heat_flow(b.id), "power", "");
             }
         }
         let (net, inflow) = v.balance();

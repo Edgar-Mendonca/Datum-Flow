@@ -172,6 +172,55 @@ fn edge_points(g: &Geom, i: usize, f: &SizeField) -> Vec<[f64; 2]> {
     out
 }
 
+/// The points of each edge of a periodic boundary that follows its partner (the one with the
+/// larger id): the partner's points shifted across, so the two edges' nodes match.
+fn periodic_copies(m: &Model, f: &SizeField) -> Vec<(EdgeRef, Vec<[f64; 2]>)> {
+    let mut out = vec![];
+    let centre = |b: &flow_core::model::Boundary| -> Option<[f64; 2]> {
+        let (mut c, mut l) = ([0.0; 2], 0.0);
+        for r in &b.edges {
+            let (p, q) = m.shape(r.shape)?.geom.edge_ends(r.edge as usize);
+            let len = (q[0] - p[0]).hypot(q[1] - p[1]);
+            c = [c[0] + (p[0] + q[0]) / 2.0 * len, c[1] + (p[1] + q[1]) / 2.0 * len];
+            l += len;
+        }
+        (l > 0.0).then(|| [c[0] / l, c[1] / l])
+    };
+    for b in &m.boundaries {
+        let BcKind::Periodic { partner, .. } = b.kind else { continue };
+        let Some(pb) = m.boundary(partner) else { continue };
+        if b.id < partner || !matches!(pb.kind, BcKind::Periodic { partner: back, .. } if back == b.id) {
+            continue;
+        }
+        let (Some(cb), Some(cp)) = (centre(b), centre(pb)) else { continue };
+        let shift = [cb[0] - cp[0], cb[1] - cp[1]];
+        let theirs: Vec<[f64; 2]> = pb.edges.iter().filter_map(|r| m.shape(r.shape).map(|s| edge_points(&s.geom, r.edge as usize, f))).flatten().map(|p| [p[0] + shift[0], p[1] + shift[1]]).collect();
+        for r in &b.edges {
+            let Some(s) = m.shape(r.shape) else { continue };
+            if !s.geom.straight(r.edge as usize) {
+                continue;
+            }
+            let (p, q) = s.geom.edge_ends(r.edge as usize);
+            let d = [q[0] - p[0], q[1] - p[1]];
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let tol = 1e-9 * l2.sqrt();
+            let mut ts: Vec<f64> = theirs
+                .iter()
+                .filter_map(|x| {
+                    let t = ((x[0] - p[0]) * d[0] + (x[1] - p[1]) * d[1]) / l2;
+                    let off = ((x[0] - p[0]) * d[1] - (x[1] - p[1]) * d[0]).abs() / l2.sqrt();
+                    (off < tol * 1e3 && t > 1e-9 && t < 1.0 - 1e-9).then_some(t)
+                })
+                .chain([0.0, 1.0])
+                .collect();
+            ts.sort_by(f64::total_cmp);
+            ts.dedup_by(|a, b| (*a - *b).abs() * l2.sqrt() < tol * 1e3);
+            out.push((*r, ts.iter().map(|t| [p[0] + d[0] * t, p[1] + d[1] * t]).collect()));
+        }
+    }
+    out
+}
+
 /// Where the mesh should be finer than the global size `h`: asked-for places, walls, sharp
 /// corners that stick into the flow, corners where a moving wall meets a fixed one, and wakes.
 fn size_field(m: &Model, h: f64, bounds: [f64; 4]) -> SizeField {
@@ -219,7 +268,7 @@ fn size_field(m: &Model, h: f64, bounds: [f64; 4]) -> SizeField {
     }
     // Wakes: behind each body, along the line from the inlets to the outlets.
     let centre = |want_inlet: bool| -> Option<[f64; 2]> {
-        let pts: Vec<[f64; 2]> = m.boundaries.iter().filter(|b| matches!(b.kind, BcKind::Inlet { .. }) == want_inlet && matches!(b.kind, BcKind::Inlet { .. } | BcKind::Outlet { .. }))
+        let pts: Vec<[f64; 2]> = m.boundaries.iter().filter(|b| matches!(b.kind, BcKind::Inlet { .. } | BcKind::PressureInlet { .. }) == want_inlet && matches!(b.kind, BcKind::Inlet { .. } | BcKind::PressureInlet { .. } | BcKind::Outlet { .. }))
             .flat_map(|b| b.edges.iter()).filter_map(|e| m.shape(e.shape).filter(|s| (e.edge as usize) < s.geom.edges()).map(|s| edge_at(&s.geom, e.edge as usize, 0.5))).collect();
         if pts.is_empty() { None } else { Some([pts.iter().map(|p| p[0]).sum::<f64>() / pts.len() as f64, pts.iter().map(|p| p[1]).sum::<f64>() / pts.len() as f64]) }
     };
@@ -257,9 +306,10 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
     let mut cdt: ConstrainedDelaunayTriangulation<Point2<f64>> = ConstrainedDelaunayTriangulation::new();
     let mut segs: Vec<Seg> = vec![];
     let ins = |cdt: &mut ConstrainedDelaunayTriangulation<Point2<f64>>, p: [f64; 2]| cdt.insert(Point2::new(p[0], p[1])).map_err(|_| "A point of the outline could not be meshed: check the drawing for values that are not numbers.".to_string());
+    let copies = periodic_copies(m, &field);
     for s in &m.shapes {
         for e in 0..s.geom.edges() {
-            let pts = edge_points(&s.geom, e, &field);
+            let pts = copies.iter().find(|c| c.0 == EdgeRef { shape: s.id, edge: e as u32 }).map(|c| c.1.clone()).unwrap_or_else(|| edge_points(&s.geom, e, &field));
             let arc = edge_arc(&s.geom, e).map(|a| (a.0, a.1));
             let mut prev = ins(&mut cdt, pts[0])?;
             for w in pts.windows(2) {
@@ -289,6 +339,8 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
         .with_min_required_area(hmin * hmin * 1e-4)
         .with_max_additional_vertices(2 * MAX_ELEMENTS)
         .exclude_outer_faces(false);
+    // Periodic edges keep exactly the points placed on them, so the two of a pair match.
+    let params = || if copies.is_empty() { params() } else { params().keep_constraint_edges() };
     let mut res = cdt.refine(params());
     let fine = (hmin / 4.0).min(diag / 400.0).max(diag * 1e-6);
     let solid_out: Vec<Vec<[f64; 2]>> = m.shapes.iter().filter(|s| !s.hole).map(|s| s.geom.outline(fine, 64).0).collect();
@@ -776,7 +828,7 @@ mod tests {
                 let edges = m.all_edges();
                 if edges.len() >= 3 {
                     m.boundaries = vec![
-                        Boundary { id: 900, name: "In".into(), edges: vec![edges[0]], kind: BcKind::Inlet { speed: 1.0, profile: Profile::Uniform }, ..Default::default() },
+                        Boundary { id: 900, name: "In".into(), edges: vec![edges[0]], kind: BcKind::inlet(1.0, Profile::Uniform), ..Default::default() },
                         Boundary { id: 901, name: "Out".into(), edges: vec![edges[1]], kind: BcKind::Outlet { pressure: 0.0 }, ..Default::default() },
                         Boundary { id: 902, name: "Walls".into(), edges: edges[2..].to_vec(), ..Default::default() },
                     ];

@@ -100,7 +100,7 @@ const len = (v: number) => `${num(toU("len", v), 4)} ${ulabel("len")}`;
 
 /** The colour of an edge: by the kind of its boundary; red when it has none. */
 const edgeColour = (b: Boundary | undefined, css: (n: string) => string) =>
-  !b ? css("--crit") : b.kind.type === "inlet" ? css("--blue") : b.kind.type === "outlet" ? css("--amber") : b.kind.type === "symmetry" ? css("--green") : css("--text");
+  !b ? css("--crit") : b.kind.type === "inlet" || b.kind.type === "pressure_inlet" ? css("--blue") : b.kind.type === "outlet" ? css("--amber") : b.kind.type === "symmetry" ? css("--green") : b.kind.type === "periodic" ? css("--sky") : css("--text");
 
 /** Points along the circular arc from a through m to b (a straight line when they line up). Drawing only. */
 const threePointArc = (a: Pt, m: Pt, b: Pt): Pt[] => {
@@ -225,19 +225,19 @@ export const Canvas = () => {
           const text = b?.name ?? info?.name ?? "";
           if (showNames() && text && screenLen > ctx.measureText(text).width + 24) labels.push({ x: m2[0], y: m2[1], text, colour });
           // Inlets and outlets: small arrows across the edge, into or out of the region.
-          if (b && (b.kind.type === "inlet" || b.kind.type === "outlet") && pts.length === 2 && screenLen > 40) {
+          if (b && (b.kind.type === "inlet" || b.kind.type === "pressure_inlet" || b.kind.type === "outlet") && pts.length === 2 && screenLen > 40) {
             const q0 = toScreen(pts[0]), q1 = toScreen(pts[1]), ex = (q1[0] - q0[0]) / screenLen, ey = (q1[1] - q0[1]) / screenLen;
             // The side the region is on: test a point a little to the left of the edge.
             const wl: Pt = [(pts[0][0] + pts[1][0]) / 2 - (pts[1][1] - pts[0][1]) * 1e-3, (pts[0][1] + pts[1][1]) / 2 + (pts[1][0] - pts[0][0]) * 1e-3];
             const inLeft = o.m.shapes.some(x => !x.hole && inside(outline(x.geom), wl)) && !o.m.shapes.some(x => x.hole && inside(outline(x.geom), wl));
             // On screen y points down, so the left normal of the world edge is (ey, −ex) here.
-            const sgn = (inLeft ? 1 : -1) * (b.kind.type === "inlet" ? 1 : -1), nx = ey * sgn, ny = -ex * sgn;
+            const sgn = (inLeft ? 1 : -1) * (b.kind.type === "inlet" || b.kind.type === "pressure_inlet" ? 1 : -1), nx = ey * sgn, ny = -ex * sgn;
             const count = Math.max(2, Math.min(7, Math.floor(screenLen / 34)));
             ctx.strokeStyle = colour; ctx.lineWidth = 1.4; ctx.beginPath();
             for (let j = 0; j < count; j++) {
               const f2 = (j + 0.5) / count, bx = q0[0] + (q1[0] - q0[0]) * f2, by = q0[1] + (q1[1] - q0[1]) * f2;
               // n points into the region for an inlet and out of it for an outlet; the arrow sits outside the region.
-              const tail = b.kind.type === "inlet" ? [bx - nx * 16, by - ny * 16] : [bx + nx * 3, by + ny * 3], tip = b.kind.type === "inlet" ? [bx - nx * 3, by - ny * 3] : [bx + nx * 16, by + ny * 16];
+              const tail = b.kind.type === "inlet" || b.kind.type === "pressure_inlet" ? [bx - nx * 16, by - ny * 16] : [bx + nx * 3, by + ny * 3], tip = b.kind.type === "inlet" || b.kind.type === "pressure_inlet" ? [bx - nx * 3, by - ny * 3] : [bx + nx * 16, by + ny * 16];
               const ux = (tip[0] - tail[0]), uy = (tip[1] - tail[1]), ul = Math.hypot(ux, uy) || 1;
               ctx.moveTo(tail[0], tail[1]); ctx.lineTo(tip[0], tip[1]);
               ctx.moveTo(tip[0] - (ux / ul) * 5 - (uy / ul) * 3, tip[1] - (uy / ul) * 5 + (ux / ul) * 3); ctx.lineTo(tip[0], tip[1]); ctx.lineTo(tip[0] - (ux / ul) * 5 + (uy / ul) * 3, tip[1] - (uy / ul) * 5 - (ux / ul) * 3);

@@ -57,8 +57,13 @@ pub fn targets(m: &Model) -> Vec<Target> {
     let mut v = vec![];
     for b in &m.boundaries {
         match &b.kind {
-            BcKind::Inlet { speed, .. } => v.push(t(format!("bc:{}.speed", b.id), format!("{}: inlet speed", b.name), "speed", *speed)),
+            BcKind::Inlet { speed, rate, .. } => match rate {
+                Some(q) => v.push(t(format!("bc:{}.rate", b.id), format!("{}: inlet flow rate", b.name), "flow", *q)),
+                None => v.push(t(format!("bc:{}.speed", b.id), format!("{}: inlet speed", b.name), "speed", *speed)),
+            },
             BcKind::Outlet { pressure } => v.push(t(format!("bc:{}.pressure", b.id), format!("{}: outlet pressure", b.name), "pressure", *pressure)),
+            BcKind::PressureInlet { pressure } => v.push(t(format!("bc:{}.pressure", b.id), format!("{}: inlet pressure", b.name), "pressure", *pressure)),
+            BcKind::Periodic { pressure_drop, .. } => v.push(t(format!("bc:{}.drop", b.id), format!("{}: pressure drop", b.name), "pressure", *pressure_drop)),
             BcKind::Wall { u } => {
                 v.push(t(format!("bc:{}.ux", b.id), format!("{}: wall speed along x", b.name), "speed", u[0]));
                 v.push(t(format!("bc:{}.uy", b.id), format!("{}: wall speed along y", b.name), "speed", u[1]));
@@ -68,6 +73,10 @@ pub fn targets(m: &Model) -> Vec<Target> {
         match &b.heat {
             HeatBc::Temperature { t: x } => v.push(t(format!("bc:{}.t", b.id), format!("{}: temperature", b.name), "temp", *x)),
             HeatBc::Flux { q } => v.push(t(format!("bc:{}.q", b.id), format!("{}: heat flux", b.name), "flux", *q)),
+            HeatBc::Convective { h, t_inf } => {
+                v.push(t(format!("bc:{}.h", b.id), format!("{}: heat-transfer coefficient", b.name), "htc", *h));
+                v.push(t(format!("bc:{}.tinf", b.id), format!("{}: outside temperature", b.name), "temp", *t_inf));
+            }
             HeatBc::Insulated => {}
         }
     }
@@ -101,7 +110,11 @@ fn set(m: &mut Model, target: &str, x: f64) -> Result<(), String> {
         let b = m.boundaries.iter_mut().find(|b| b.id == id).ok_or_else(gone)?;
         match (field, &mut b.kind, &mut b.heat) {
             ("speed", BcKind::Inlet { speed, .. }, _) => *speed = x,
-            ("pressure", BcKind::Outlet { pressure }, _) => *pressure = x,
+            ("rate", BcKind::Inlet { rate: Some(q), .. }, _) => *q = x,
+            ("pressure", BcKind::Outlet { pressure } | BcKind::PressureInlet { pressure }, _) => *pressure = x,
+            ("drop", BcKind::Periodic { pressure_drop, .. }, _) => *pressure_drop = x,
+            ("h", _, HeatBc::Convective { h, .. }) => *h = x,
+            ("tinf", _, HeatBc::Convective { t_inf, .. }) => *t_inf = x,
             ("ux", BcKind::Wall { u }, _) => u[0] = x,
             ("uy", BcKind::Wall { u }, _) => u[1] = x,
             ("t", _, HeatBc::Temperature { t }) => *t = x,
@@ -165,6 +178,14 @@ pub fn bad_name(name: &str) -> Option<String> {
         return Some(format!("\"{name}\" cannot be a parameter's name: use letters, digits and _, starting with a letter."));
     }
     RESERVED.contains(&name).then(|| format!("\"{name}\" is a word of expressions; choose another name."))
+}
+
+/// The value of an inlet formula at `s` (0 to 1 along the edge) and the point `x`, `y` (m),
+/// with the parameters' values.
+pub fn eval_at(expr: &str, params: &[Param], s: f64, at: [f64; 2]) -> Result<f64, String> {
+    let mut all = vec![Param { name: "s".into(), value: s, ..Default::default() }, Param { name: "x".into(), value: at[0], ..Default::default() }, Param { name: "y".into(), value: at[1], ..Default::default() }];
+    all.extend(params.iter().cloned());
+    eval(expr, &all)
 }
 
 /// The value of an expression, with the parameters' values.

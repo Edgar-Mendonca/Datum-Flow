@@ -4,7 +4,7 @@
 import { For, Show, JSX, createSignal, createEffect, createMemo, onMount, onCleanup, untrack } from "solid-js";
 import { Chart, LineController, LineElement, PointElement, LinearScale, LogarithmicScale, Tooltip, Legend, Filler } from "chart.js";
 import { num } from "./api";
-import { out, M, call, toast, openDialog, closeDialog, setSel, setTab, setBackstage, backstage, toU, ulabel, fmt, themeTick, KIND_NAME } from "./store";
+import { out, M, call, toast, openDialog, closeDialog, setSel, setTab, setBackstage, backstage, toU, ulabel, fmt, themeTick, KIND_NAME, bcText } from "./store";
 import { Dialog, Icon, Num } from "./ui";
 import { act } from "./store";
 import { Help } from "./help";
@@ -316,7 +316,7 @@ const report = async () => {
       </tbody></table></> },
       { el: () => <h3>Boundaries</h3> },
       { table: "rtab cols", head: () => <tr><th>Name</th><th>Kind</th><th>Flow</th><th>Heat</th><th>Edges</th></tr>, rows: m.boundaries.map(b => () => <tr><td>{b.name}</td><td>{KIND_NAME[b.kind.type]}</td>
-        <td>{b.kind.type === "inlet" ? `${fmt("speed", b.kind.speed)} mean, ${b.kind.profile === "parabolic" ? "fully developed" : "uniform"}` : b.kind.type === "outlet" ? `pressure ${fmt("pressure", b.kind.pressure)}` : b.kind.type === "wall" ? (b.kind.u[0] || b.kind.u[1] ? `moving at ${fmt("speed", b.kind.u[0])}, ${fmt("speed", b.kind.u[1])}` : "fixed, no slip") : "no flow across"}</td>
+        <td>{bcText(b)}</td>
         <td>{!m.physics.heat ? "—" : b.heat.type === "temperature" ? fmt("temp", b.heat.t) : b.heat.type === "flux" ? fmt("flux", b.heat.q) : "insulated"}</td><td>{b.edges.map(e => o.edges.find(x => x.shape === e.shape && x.edge === e.edge)?.name ?? "").join(", ")}</td></tr>) },
       { el: () => <Show when={m.notes}><p class="rnote">{m.notes}</p></Show> },
     ],

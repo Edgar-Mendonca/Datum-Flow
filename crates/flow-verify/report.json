@@ -1,6 +1,6 @@
 {
-  "version": "0.1.9",
-  "date": "2026-11-28",
+  "version": "0.1.10",
+  "date": "2026-12-10",
   "checks": [
     {
       "tier": 1,
@@ -37,8 +37,8 @@
       "case": "Plane Poiseuille flow",
       "quantity": "Largest error of the velocity, over the mean speed",
       "reference": 0.0,
-      "result": 7.689485374484267e-14,
-      "error": 7.689485374484267e-14,
+      "result": 5.736203291092526e-14,
+      "error": 5.736203291092526e-14,
       "tolerance": 1e-8,
       "absolute": true,
       "pass": true,
@@ -52,8 +52,8 @@
       "case": "Plane Poiseuille flow",
       "quantity": "Pressure drop inlet to outlet (Pa)",
       "reference": 0.6012000000000001,
-      "result": 0.6011999999999994,
-      "error": 1.1080070106039485e-15,
+      "result": 0.6011999999999997,
+      "error": 5.540035053019743e-16,
       "tolerance": 1e-8,
       "absolute": false,
       "pass": true,
@@ -67,8 +67,8 @@
       "case": "Plane Poiseuille flow",
       "quantity": "Friction force on the plates (N per metre depth)",
       "reference": 0.006012000000000001,
-      "result": 0.006012000000000009,
-      "error": 1.2984457155515021e-15,
+      "result": 0.0060120000000000095,
+      "error": 1.4427174617238912e-15,
       "tolerance": 1e-8,
       "absolute": false,
       "pass": true,
@@ -82,8 +82,8 @@
       "case": "Plane Poiseuille flow",
       "quantity": "Net flow through all boundaries, over the flow in",
       "reference": 0.0,
-      "result": 2.1684043449710094e-16,
-      "error": 2.1684043449710094e-16,
+      "result": 4.3368086899420187e-16,
+      "error": 4.3368086899420187e-16,
       "tolerance": 1e-10,
       "absolute": true,
       "pass": true,
@@ -97,8 +97,8 @@
       "case": "Plane Poiseuille flow, swept",
       "quantity": "Largest error of the pressure drop over the sweep (U = 0.01 to 0.05 m/s), relative",
       "reference": 0.0,
-      "result": 1.1080070106039485e-15,
-      "error": 1.1080070106039485e-15,
+      "result": 1.1541739693791133e-15,
+      "error": 1.1541739693791133e-15,
       "tolerance": 1e-8,
       "absolute": true,
       "pass": true,
@@ -135,6 +135,111 @@
       "source": "exact (Nu = 1 without flow)",
       "confirmed": "exact",
       "note": "From the reactions of the energy equation.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Periodic channel",
+      "quantity": "Largest error of the velocity, over the largest speed",
+      "reference": 0.0,
+      "result": 6.17725726242969e-14,
+      "error": 6.17725726242969e-14,
+      "tolerance": 1e-8,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (u = Δp y (H − y) / (2 μ L))",
+      "confirmed": "exact",
+      "note": "The flow leaving on the right comes back on the left, the pressure lower by Δp = 0.5 Pa; the two edges' meshes need not match.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Slip walls at a slope",
+      "quantity": "Largest error of the velocity, over the inlet speed",
+      "reference": 0.0,
+      "result": 6.42374919274294e-15,
+      "error": 6.42374919274294e-15,
+      "tolerance": 1e-8,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (uniform flow along the channel)",
+      "confirmed": "exact",
+      "note": "A channel at 30° to the axes; both long sides slip (no flow across, free to slide).",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Conduction to a convective wall",
+      "quantity": "Largest error of the temperature, over T₁ − T∞",
+      "reference": 0.0,
+      "result": 3.4106051316484808e-15,
+      "error": 3.4106051316484808e-15,
+      "tolerance": 1e-8,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (T straight; q = (T₁ − T∞) / (L/k + 1/h))",
+      "confirmed": "exact",
+      "note": "Still water in a square, a wall at 350 K on the left, h = 40 W/m²K to 300 K on the right.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Conduction to a convective wall",
+      "quantity": "Heat into the fluid through the convective wall (W per metre depth)",
+      "reference": -23.01770592763664,
+      "result": -23.017705927636765,
+      "error": 5.402144729319893e-15,
+      "tolerance": 1e-8,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (T straight; q = (T₁ − T∞) / (L/k + 1/h))",
+      "confirmed": "exact",
+      "note": "Negative: the heat leaves through it.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Inlet set by its flow rate",
+      "quantity": "Flow out of the outlet (m³/s per metre depth)",
+      "reference": 0.0003,
+      "result": 0.0002999999999999999,
+      "error": 1.8070036208091741e-16,
+      "tolerance": 1e-10,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (mass is conserved)",
+      "confirmed": "exact",
+      "note": "The Channel example with its inlet given as 3e-4 m³/s instead of a speed.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Channel driven by a pressure inlet",
+      "quantity": "Flow through the channel (m³/s per metre depth)",
+      "reference": 0.000249500998003992,
+      "result": 0.00024950099800399183,
+      "error": 6.518223460982854e-16,
+      "tolerance": 1e-8,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (Q = Δp H³ / (12 μ L))",
+      "confirmed": "exact",
+      "note": "The Channel example with its inlet held at 0.3 Pa instead of given a speed.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Row of cylinders, one periodic section",
+      "quantity": "Drag on the cylinder (N per metre depth)",
+      "reference": 0.0004,
+      "result": 0.0004000128934751628,
+      "error": 0.000032233687907013255,
+      "tolerance": 0.0001,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (momentum balance: drag = Δp H)",
+      "confirmed": "exact",
+      "note": "The Row of cylinders example: periodic ends 0.02 Pa apart, slip lines between rows, section height 0.02 m. The balance holds to the discretization, not to round-off: the elements conserve mass only weakly, so the convective term carries momentum to within a small error (3e-5 here).",
       "steps": []
     },
     {
@@ -297,8 +402,8 @@
       "case": "Cylinder in a channel, Re 20",
       "quantity": "Drag coefficient, within the paper's interval",
       "reference": 5.58,
-      "result": 5.579580520688441,
-      "error": 0.00041947931155927876,
+      "result": 5.579580520688442,
+      "error": 0.0004194793115583906,
       "tolerance": 0.009999999999999787,
       "absolute": true,
       "pass": true,
@@ -312,8 +417,8 @@
       "case": "Cylinder in a channel, Re 20",
       "quantity": "Lift coefficient, within the paper's interval",
       "reference": 0.0107,
-      "result": 0.010685137837800859,
-      "error": 0.000014862162199140438,
+      "result": 0.01068513783780114,
+      "error": 0.000014862162198859413,
       "tolerance": 0.0002999999999999999,
       "absolute": true,
       "pass": true,
@@ -342,8 +447,8 @@
       "case": "Cylinder in a channel, Re 20",
       "quantity": "Pressure difference, front to back (Pa), within the paper's interval",
       "reference": 0.1174,
-      "result": 0.1175060112683557,
-      "error": 0.00010601126835570185,
+      "result": 0.11750601126835578,
+      "error": 0.00010601126835577124,
       "tolerance": 0.0001999999999999988,
       "absolute": true,
       "pass": true,
@@ -357,9 +462,9 @@
       "case": "Cylinder in a channel, Re 20",
       "quantity": "Drag coefficient",
       "reference": 5.57953523384,
-      "result": 5.579580520688441,
-      "error": 8.116598702774955e-6,
-      "tolerance": 0.0006299775333022541,
+      "result": 5.579580520688442,
+      "error": 8.11659870293414e-6,
+      "tolerance": 0.0006299775333032091,
       "absolute": false,
       "pass": true,
       "source": "Schäfer & Turek (1996), case 2D-1; reference value from the benchmark's results pages",
@@ -368,7 +473,7 @@
       "steps": [
         [
           0.017538253910204814,
-          5.5800784758474675
+          5.580078475847468
         ],
         [
           0.01300472927384588,
@@ -376,7 +481,7 @@
         ],
         [
           0.009451697276607796,
-          5.579580520688441
+          5.579580520688442
         ]
       ]
     },
@@ -385,9 +490,9 @@
       "case": "Cylinder in a channel, Re 20",
       "quantity": "Lift coefficient",
       "reference": 0.010618948146,
-      "result": 0.010685137837800859,
-      "error": 0.006233168378903122,
-      "tolerance": 0.03899326127548442,
+      "result": 0.01068513783780114,
+      "error": 0.006233168378929587,
+      "tolerance": 0.03899326127511519,
       "absolute": false,
       "pass": true,
       "source": "Schäfer & Turek (1996), case 2D-1; reference value from the benchmark's results pages",
@@ -396,15 +501,15 @@
       "steps": [
         [
           0.017538253910204814,
-          0.010633439949145963
+          0.010633439949146293
         ],
         [
           0.01300472927384588,
-          0.010615696442555203
+          0.01061569644255614
         ],
         [
           0.009451697276607796,
-          0.010685137837800859
+          0.01068513783780114
         ]
       ]
     },
@@ -413,9 +518,9 @@
       "case": "Cylinder in a channel, Re 20",
       "quantity": "Pressure difference, front to back of the cylinder (Pa)",
       "reference": 0.11752016697,
-      "result": 0.1175060112683557,
-      "error": 0.00012045338267698023,
-      "tolerance": 0.0003708961153159532,
+      "result": 0.11750601126835578,
+      "error": 0.00012045338267638978,
+      "tolerance": 0.0003708961153139695,
       "absolute": false,
       "pass": true,
       "source": "Schäfer & Turek (1996), case 2D-1; reference value from the benchmark's results pages",
@@ -424,15 +529,15 @@
       "steps": [
         [
           0.017538253910204814,
-          0.11838252085861241
+          0.1183825208586124
         ],
         [
           0.01300472927384588,
-          0.11752158140848408
+          0.11752158140848407
         ],
         [
           0.009451697276607796,
-          0.1175060112683557
+          0.11750601126835578
         ]
       ]
     },
@@ -1074,12 +1179,42 @@
       "steps": []
     },
     {
+      "tier": 3,
+      "case": "Heat transfer between parallel plates",
+      "quantity": "Nusselt number, both walls at one heat flux (H)",
+      "reference": 8.235294117647058,
+      "result": 8.23514259724464,
+      "error": 0.000018398906007988104,
+      "tolerance": 0.002,
+      "absolute": false,
+      "pass": true,
+      "source": "Shah & London (1978), Chapter VI, eq. 274: Nu = 140/17",
+      "confirmed": "original paper",
+      "note": "Water, Re 10, Pe 70: the developed flow enters at 300 K; read at x = 18 channel heights from the inlet.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Heat transfer between parallel plates",
+      "quantity": "Nusselt number, both walls at one temperature (T)",
+      "reference": 7.54070087,
+      "result": 7.5385074664758775,
+      "error": 0.00029087528625474735,
+      "tolerance": 0.002,
+      "absolute": false,
+      "pass": true,
+      "source": "Shah & London (1978), Chapter VI, eq. 269 and Table 25 (7.5408 for Pe ≥ 29)",
+      "confirmed": "original paper",
+      "note": "Water, Re 40, Pe 280: the developed flow enters at 310 K, the walls at 300 K; read from the decay of the mixed-mean temperature between 25 and 40 channel heights.",
+      "steps": []
+    },
+    {
       "tier": 4,
       "case": "Backward-facing step, Re 100",
       "quantity": "Reattachment length, in step heights",
       "reference": 3.05,
-      "result": 2.8586331630816137,
-      "error": 0.06274322521914298,
+      "result": 2.858633163081614,
+      "error": 0.06274322521914283,
       "tolerance": 0.1,
       "absolute": false,
       "pass": true,
@@ -1093,8 +1228,8 @@
       "case": "Backward-facing step, Re 150",
       "quantity": "Reattachment length, in step heights",
       "reference": 4.05,
-      "result": 3.912538060563922,
-      "error": 0.03394121961384639,
+      "result": 3.912538060563929,
+      "error": 0.033941219613844636,
       "tolerance": 0.1,
       "absolute": false,
       "pass": true,
@@ -1123,8 +1258,8 @@
       "case": "Backward-facing step, Re 389",
       "quantity": "Reattachment length, in step heights",
       "reference": 8.61,
-      "result": 8.004618710191961,
-      "error": 0.07031141577329134,
+      "result": 8.00461871019196,
+      "error": 0.07031141577329154,
       "tolerance": 0.1,
       "absolute": false,
       "pass": true,
@@ -1135,17 +1270,47 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.1.8",
+      "case": "Compared with 0.1.9",
       "quantity": "Values unchanged since the last release, of those compared",
       "reference": 52.0,
-      "result": 52.0,
-      "error": 0.0,
+      "result": 50.0,
+      "error": 2.0,
       "tolerance": 52.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.1.8",
+      "source": "Datum Flow 0.1.9",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
+      "steps": []
+    },
+    {
+      "tier": 5,
+      "case": "Changed since 0.1.9",
+      "quantity": "Plane Poiseuille flow: Largest error of the velocity, over the mean speed",
+      "reference": 7.689485374484267e-14,
+      "result": 5.736203291092526e-14,
+      "error": 0.2540198710661762,
+      "tolerance": 1e-8,
+      "absolute": false,
+      "pass": true,
+      "source": "Datum Flow 0.1.9",
+      "confirmed": "exact",
+      "note": "The value differs from the last release's. It passes if the new value is still within its own tolerance.",
+      "steps": []
+    },
+    {
+      "tier": 5,
+      "case": "Changed since 0.1.9",
+      "quantity": "Plane Poiseuille flow: Net flow through all boundaries, over the flow in",
+      "reference": 2.1684043449710094e-16,
+      "result": 4.3368086899420187e-16,
+      "error": 1.0,
+      "tolerance": 1e-10,
+      "absolute": false,
+      "pass": true,
+      "source": "Datum Flow 0.1.9",
+      "confirmed": "exact",
+      "note": "The value differs from the last release's. It passes if the new value is still within its own tolerance.",
       "steps": []
     }
   ],
@@ -1156,6 +1321,6 @@
     "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 403.0,
+  "seconds": 481.0,
   "machine": "4 threads, linux x86_64"
 }

@@ -30,29 +30,90 @@ impl Dofs {
     #[inline] pub fn t(&self, node: usize) -> usize { 2 * self.nn + self.nv + node }
 }
 
-/// The free unknowns: `map[dof]` is its row in the reduced system, or usize::MAX when it is fixed.
+/// The free unknowns: `map[dof]` is its row in the reduced system, or usize::MAX when it is
+/// fixed or follows others (a tie). A tied unknown's equation is added to its masters' rows
+/// with the tie's weights, and its column to theirs (constraint elimination).
 pub struct Free {
     pub map: Vec<usize>,
     pub n: usize,
+    /// For each tie (as in `Setup::ties`): its free masters as (reduced row, weight).
+    pub deps: Vec<Vec<(usize, f64)>>,
+    /// For each unknown, the tie it follows (u32::MAX: none).
+    pub tie_of: Vec<u32>,
+    /// The block of each reduced row: 0 momentum, 1 continuity, 2 energy.
+    pub block: Vec<u8>,
+}
+
+impl Free {
+    /// The reduced rows an unknown's equation (or column) goes to, with weights.
+    #[inline]
+    pub fn spread(&self, dof: usize) -> ([(usize, f64); 3], usize) {
+        let mut out = [(0, 0.0); 3];
+        let m = self.map[dof];
+        if m != usize::MAX {
+            out[0] = (m, 1.0);
+            return (out, 1);
+        }
+        let k = self.tie_of[dof];
+        if k == u32::MAX {
+            return (out, 0);
+        }
+        let deps = &self.deps[k as usize];
+        let n = deps.len().min(3);
+        out[..n].copy_from_slice(&deps[..n]);
+        (out, n)
+    }
+    /// The residual of the reduced system: each free row with what its tied unknowns add.
+    pub fn fold(&self, r: &[f64], s: &Setup) -> Vec<f64> {
+        let mut out = vec![0.0; self.n];
+        for (i, v) in r.iter().enumerate() {
+            if self.map[i] != usize::MAX {
+                out[self.map[i]] += v;
+            }
+        }
+        for (k, tie) in s.ties.iter().enumerate() {
+            for (row, c) in &self.deps[k] {
+                out[*row] += c * r[tie.dof];
+            }
+        }
+        out
+    }
+    /// Set every tied unknown of `x` from its masters, for a share `lam` of the driving.
+    pub fn apply(&self, x: &mut [f64], s: &Setup, lam: f64) {
+        for tie in &s.ties {
+            x[tie.dof] = tie.masters.iter().map(|(m, c)| c * x[*m]).sum::<f64>() + tie.driven * lam + tie.constant;
+        }
+    }
 }
 
 pub fn free(d: Dofs, s: &Setup) -> Free {
     let mut map = vec![usize::MAX; d.n()];
+    let mut tie_of = vec![u32::MAX; d.n()];
+    for (k, tie) in s.ties.iter().enumerate() {
+        tie_of[tie.dof] = k as u32;
+    }
     let mut n = 0;
+    let mut block = vec![];
     for (i, slot) in map.iter_mut().enumerate() {
         let fixed = if i < 2 * d.nn { s.vel[i].is_some() } else if i < 2 * d.nn + d.nv { s.pin == Some(i - 2 * d.nn) } else { s.temp[i - 2 * d.nn - d.nv].is_some() };
-        if !fixed {
+        if !fixed && tie_of[i] == u32::MAX {
             *slot = n;
             n += 1;
+            block.push(if i < 2 * d.nn { 0 } else if i < 2 * d.nn + d.nv { 1 } else { 2 });
         }
     }
-    Free { map, n }
+    // A fixed master gives its known value through the tie (see `apply`), not a column.
+    let deps = s.ties.iter().map(|t| t.masters.iter().filter(|(m, _)| map[*m] != usize::MAX).map(|(m, c)| (map[*m], *c)).collect()).collect();
+    Free { map, n, deps, tie_of, block }
 }
 
 /// The pattern of the reduced Jacobian: an unknown couples with the unknowns on every node that
 /// shares an element with its own node (pressure with pressure, and pressure with temperature,
 /// never couple).
 pub fn pattern(mesh: &Mesh, d: Dofs, f: &Free) -> Csc {
+    if !f.deps.is_empty() {
+        return pattern_tied(mesh, d, f);
+    }
     let mut adj: Vec<Vec<u32>> = vec![vec![]; d.nn];
     for t in &mesh.tris {
         for a in t {
@@ -94,6 +155,34 @@ pub fn pattern(mesh: &Mesh, d: Dofs, f: &Free) -> Csc {
             let col = f.map[d.t(node)];
             if col != usize::MAX { cols[col] = vel.iter().chain(&tem).copied().collect(); }
         }
+    }
+    Csc::from_columns(cols)
+}
+
+/// The pattern when some unknowns follow others: every pair of unknowns of an element, each
+/// spread to the rows it goes to.
+fn pattern_tied(mesh: &Mesh, d: Dofs, f: &Free) -> Csc {
+    let mut cols: Vec<Vec<usize>> = vec![vec![]; f.n];
+    let mut rows: Vec<usize> = Vec::with_capacity(64);
+    for tri in &mesh.tris {
+        rows.clear();
+        for &n in tri {
+            let n = n as usize;
+            let mut dofs = vec![d.u(n, 0), d.u(n, 1)];
+            if n < d.nv { dofs.push(d.p(n)); }
+            if d.heat { dofs.push(d.t(n)); }
+            for dof in dofs {
+                let (s, k) = f.spread(dof);
+                rows.extend(s[..k].iter().map(|x| x.0));
+            }
+        }
+        for &c in &rows {
+            cols[c].extend_from_slice(&rows);
+        }
+    }
+    for c in &mut cols {
+        c.sort_unstable();
+        c.dedup();
     }
     Csc::from_columns(cols)
 }
@@ -220,13 +309,16 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
         }
         if let Some((j, f)) = jac.as_mut() {
             for a in 0..nl {
-                let row = f.map[idx[a]];
-                if row == usize::MAX { continue; }
+                let (ra, na) = f.spread(idx[a]);
+                if na == 0 { continue; }
                 for b in 0..nl {
-                    let col = f.map[idx[b]];
                     let v = ke[a * 21 + b];
-                    if col != usize::MAX && v != 0.0 {
-                        j.add(row, col, v);
+                    if v == 0.0 { continue; }
+                    let (cb, nb) = f.spread(idx[b]);
+                    for &(row, wa) in &ra[..na] {
+                        for &(col, wb) in &cb[..nb] {
+                            j.add(row, col, v * wa * wb);
+                        }
                     }
                 }
             }
@@ -234,7 +326,7 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
     }
     // Boundary loads: the pressure at open edges, and heat fluxes.
     let edge = |i: usize| { let e = &mesh.edges[i]; (e.n, mesh.nodes[e.n[0] as usize], mesh.nodes[e.n[1] as usize], mesh.nodes[e.n[2] as usize]) };
-    for &(i, pressure) in &s.outlets {
+    for &(i, pressure) in s.outlets.iter().chain(&s.jumps) {
         if pressure == 0.0 { continue; }
         let (n, a, m, b) = edge(i);
         for (sp, wq) in G3 {
@@ -248,6 +340,31 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
         }
     }
     if d.heat {
+        // Walls that pass heat to the surroundings: −k ∂T/∂n = h (T − T∞).
+        for &(i, h, tinf) in &s.convect {
+            let (n, a, m, b) = edge(i);
+            for (sp, wq) in G3 {
+                let (_, t, sh) = edge_geo(a, m, b, sp);
+                let ds = t[0].hypot(t[1]) * wq;
+                let temp: f64 = (0..3).map(|k| sh[k] * x[d.t(n[k] as usize)]).sum();
+                for k in 0..3 {
+                    r[d.t(n[k] as usize)] += h * (temp - tinf) * sh[k] * ds;
+                }
+                if let Some((j, f)) = jac.as_mut() {
+                    for k in 0..3 {
+                        let (ra, na) = f.spread(d.t(n[k] as usize));
+                        for l in 0..3 {
+                            let (cb, nb) = f.spread(d.t(n[l] as usize));
+                            for &(row, wa) in &ra[..na] {
+                                for &(col, wb) in &cb[..nb] {
+                                    j.add(row, col, h * sh[k] * sh[l] * ds * wa * wb);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         for &(i, q) in &s.fluxes {
             let (n, a, m, b) = edge(i);
             for (sp, wq) in G3 {

@@ -52,15 +52,22 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
     }
     let used = |b: &&Boundary| !b.edges.is_empty();
     let inlets: Vec<&Boundary> = m.boundaries.iter().filter(used).filter(|b| matches!(b.kind, BcKind::Inlet { .. })).collect();
-    let outlets: Vec<&Boundary> = m.boundaries.iter().filter(used).filter(|b| matches!(b.kind, BcKind::Outlet { .. })).collect();
+    let outlets: Vec<&Boundary> = m.boundaries.iter().filter(used).filter(|b| matches!(b.kind, BcKind::Outlet { .. } | BcKind::PressureInlet { .. })).collect();
     if !inlets.is_empty() && outlets.is_empty() {
         out.push(issue("error", "There is no outlet: the fluid that comes in has nowhere to go.", "Make one edge a pressure outlet (Physics › Outlet).", 0));
     }
     let n = numbers(m);
     let moving = m.boundaries.iter().filter(used).any(|b| matches!(b.kind, BcKind::Wall { u } if u != [0.0, 0.0]));
-    let pushed = inlets.iter().any(|b| matches!(b.kind, BcKind::Inlet { speed, .. } if speed > 0.0));
-    let pressures: Vec<f64> = outlets.iter().filter_map(|b| if let BcKind::Outlet { pressure } = b.kind { Some(pressure) } else { None }).collect();
-    let pressure_driven = pressures.iter().any(|p| *p != pressures[0]);
+    let pushed = inlets.iter().any(|b| match &b.kind {
+        BcKind::Inlet { profile: Profile::Formula, .. } => true,
+        BcKind::Inlet { profile: Profile::Table, table, .. } => table.iter().any(|r| r[1] != 0.0),
+        BcKind::Inlet { rate: Some(q), .. } => *q > 0.0,
+        BcKind::Inlet { speed, .. } => *speed > 0.0,
+        _ => false,
+    });
+    let pressures: Vec<f64> = outlets.iter().filter_map(|b| match b.kind { BcKind::Outlet { pressure } | BcKind::PressureInlet { pressure } => Some(pressure), _ => None }).collect();
+    let periodic_drop = m.boundaries.iter().filter(used).any(|b| matches!(b.kind, BcKind::Periodic { pressure_drop, .. } if pressure_drop != 0.0));
+    let pressure_driven = pressures.iter().any(|p| *p != pressures[0]) || periodic_drop;
     let buoyant = m.physics.heat && m.physics.buoyancy && n.ra > 0.0;
     if free.is_empty() && !moving && !pushed && !pressure_driven && !buoyant {
         out.push(issue("error", "Nothing drives the flow: no inlet speed, no moving wall, no pressure difference and no buoyancy.", "Give an inlet a speed, move a wall, or turn on heat and buoyancy with a temperature difference.", 0));
@@ -71,9 +78,20 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
     for b in m.boundaries.iter().filter(used) {
         let shapes: Vec<Option<&Shape>> = b.edges.iter().map(|e| m.shape(e.shape)).collect();
         match &b.kind {
-            BcKind::Inlet { speed, profile } => {
-                if *speed == 0.0 {
-                    out.push(issue("warning", format!("Inlet \"{}\" has zero speed.", b.name), "Give it a speed, or make it a wall.", b.id));
+            BcKind::Inlet { speed, profile, rate, formula, .. } => {
+                if *profile != Profile::Formula && *profile != Profile::Table && rate.unwrap_or(*speed) == 0.0 {
+                    out.push(issue("warning", format!("Inlet \"{}\" has zero speed.", b.name), "Give it a speed or a flow rate, or make it a wall.", b.id));
+                }
+                if matches!(profile, Profile::Formula | Profile::Table) && !b.edges.iter().zip(&shapes).all(|(e, s)| s.is_some_and(|s| s.geom.straight(e.edge as usize))) {
+                    out.push(issue("error", format!("Inlet \"{}\" takes its profile from a formula or table but has a curved edge.", b.name), "Use straight edges for it: the position s runs from 0 to 1 along each one.", b.id));
+                }
+                if *profile == Profile::Formula {
+                    if let (Some(e), Some(Some(s))) = (b.edges.first(), shapes.first()) {
+                        let (p, _) = s.geom.edge_ends(e.edge as usize);
+                        if let Err(err) = flow_core::params::eval_at(formula, &m.params, 0.5, p) {
+                            out.push(issue("error", format!("The formula of inlet \"{}\" cannot be used: {err}", b.name), "Write it with s (0 to 1 along the edge), x, y, numbers and the model's parameters.", b.id));
+                        }
+                    }
                 }
                 if *profile == Profile::Parabolic && !(b.edges.len() == 1 && shapes[0].is_some_and(|s| s.geom.straight(b.edges[0].edge as usize))) {
                     out.push(issue("error", format!("Inlet \"{}\" has a fully developed profile but is not one straight edge.", b.name), "Use one straight edge for it, or choose a uniform profile.", b.id));
@@ -82,14 +100,23 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
                     out.push(issue("error", format!("Inlet \"{}\" needs a temperature: heat is on, and the fluid coming in must have one.", b.name), "Set the inlet's temperature in its Heat settings.", b.id));
                 }
             }
-            BcKind::Symmetry => {
-                let aligned = b.edges.iter().zip(&shapes).all(|(e, s)| s.is_some_and(|s| {
-                    let (p, q) = s.geom.edge_ends(e.edge as usize);
-                    let (dx, dy) = ((q[0] - p[0]).abs(), (q[1] - p[1]).abs());
-                    s.geom.straight(e.edge as usize) && (dx <= 1e-9 * dy || dy <= 1e-9 * dx)
-                }));
-                if !aligned {
-                    out.push(issue("error", format!("Symmetry \"{}\" is on an edge that is curved or sloping.", b.name), "In 0.1 a symmetry or slip edge must be straight and horizontal or vertical.", b.id));
+            BcKind::PressureInlet { .. } => {
+                if m.physics.heat && !matches!(b.heat, HeatBc::Temperature { .. }) {
+                    out.push(issue("error", format!("Pressure inlet \"{}\" needs a temperature: heat is on, and the fluid coming in must have one.", b.name), "Set the inlet's temperature in its Heat settings.", b.id));
+                }
+            }
+            BcKind::Periodic { partner, .. } => {
+                let straight = |bd: &Boundary| bd.edges.iter().all(|e| m.shape(e.shape).is_some_and(|s| s.geom.straight(e.edge as usize)));
+                let len = |bd: &Boundary| bd.edges.iter().filter_map(|e| m.shape(e.shape).map(|s| flow_core::numbers::edge_length(&s.geom, e.edge as usize))).sum::<f64>();
+                match m.boundary(*partner) {
+                    Some(p) if matches!(p.kind, BcKind::Periodic { partner: back, .. } if back == b.id) => {
+                        if !straight(b) || !straight(p) {
+                            out.push(issue("error", format!("Periodic \"{}\" and \"{}\" must be straight edges.", b.name, p.name), "Use straight edges, one a shifted copy of the other.", b.id));
+                        } else if (len(b) - len(p)).abs() > 1e-6 * len(b).max(len(p)) {
+                            out.push(issue("error", format!("Periodic \"{}\" and \"{}\" are not the same length.", b.name, p.name), "A repeating section needs the edge where the flow leaves to be a shifted copy of the edge where it comes in.", b.id));
+                        }
+                    }
+                    _ => out.push(issue("error", format!("Periodic \"{}\" has no partner that repeats it.", b.name), "Choose the boundary it repeats; both must be periodic, each naming the other.", b.id)),
                 }
             }
             _ => {}
@@ -99,9 +126,9 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
         }
     }
     if m.physics.heat {
-        let fixed = m.boundaries.iter().filter(used).any(|b| matches!(b.heat, HeatBc::Temperature { .. }));
+        let fixed = m.boundaries.iter().filter(used).any(|b| matches!(b.heat, HeatBc::Temperature { .. } | HeatBc::Convective { .. }));
         if !fixed {
-            out.push(issue("error", "Heat is on but no boundary has a temperature, so the temperature level is not set.", "Give at least one boundary a temperature.", 0));
+            out.push(issue("error", "Heat is on but no boundary has a temperature, so the temperature level is not set.", "Give at least one boundary a temperature, or a heat-transfer coefficient to the outside.", 0));
         }
         if m.physics.buoyancy {
             if m.physics.gravity == [0.0, 0.0] {
@@ -185,7 +212,7 @@ mod tests {
         assert!(e.iter().any(|e| e.contains("heat is off")) && e.iter().any(|e| e.contains("Nothing drives")), "{e:?}");
         // Probably turbulent, in the brief's words; "solve anyway" turns it into a warning.
         let mut m = channel();
-        m.boundaries[0].kind = BcKind::Inlet { speed: 1.2, profile: Profile::Parabolic };
+        m.boundaries[0].kind = BcKind::inlet(1.2, Profile::Parabolic);
         assert!(errors(&m).iter().any(|e| e.starts_with("Re ≈ 12000: this flow is probably turbulent; 0.1 solves laminar flow only.")));
         m.solver.allow_turbulent = true;
         assert!(errors(&m).is_empty() && check(&m, None).iter().any(|i| i.level == "warning" && i.text.contains("probably turbulent")));
@@ -195,14 +222,17 @@ mod tests {
         assert!(errors(&m).iter().any(|e| e.contains("Inlet \"Inlet\" needs a temperature")));
         m.boundaries[2].heat = HeatBc::Insulated;
         assert!(errors(&m).iter().any(|e| e.contains("no boundary has a temperature")));
-        // A parabolic inlet over two edges; a sloping symmetry line; zero gravity with buoyancy.
+        // A parabolic inlet over two edges; zero gravity with buoyancy.
         let mut m = step(100.0);
         m.boundaries[0].edges.push(EdgeRef { shape: 1, edge: 4 });
         m.boundaries[2].edges.retain(|e| e.edge != 4);
         assert!(errors(&m).iter().any(|e| e.contains("not one straight edge")));
+        // A curved symmetry (slip) edge is allowed now; a periodic edge needs its partner.
         let mut m = cylinder();
         m.boundaries[3].kind = BcKind::Symmetry;
-        assert!(errors(&m).iter().any(|e| e.contains("curved or sloping")));
+        assert!(!errors(&m).iter().any(|e| e.contains("Symmetry")), "{:?}", errors(&m));
+        m.boundaries[3].kind = BcKind::Periodic { partner: 999, pressure_drop: 0.0 };
+        assert!(errors(&m).iter().any(|e| e.contains("has no partner")));
         let mut m = heated_cavity(1e4);
         m.physics.gravity = [0.0, 0.0];
         assert!(errors(&m).iter().any(|e| e.contains("gravity is zero")));

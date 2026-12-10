@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn fast_flows_are_called_turbulent_in_plain_words() {
         let mut m = channel();
-        m.boundaries[0].kind = BcKind::Inlet { speed: 1.2, profile: Profile::Uniform };
+        m.boundaries[0].kind = BcKind::inlet(1.2, Profile::Uniform);
         let n = numbers(&m);
         let w = n.turbulent().unwrap();
         assert!(w.starts_with("Re ≈ 12000:") && w.contains("probably turbulent"), "{w}");

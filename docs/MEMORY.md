@@ -176,6 +176,10 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.1.8 | **A sweep solves each value from scratch** with its own engine and records the monitors' final values (converged points only); its table is kept in the window, not in the file | Simple and independent points; meshes change with sizes. Keeping tables in the file can come later |
 | 0.1.8 | **The sweep's verification row builds each point with the app's parameter code** (`params::with_value`) and its own solve; `sweep::run` itself is unit-tested against the same exact answer | flow-verify cannot depend on flow-cli (flow-cli uses it) |
 | 0.1.9 | **History rewritten at the user's request**: the branch was rebuilt so that no commit holds the removed sketch code; the commits from the plan (2026-11-28) to 0.1.9 became one commit on the earlier history, then force-pushed. The old tags v0.1.6–v0.1.8 (and their releases) still point at the old commits until the user deletes them on GitHub | The user asked for no trace of outside code; tag changes are blocked from these sessions |
+| 0.1.10 | **Tied unknowns (constraint elimination)** in the solver: `Setup::ties`, each x = Σ c·x_master + driven·λ + constant; a tied row is added to its masters' rows and its column to theirs (`Free::spread`, `fold`, `apply`); the Jacobian pattern is built from the elements when there are ties | One mechanism for slip at any slope (one velocity component follows the other) and periodic pairs (each node follows its partner); exact, no penalty |
+| 0.1.10 | **Periodic pairs need matching nodes**: the mesher copies the partner's boundary points onto the following edge (the one with the larger id) and keeps constraint edges unsplit (spade `keep_constraint_edges`) when a model has a pair; the jump in pressure adds a load −Δp n on the following edge | With non-matching nodes the pressure forces of the two edges do not cancel (the periodic channel was then not exact); without the load the pressure jump is not balanced |
+| 0.1.10 | **A periodic pair is one edit**: setting one boundary periodic sets its partner, pointing back, with the opposite drop | The user should not have to set both |
+| 0.1.10 | **Shah & London parallel plates are read at Re 10 (H) and Re 40, Pe ≈ 280 (T)**; T from the decay of the mixed-mean temperature | At Pe 70 the axial conduction (λα/U ≈ 0.6%) biased the decay reading; Table 25 shows the developed value itself does not depend on Pe above about 30 |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -194,7 +198,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.7 | **The sketcher**: dimensions and constraints; boundaries follow edges by name; "needs repair" | ✅ |
 | 0.1.8 | **Parameters and sweeps** with a table and chart | ✅ |
 | 0.1.9 | **Flow's own sketch solver**: the outside sketch code removed; constraints solved by damped Newton, regions traced, dimensions laid out, all Flow's own | ✅ |
-| 0.1.10 | **More boundaries:** flow-rate and pressure inlets, profiles by formula or table, convective walls, sloping symmetry and slip, periodic | ⬜ |
+| 0.1.10 | **More boundaries:** flow-rate and pressure inlets, profiles by formula or table, convective walls, sloping symmetry and slip, periodic | ✅ |
 | 0.1.11 | **Fluids:** temperature-dependent properties; power law and Carreau | ⬜ |
 | 0.1.12 | **Pipes and nozzles:** axisymmetric flow | ⬜ |
 | 0.1.13 | **Adaptive meshes and boundary layers** | ⬜ |
@@ -245,6 +249,15 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.1. The brief's steps 2 to 6 shipped together (see Decisions).
 - **Cut or not done:** nothing from the brief's cut list was cut (DXF import, the heat-sink example, VTU export and vorticity contours are all in). Not done: the guide and Help › Tutorial (FAMILY §10, not in the brief); multi-document tabs; a drawn-arc tool (arcs are typed as a bulge); Windows/macOS test jobs in CI (the build budget asks for Linux only; Windows runs nightly and at release).
 - **2-minute demo:** File › Examples › Flow past a cylinder, Re 20 → Home › Solve (about 5 s: watch the residuals fall) → Results: speed contours with streamlines; Results › Values: "Drag on the cylinder" 0.01116 N (× 500 = drag coefficient 5.58) → Help › Verification: 36 of 36 checks pass, the cylinder row among them.
+
+### 2026-12-10: Session 3, continued (0.1.10: more boundaries)
+- Model: `BcKind::PressureInlet`, `BcKind::Periodic { partner, pressure_drop }`, inlet `rate`, `formula`, `table` with `Profile::Formula`/`Table`, `HeatBc::Convective { h, t_inf }`; validation in edits and on load; parameter targets for the new values; `params::eval_at` (s, x, y).
+- Solver: ties (slip at any slope, periodic), convective (Robin) heat in residual and Jacobian, pressure-jump load, flow-rate and formula/table inlets. Mesher: periodic point copies. Checks: periodic partners, formula, straight edges; sloping symmetry allowed. Values: heat through convective boundaries.
+- Window: the boundary panel (flow rate, profile list, formula, table pasted, pressure inlet, periodic partner and drop, heat to the outside), Tables, the tree, the PDF report text (`bcText`), Physics › Pressure Inlet, help. Example: Row of cylinders, one section.
+- Verification: 7 new rows (periodic channel, slip at 30°, convective conduction ×2, flow-rate inlet, pressure inlet, row-of-cylinders drag balance) and 2 Shah & London rows (Nu_H 8.2351 vs 8.2353, Nu_T 7.5385 vs 7.5407).
+- Found: the periodic channel was first not exact (non-matching nodes; then the missing pressure-jump load); fixed both, it now converges in one Stokes step. The row-of-cylinders drag balance holds to 3e-5 only (weak mass conservation of Taylor–Hood), so its band is 1e-4, said in the row.
+- serde_json 1.0.157 for three advisories (one a stack overflow on hostile input).
+- 17 new UI checks (223 in all).
 
 ### 2026-12-10: Session 3, continued (papers received)
 - The user sent a zip of the papers: Shah & London (1978) Chapters II, V and VI; Neofytou (2005); Li, Hong, Shi & Chai (2014, power-law cavity); the Schäfer & Turek benchmark report; and the papers already on file. All read; the values each release will use, with their equations and tables, are in `docs/REFERENCES.md`. Still missing: John (2004, optional now), Salari & Knupp (2000, optional), the LES papers (0.7.3).
@@ -313,6 +326,8 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.2. Still owed for 0.1.3: the reference values against the original papers, which needs the papers or network access to them.
 
 ## 5. Known limits
+
+- Flows driven only by pressure (periodic sections, pressure inlets) have no inlet speed before solving, so the Reynolds number and the turbulence warning are not worked out for them (shown as —).
 
 - 2D, steady, laminar only. No turbulence model: the setup check refuses flows that are probably turbulent.
 - Symmetry and slip edges must be straight and horizontal or vertical.

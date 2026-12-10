@@ -826,6 +826,66 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
   }
 
+  // ---------- 0.1.10: more boundaries (flow rate, profiles, pressure inlet, slip at a slope, periodic, convective heat)
+  {
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  await p.click('.recent.examples tr:has-text("Channel flow")'); await p.waitForTimeout(350);
+  await p.click('.tree .ti:has-text("Inlet")'); await p.waitForTimeout(120);
+  const field = l => `.insp .ifield:has(label:has-text('${l}'))`;
+  await p.click(`${field("Given by")} .seg button:has-text("Flow rate")`); await p.waitForTimeout(200);
+  let bm = (await state()).m;
+  check("an inlet can be given by its flow rate: speed × length × depth to start with", Math.abs(bm.boundaries[0].kind.rate - 0.05 * 0.01 * 1) < 1e-12, JSON.stringify(bm.boundaries[0].kind));
+  await p.fill(`${field("Flow rate")} input`, "0.0003"); await p.press(`${field("Flow rate")} input`, "Enter"); await p.waitForTimeout(150);
+  check("and the rate typed is kept", Math.abs((await state()).m.boundaries[0].kind.rate - 3e-4) < 1e-15);
+  await run("Solve"); await solved();
+  const vrows = await ask("values");
+  const out = vrows.ok.find(r => r.name === "Outlet: flow out");
+  check("the flow out equals the rate asked for", Math.abs(out.value - 3e-4) < 1e-10, JSON.stringify(out));
+  await p.click('.side button:has-text("Physics")'); await p.waitForTimeout(100);
+  await p.click('.tree .ti:has-text("Inlet")'); await p.waitForTimeout(120);
+  await p.selectOption(`${field("Profile")} select`, "formula"); await p.waitForTimeout(200);
+  bm = (await state()).m;
+  check("a formula profile starts as the parabola of the same mean speed", bm.boundaries[0].kind.profile === "formula" && /^6 \* [\d.e-]+ \* s \* \(1 - s\)$/.test(bm.boundaries[0].kind.formula), bm.boundaries[0].kind.formula);
+  await p.fill(`${field("Speed (SI)")} input`, "2 * nope"); await p.press(`${field("Speed (SI)")} input`, "Enter"); await p.waitForTimeout(200);
+  check("a formula that cannot be worked out is refused, with the reason", (await toastText()).includes("no parameter called nope") && (await state()).m.boundaries[0].kind.formula !== "2 * nope", await toastText());
+  await p.selectOption(`${field("Profile")} select`, "table"); await p.waitForTimeout(200);
+  await p.fill(".insp textarea.itable", "0\t0\n0.5\t0.1\n1\t0"); await p.locator(".insp textarea.itable").blur(); await p.waitForTimeout(200);
+  bm = (await state()).m;
+  check("a table profile is pasted as rows of place and speed", JSON.stringify(bm.boundaries[0].kind.table) === "[[0,0],[0.5,0.1],[1,0]]", JSON.stringify(bm.boundaries[0].kind.table));
+  await shot("34-inlet-table"); await hear();
+  // A pressure inlet from the ribbon.
+  await rb("Physics", "Pressure Inlet");
+  check("Physics › Pressure Inlet adds one", (await state()).m.boundaries.some(b => b.kind.type === "pressure_inlet"));
+  await p.keyboard.press("Escape");
+  // Periodic: the Tables kind list; the partner follows.
+  await p.click('.bottom [data-btab="tables"]'); await p.waitForTimeout(120);
+  await p.click('.tbsub:has-text("Boundaries")'); await p.waitForTimeout(120);
+  const bt2 = await state(), oi = bt2.m.boundaries.findIndex(b => b.name === "Outlet");
+  await p.selectOption(`[data-table="boundaries"] tbody tr >> nth=${oi} >> td:nth-child(2) select`, "periodic"); await p.waitForTimeout(250);
+  bm = (await state()).m;
+  const outB = bm.boundaries.find(b => b.name === "Outlet"), partner = bm.boundaries.find(b => b.id === outB.kind.partner);
+  check("making a boundary periodic makes its partner periodic, naming it back", outB.kind.type === "periodic" && partner.kind.type === "periodic" && partner.kind.partner === outB.id, JSON.stringify(bm.boundaries.map(b => b.kind)));
+  // The cylinder row: periodic ends and slip lines, solved; drag balances the pressure drop.
+  await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  await p.click('.recent.examples tr:has-text("Row of cylinders")'); await p.waitForTimeout(350);
+  await p.click('.tree .ti:has-text("Downstream")'); await p.waitForTimeout(120);
+  check("a periodic boundary shows the one it repeats and its pressure drop", (await p.locator(`${field("Repeats")} select`).inputValue()) === "3" && (await p.inputValue(`${field("Pressure drop")} input`)) === "0.02");
+  await run("Solve"); await solved();
+  const rv = (await ask("values")).ok, drag = rv.find(r => r.name === "Drag on the cylinder");
+  check("the row of cylinders solves; its drag balances the pressure drop (Δp H = 0.0004 N)", Math.abs(drag.value - 4e-4) < 1e-7, JSON.stringify(drag));
+  await shot("35-cylinder-row"); await hear();
+  // Heat to the outside: h and T∞ in the boundary's heat settings.
+  await p.click('.tree .ti:has-text("Cylinder") >> nth=1').catch(() => p.click('.tree .ti:has-text("Cylinder")'));
+  await tab("Physics"); await p.click('.ribbon .rb:has-text("Heat") >> nth=0'); await p.waitForTimeout(150);
+  await p.click('.tree .ti:has-text("Between rows")'); await p.waitForTimeout(100);
+  await p.selectOption(".insp .isec:has(h3:has-text('Heat')) select", "convective"); await p.waitForTimeout(150);
+  bm = (await state()).m;
+  const br = bm.boundaries.find(b => b.name === "Between rows");
+  check("a boundary can lose heat to the outside: h and T∞", br.heat.type === "convective" && br.heat.h === 10 && (await p.locator(`${field("T∞")} input`).count()) === 1, JSON.stringify(br.heat));
+  await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
+  }
+
   // ---------- themes
   await p.click(".theme"); await p.waitForTimeout(100); // light → dark
   const dark = await p.evaluate(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor }));

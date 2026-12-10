@@ -29,6 +29,7 @@
     "Parameters that drive speeds, temperatures and sketch dimensions, and sweeps with a table and a chart of the results",
     "Status badges, a results tree with each field's range, and tables typed into in place",
     "2D steady laminar flow, with heat and natural convection",
+    "Inlets by speed, flow rate, pressure, formula or table; slip walls at any slope; periodic sections; walls that lose heat to the outside",
     "Its own finite-element solver, written in Rust, inside the app",
     "Automatic meshing with refinement at walls, corners and wakes, and a mesh quality report",
     "A setup check that refuses to solve and says why: no outlet, an edge with no boundary, a flow that is probably turbulent",
@@ -46,18 +47,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.1.10",
-      "title": "More boundaries",
-      "when": "Next",
-      "items": [
-        "Flow-rate and pressure inlets; inlet profiles from a formula or a table",
-        "Walls with a heat-transfer coefficient; sloping symmetry and slip walls; periodic edges"
-      ]
-    },
-    {
       "v": "0.1.11",
       "title": "More fluids",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "Properties that change with temperature",
         "Non-Newtonian fluids (power law, Carreau), verified on exact and published cases"

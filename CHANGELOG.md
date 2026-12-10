@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.10 — 2026-12-10
+
+More kinds of boundary: flow rates, pressure inlets, profiles from formulas and tables, slip walls at any slope, repeating sections, and walls that lose heat to the outside.
+
+- **Inlet by flow rate.** An inlet can be given its flow rate (per the model's depth) instead of a speed; the speed follows from the inlet's length.
+- **Inlet profiles from a formula or a table.** The speed across an inlet can be written as a formula in s (0 to 1 along the edge), x, y and the model's parameters, such as `6 * U * s * (1 - s)`, or pasted as a table of place and speed.
+- **Pressure inlet.** Flow comes in driven by a pressure held on the edge (Physics › Pressure Inlet).
+- **Symmetry and slip walls at any slope.** A symmetry line or a slip wall (no flow across, free to slide) may now slope or curve; before it had to run along x or y.
+- **Periodic (repeating) sections.** Two opposite edges can repeat each other: the flow leaving one comes back through the other, the pressure lower by the drop you give. Model one section of a long channel, a row of cylinders or a fin array. A new example, Row of cylinders, shows it.
+- **Heat to the outside.** A boundary can lose (or gain) heat through a heat-transfer coefficient h to an outside temperature T∞.
+- **Checked.** New rows in the verification report: a periodic channel, slip walls at 30°, conduction to a convective wall, an inlet by flow rate and a pressure inlet against their exact answers; the drag on a periodic row of cylinders against its momentum balance; and heat transfer between parallel plates against Shah & London (1978): Nusselt 8.2351 against 140/17 = 8.2353 at constant heat flux, 7.5385 against 7.5407 at constant wall temperature.
+- A library that reads the model file was updated for three security advisories.
+
 ## 0.1.9 — 2026-11-28
 
 The sketcher now runs on Datum Flow's own solver.

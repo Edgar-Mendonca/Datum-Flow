@@ -248,6 +248,10 @@ impl Values<'_> {
         let depth = self.m.physics.depth;
         match self.m.boundary(boundary).map(|b| &b.heat) {
             Some(HeatBc::Flux { q }) => q * self.length(boundary) * depth,
+            Some(HeatBc::Convective { h, t_inf }) => {
+                let tt = &self.state.t;
+                depth * self.integrate(boundary, |sh, n, _| h * (t_inf - (0..3).map(|k| sh[k] * tt[n[k] as usize]).sum::<f64>()))
+            }
             Some(HeatBc::Temperature { .. }) => {
                 // Corners shared with an insulated edge keep their reaction (no heat crosses there).
                 let sp = self.split(boundary, |b| b.heat != HeatBc::Insulated);

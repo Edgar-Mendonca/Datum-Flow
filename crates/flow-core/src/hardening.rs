@@ -74,7 +74,7 @@ fn random_op(r: &mut Rng, m: &Model) -> Op {
         10 => Op::SetPhysics { physics: Physics { heat: r.pick(2) == 0, buoyancy: r.pick(2) == 0, gravity: [h(r), h(r)], t_ref: h(r), length: h(r), depth: h(r) } },
         11 | 12 => Op::SetBoundary { boundary: Boundary {
             id: if r.pick(2) == 0 { 0 } else { bid }, name: String::new(), edges: edges(r),
-            kind: match r.pick(4) { 0 => BcKind::Inlet { speed: h(r), profile: Profile::Parabolic }, 1 => BcKind::Outlet { pressure: h(r) }, 2 => BcKind::Wall { u: [h(r), h(r)] }, _ => BcKind::Symmetry },
+            kind: match r.pick(4) { 0 => BcKind::inlet(h(r), Profile::Parabolic), 1 => BcKind::Outlet { pressure: h(r) }, 2 => BcKind::Wall { u: [h(r), h(r)] }, _ => BcKind::Symmetry },
             heat: match r.pick(3) { 0 => HeatBc::Temperature { t: h(r) }, 1 => HeatBc::Flux { q: h(r) }, _ => HeatBc::Insulated },
         } },
         13 => Op::RemoveBoundary { id: bid },
@@ -101,7 +101,7 @@ fn a_failed_edit_leaves_the_document_exactly_as_it_was() {
         Op::SetFluid { fluid: Fluid { mu: 0.0, ..Fluid::default() } },
         Op::SetFluid { fluid: Fluid { rho: f64::NAN, ..Fluid::default() } },
         Op::SetBoundary { boundary: Boundary { id: 77, ..Default::default() } },
-        Op::SetBoundary { boundary: Boundary { kind: BcKind::Inlet { speed: -1.0, profile: Profile::Uniform }, ..Default::default() } },
+        Op::SetBoundary { boundary: Boundary { kind: BcKind::inlet(-1.0, Profile::Uniform), ..Default::default() } },
         Op::RemoveBoundary { id: 77 },
         Op::WallTheRest,
         Op::SetMesh { mesh: MeshSettings { size: -1.0, ..Default::default() } },
@@ -221,7 +221,7 @@ fn hostile_models_are_made_safe_on_loading() {
         physics: Physics { heat: false, buoyancy: true, gravity: [bad, f64::INFINITY], t_ref: 0.0, length: -1.0, depth: 0.0 },
         boundaries: vec![
             Boundary { id: 2, ..Default::default() },
-            Boundary { id: 5, edges: vec![EdgeRef { shape: 2, edge: 0 }, EdgeRef { shape: 2, edge: 0 }, EdgeRef { shape: 9, edge: 0 }, EdgeRef { shape: 2, edge: 77 }], kind: BcKind::Inlet { speed: bad, profile: Profile::Uniform }, heat: HeatBc::Temperature { t: -3.0 }, ..Default::default() },
+            Boundary { id: 5, edges: vec![EdgeRef { shape: 2, edge: 0 }, EdgeRef { shape: 2, edge: 0 }, EdgeRef { shape: 9, edge: 0 }, EdgeRef { shape: 2, edge: 77 }], kind: BcKind::inlet(bad, Profile::Uniform), heat: HeatBc::Temperature { t: -3.0 }, ..Default::default() },
             Boundary { id: 6, edges: vec![EdgeRef { shape: 2, edge: 0 }], kind: BcKind::Wall { u: [bad, 1e300] }, heat: HeatBc::Flux { q: bad }, ..Default::default() },
         ],
         mesh: MeshSettings { size: bad, wall: 0.0, corner: 9.0, wake: bad, growth: 0.0, min_angle: 89.0, refine: vec![Refine { at: Target::Point { x: bad, y: 0.0 }, size: 1.0 }, Refine { at: Target::Point { x: 0.0, y: 0.0 }, size: -1.0 }] },

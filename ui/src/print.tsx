@@ -6,7 +6,7 @@ import { For, Show, JSX, createSignal, createMemo, createEffect, createRoot, onC
 import { Portal, render } from "solid-js/web";
 import { createStore } from "solid-js/store";
 import { invoke, num } from "./api";
-import { out, opts, toast, fmt, KIND_NAME } from "./store";
+import { out, opts, toast, fmt, KIND_NAME, bcText } from "./store";
 import { Pick, Check } from "./ui";
 import { Help } from "./help";
 import { viewPicture } from "./canvas";
@@ -119,7 +119,7 @@ const Summary = () => {
         <tr><th>Physics</th><td>Steady laminar flow in 2D{m().physics.heat ? ", with heat" : ""}{m().physics.buoyancy ? " and buoyancy" : ""}</td></tr>
         <tr><th>Numbers</th><td>Reynolds {n().speed > 0 ? num(n().re, 3) : "—"}{m().physics.buoyancy ? ` · Rayleigh ${num(n().ra, 3)}` : ""} · Prandtl {num(n().pr, 3)} (speed {fmt("speed", n().speed)}, length {fmt("len", n().length)})</td></tr>
         <For each={m().boundaries}>{b => <tr><th>{b.name}</th><td>{KIND_NAME[b.kind.type]}
-          {b.kind.type === "inlet" ? `, mean speed ${fmt("speed", b.kind.speed)}, ${b.kind.profile === "parabolic" ? "fully developed" : "uniform"}` : b.kind.type === "outlet" ? `, pressure ${fmt("pressure", b.kind.pressure)}` : b.kind.type === "wall" && (b.kind.u[0] || b.kind.u[1]) ? `, moving at ${fmt("speed", b.kind.u[0])}, ${fmt("speed", b.kind.u[1])}` : ""}
+          {`, ${bcText(b)}`}
           {m().physics.heat && b.heat.type === "temperature" ? `, ${fmt("temp", b.heat.t)}` : m().physics.heat && b.heat.type === "flux" ? `, heat flux ${fmt("flux", b.heat.q)}` : ""} · {b.edges.length} edge{b.edges.length === 1 ? "" : "s"}</td></tr>}</For>
         <tr><th>Mesh</th><td>{m().mesh.size ? `Element size ${fmt("len", m().mesh.size)}` : "Automatic element size"}{o().has_mesh ? "" : " (not generated yet)"}</td></tr>
         <tr><th>Results</th><td>{o().has_results ? "Solved" : "Not solved yet"}</td></tr>

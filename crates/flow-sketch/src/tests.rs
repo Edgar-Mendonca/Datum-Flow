@@ -37,7 +37,7 @@ fn a_dimension_change_keeps_every_boundary() {
     let old = ss.outline().unwrap();
     let side = |name: &str| EdgeRef { shape: old[0].id, edge: old[0].edges.iter().position(|e| e == name).unwrap() as u32 };
     let bcs = vec![
-        Boundary { id: 1, name: s("Inlet"), edges: vec![side(&ids[3])], kind: BcKind::Inlet { speed: 0.1, profile: Default::default() }, ..Default::default() },
+        Boundary { id: 1, name: s("Inlet"), edges: vec![side(&ids[3])], kind: BcKind::inlet(0.1, Default::default()), ..Default::default() },
         Boundary { id: 2, name: s("Outlet"), edges: vec![side(&ids[1])], kind: BcKind::Outlet { pressure: 0.0 }, ..Default::default() },
         Boundary { id: 3, name: s("Walls"), edges: vec![side(&ids[0]), side(&ids[2])], ..Default::default() },
     ];

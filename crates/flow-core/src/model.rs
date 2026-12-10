@@ -314,19 +314,44 @@ pub enum Profile {
     Uniform,
     /// Fully developed between two walls: a parabola with the given mean speed.
     Parabolic,
+    /// The speed across the edge from a formula (`Inlet::formula`).
+    Formula,
+    /// The speed across the edge from a table (`Inlet::table`).
+    Table,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum BcKind {
-    /// Flow comes in across the edge at a mean speed (m/s).
-    Inlet { speed: f64, #[serde(default)] profile: Profile },
+    /// Flow comes in across the edge at a mean speed (m/s), or at a flow rate (m³/s) when
+    /// `rate` is given. `formula` (in s from 0 to 1 along the edge, x, y and the parameters) or
+    /// `table` (pairs of s and speed) give the speed across the edge for those profiles.
+    Inlet {
+        speed: f64,
+        #[serde(default)]
+        profile: Profile,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rate: Option<f64>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        formula: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        table: Vec<[f64; 2]>,
+    },
     /// Flow leaves freely at a pressure (Pa, relative).
     Outlet { #[serde(default)] pressure: f64 },
+    /// Flow comes in, driven by a pressure (Pa, relative) held on the edge.
+    PressureInlet { #[serde(default)] pressure: f64 },
     /// A wall the fluid sticks to; `u` is the wall's own velocity (m/s; zero for a fixed wall, the lid speed for a moving one).
     Wall { #[serde(default)] u: [f64; 2] },
-    /// No flow across, free to slide along (a symmetry line or a slip wall).
+    /// No flow across, free to slide along (a symmetry line or a slip wall), at any slope.
     Symmetry,
+    /// The flow leaving through this edge comes back in through `partner` (a repeating
+    /// section), with the pressure lower here by `pressure_drop` (Pa).
+    Periodic { partner: u32, #[serde(default)] pressure_drop: f64 },
+}
+
+impl BcKind {
+    pub fn inlet(speed: f64, profile: Profile) -> BcKind { BcKind::Inlet { speed, profile, rate: None, formula: String::new(), table: vec![] } }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -339,6 +364,8 @@ pub enum HeatBc {
     Temperature { t: f64 },
     /// Heat enters the fluid through the edge (W/m²; negative leaves).
     Flux { q: f64 },
+    /// Heat passes to surroundings at `t_inf` (K) through a heat-transfer coefficient `h` (W/m²·K).
+    Convective { h: f64, t_inf: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -666,14 +693,23 @@ impl Model {
             b.edges.retain(|e| exists(e) && used.insert(*e));
             dropped |= b.edges.len() != n;
             match &mut b.kind {
-                BcKind::Inlet { speed, .. } => if !speed.is_finite() || speed.abs() > 1e6 { *speed = 0.0; dropped = true; },
-                BcKind::Outlet { pressure } => if !pressure.is_finite() || pressure.abs() > 1e12 { *pressure = 0.0; dropped = true; },
+                BcKind::Inlet { speed, profile, rate, formula, table } => {
+                    if !speed.is_finite() || speed.abs() > 1e6 { *speed = 0.0; dropped = true; }
+                    if rate.is_some_and(|q| !q.is_finite() || q.abs() > 1e9) { *rate = None; dropped = true; }
+                    table.retain(|r| r[0].is_finite() && r[1].is_finite() && (0.0..=1.0).contains(&r[0]) && r[1].abs() < 1e6);
+                    table.truncate(1000);
+                    if formula.chars().count() > 400 { formula.clear(); }
+                    if (*profile == Profile::Table && (table.len() < 2 || table.windows(2).any(|w| w[1][0] <= w[0][0]))) || (*profile == Profile::Formula && formula.trim().is_empty()) { *profile = Profile::Uniform; dropped = true; }
+                }
+                BcKind::Outlet { pressure } | BcKind::PressureInlet { pressure } => if !pressure.is_finite() || pressure.abs() > 1e12 { *pressure = 0.0; dropped = true; },
+                BcKind::Periodic { pressure_drop, .. } => if !pressure_drop.is_finite() || pressure_drop.abs() > 1e12 { *pressure_drop = 0.0; dropped = true; },
                 BcKind::Wall { u } => for v in u.iter_mut() { if !v.is_finite() || v.abs() > 1e6 { *v = 0.0; dropped = true; } },
                 BcKind::Symmetry => {}
             }
             match &mut b.heat {
                 HeatBc::Temperature { t } => if !t.is_finite() || *t <= 0.0 || *t > 1e5 { b.heat = HeatBc::Insulated; dropped = true; },
                 HeatBc::Flux { q } => if !q.is_finite() || q.abs() > 1e12 { b.heat = HeatBc::Insulated; dropped = true; },
+                HeatBc::Convective { h, t_inf } => if !h.is_finite() || *h <= 0.0 || *h > 1e9 || !t_inf.is_finite() || *t_inf <= 0.0 || *t_inf > 1e5 { b.heat = HeatBc::Insulated; dropped = true; },
                 HeatBc::Insulated => {}
             }
             if b.name.is_empty() { b.name = format!("Boundary {}", b.id); }

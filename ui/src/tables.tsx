@@ -20,24 +20,35 @@ const NumCell = (p: { kind: string; v: number; set: (si: number) => unknown; dis
   <Cell num v={num(toU(p.kind, p.v), 6)} disabled={p.disabled || !!drivenBy(p.by ?? "")} title={drivenBy(p.by ?? "") ? `Set by parameters: = ${drivenBy(p.by ?? "")}` : undefined} set={s => { const x = typed(s); if (x === null) return toast("Type a number."); return p.set(fromU(p.kind, x)); }} />;
 
 // ---------------------------------------------------------------- boundaries
-const KINDS: BcKind["type"][] = ["inlet", "outlet", "wall", "symmetry"];
-const fresh = (k: BcKind["type"], old: BcKind): BcKind =>
-  k === old.type ? old : k === "inlet" ? { type: "inlet", speed: 1, profile: "uniform" } : k === "outlet" ? { type: "outlet", pressure: 0 } : k === "wall" ? { type: "wall", u: [0, 0] } : { type: "symmetry" };
-const heatOf = (k: HeatBc["type"], old: HeatBc): HeatBc => (k === old.type ? old : k === "temperature" ? { type: "temperature", t: M().physics.t_ref } : k === "flux" ? { type: "flux", q: 0 } : { type: "insulated" });
+const KINDS: BcKind["type"][] = ["inlet", "pressure_inlet", "outlet", "wall", "symmetry", "periodic"];
+const fresh = (k: BcKind["type"], old: BcKind, b: Boundary): BcKind | null => {
+  if (k === old.type) return old;
+  if (k === "periodic") {
+    const other = M().boundaries.find(x => x.id !== b.id);
+    if (!other) { toast("A periodic boundary repeats another one: add the boundary on the opposite edge first."); return null; }
+    return { type: "periodic", partner: other.id, pressure_drop: 0 };
+  }
+  return k === "inlet" ? { type: "inlet", speed: 1, profile: "uniform" } : k === "outlet" ? { type: "outlet", pressure: 0 } : k === "pressure_inlet" ? { type: "pressure_inlet", pressure: 0 } : k === "wall" ? { type: "wall", u: [0, 0] } : { type: "symmetry" };
+};
+const heatOf = (k: HeatBc["type"], old: HeatBc): HeatBc => (k === old.type ? old : k === "temperature" ? { type: "temperature", t: M().physics.t_ref } : k === "flux" ? { type: "flux", q: 0 } : k === "convective" ? { type: "convective", h: 10, t_inf: M().physics.t_ref } : { type: "insulated" });
 const setB = (b: Boundary, x: Partial<Boundary>) => act({ op: "set_boundary", boundary: { ...b, ...x } });
 
 const Boundaries = () => <table class="tbl tbtab" data-table="boundaries"><thead><tr><th>Name</th><th>Kind</th><th class="n">Speed, pressure or wall velocity</th><th>Heat</th><th class="n">Temperature or flux</th><th class="n">Edges</th></tr></thead>
   <tbody><For each={M().boundaries}>{b => <tr classList={{ on: sel().kind === "boundary" && (sel() as { id: number }).id === b.id }} onClick={() => setSel({ kind: "boundary", id: b.id })}>
     <td><Cell v={b.name} set={s => setB(b, { name: s })} /></td>
-    <td><select value={b.kind.type} onChange={e => setB(b, { kind: fresh(e.currentTarget.value as BcKind["type"], b.kind) })}><For each={KINDS}>{k => <option value={k} selected={k === b.kind.type}>{KIND_NAME[k]}</option>}</For></select></td>
-    <td class="n">{b.kind.type === "inlet" ? <span class="tbpair"><NumCell kind="speed" by={`bc:${b.id}.speed`} v={b.kind.speed} set={v => setB(b, { kind: { ...(b.kind as Extract<BcKind, { type: "inlet" }>), speed: v } })} /><i>{ulabel("speed")} mean</i></span>
-      : b.kind.type === "outlet" ? <span class="tbpair"><NumCell kind="pressure" by={`bc:${b.id}.pressure`} v={b.kind.pressure} set={v => setB(b, { kind: { type: "outlet", pressure: v } })} /><i>{ulabel("pressure")}</i></span>
+    <td><select value={b.kind.type} onChange={e => { const k = fresh(e.currentTarget.value as BcKind["type"], b.kind, b); if (k) setB(b, { kind: k }); else e.currentTarget.value = b.kind.type; }}><For each={KINDS}>{k => <option value={k} selected={k === b.kind.type}>{KIND_NAME[k]}</option>}</For></select></td>
+    <td class="n">{b.kind.type === "inlet" ? (b.kind.profile === "formula" || b.kind.profile === "table" ? <span class="muted" title="Set on the right, in the boundary's properties">{b.kind.profile === "formula" ? "by formula" : "by table"}</span>
+        : b.kind.rate != null ? <span class="tbpair"><NumCell kind="flow" by={`bc:${b.id}.rate`} v={b.kind.rate} set={v => setB(b, { kind: { ...(b.kind as Extract<BcKind, { type: "inlet" }>), rate: v } })} /><i>{ulabel("flow")}</i></span>
+        : <span class="tbpair"><NumCell kind="speed" by={`bc:${b.id}.speed`} v={b.kind.speed} set={v => setB(b, { kind: { ...(b.kind as Extract<BcKind, { type: "inlet" }>), speed: v } })} /><i>{ulabel("speed")} mean</i></span>)
+      : b.kind.type === "outlet" || b.kind.type === "pressure_inlet" ? <span class="tbpair"><NumCell kind="pressure" by={`bc:${b.id}.pressure`} v={b.kind.pressure} set={v => setB(b, { kind: { type: (b.kind as { type: "outlet" | "pressure_inlet" }).type, pressure: v } })} /><i>{ulabel("pressure")}</i></span>
+      : b.kind.type === "periodic" ? <span class="tbpair"><NumCell kind="pressure" by={`bc:${b.id}.drop`} v={b.kind.pressure_drop} set={v => setB(b, { kind: { ...(b.kind as Extract<BcKind, { type: "periodic" }>), pressure_drop: v } })} /><i>{ulabel("pressure")} drop</i></span>
       : b.kind.type === "wall" ? <span class="tbpair"><NumCell kind="speed" by={`bc:${b.id}.ux`} v={b.kind.u[0]} set={v => setB(b, { kind: { type: "wall", u: [v, (b.kind as Extract<BcKind, { type: "wall" }>).u[1]] } })} /><NumCell kind="speed" by={`bc:${b.id}.uy`} v={b.kind.u[1]} set={v => setB(b, { kind: { type: "wall", u: [(b.kind as Extract<BcKind, { type: "wall" }>).u[0], v] } })} /><i>{ulabel("speed")}</i></span>
       : <span class="muted">no flow across</span>}</td>
     <td><select disabled={!M().physics.heat} title={M().physics.heat ? "" : "Turn heat on (Physics) to set temperatures and heat fluxes"} onChange={e => setB(b, { heat: heatOf(e.currentTarget.value as HeatBc["type"], b.heat) })}>
-      <For each={[["insulated", "Insulated"], ["temperature", "Temperature"], ["flux", "Heat flux"]] as const}>{([k, l]) => <option value={k} selected={k === b.heat.type}>{l}</option>}</For></select></td>
+      <For each={[["insulated", "Insulated"], ["temperature", "Temperature"], ["flux", "Heat flux"], ["convective", "To the outside"]] as const}>{([k, l]) => <option value={k} selected={k === b.heat.type}>{l}</option>}</For></select></td>
     <td class="n">{b.heat.type === "temperature" ? <span class="tbpair"><NumCell kind="temp" by={`bc:${b.id}.t`} disabled={!M().physics.heat} v={b.heat.t} set={v => setB(b, { heat: { type: "temperature", t: v } })} /><i>{ulabel("temp")}</i></span>
-      : b.heat.type === "flux" ? <span class="tbpair"><NumCell kind="flux" by={`bc:${b.id}.q`} disabled={!M().physics.heat} v={b.heat.q} set={v => setB(b, { heat: { type: "flux", q: v } })} /><i>{ulabel("flux")}</i></span> : <span class="muted">—</span>}</td>
+      : b.heat.type === "flux" ? <span class="tbpair"><NumCell kind="flux" by={`bc:${b.id}.q`} disabled={!M().physics.heat} v={b.heat.q} set={v => setB(b, { heat: { type: "flux", q: v } })} /><i>{ulabel("flux")}</i></span>
+      : b.heat.type === "convective" ? <span class="tbpair"><NumCell kind="htc" by={`bc:${b.id}.h`} disabled={!M().physics.heat} v={b.heat.h} set={v => setB(b, { heat: { ...(b.heat as Extract<HeatBc, { type: "convective" }>), h: v } })} /><i>{ulabel("htc")}</i><NumCell kind="temp" by={`bc:${b.id}.tinf`} disabled={!M().physics.heat} v={b.heat.t_inf} set={v => setB(b, { heat: { ...(b.heat as Extract<HeatBc, { type: "convective" }>), t_inf: v } })} /><i>{ulabel("temp")}</i></span> : <span class="muted">—</span>}</td>
     <td class="n" classList={{ bad: !b.edges.length }}>{b.edges.length}</td></tr>}</For></tbody></table>;
 
 // ---------------------------------------------------------------- probes, lines, monitors

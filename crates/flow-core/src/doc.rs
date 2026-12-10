@@ -285,13 +285,31 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
         }
         Op::SetBoundary { mut boundary } => {
             match &boundary.kind {
-                BcKind::Inlet { speed, .. } => {
+                BcKind::Inlet { speed, profile, rate, formula, table } => {
                     finite(&[*speed], "The inlet speed")?;
                     if *speed < 0.0 { return Err("The inlet speed cannot be negative (use an outlet for flow that leaves).".into()); }
+                    if let Some(q) = rate {
+                        finite(&[*q], "The flow rate")?;
+                        if *q < 0.0 { return Err("The flow rate cannot be negative (use an outlet for flow that leaves).".into()); }
+                    }
+                    if *profile == Profile::Formula {
+                        if formula.chars().count() > 400 { return Err("The inlet formula is too long.".into()); }
+                        crate::params::eval_at(formula, &m.params, 0.5, [0.0, 0.0]).map_err(|e| format!("The inlet formula cannot be used: {e}"))?;
+                    }
+                    if *profile == Profile::Table {
+                        if table.len() < 2 || table.len() > 1000 { return Err("An inlet table needs from 2 to 1000 rows of position (0 to 1 along the edge) and speed.".into()); }
+                        if !table.iter().all(|r| r[0].is_finite() && r[1].is_finite() && (0.0..=1.0).contains(&r[0])) { return Err("Every row of the inlet table needs a position from 0 to 1 and a speed.".into()); }
+                        if table.windows(2).any(|w| w[1][0] <= w[0][0]) { return Err("The positions in the inlet table must rise from row to row.".into()); }
+                    }
                 }
                 BcKind::Outlet { pressure } => finite(&[*pressure], "The outlet pressure")?,
+                BcKind::PressureInlet { pressure } => finite(&[*pressure], "The inlet pressure")?,
                 BcKind::Wall { u } => finite(u, "The wall speed")?,
                 BcKind::Symmetry => {}
+                BcKind::Periodic { partner, pressure_drop } => {
+                    finite(&[*pressure_drop], "The pressure drop")?;
+                    if *partner == boundary.id { return Err("A periodic boundary repeats another boundary, not itself.".into()); }
+                }
             }
             match &boundary.heat {
                 HeatBc::Temperature { t } => {
@@ -299,6 +317,11 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
                     if *t <= 0.0 { return Err("The temperature must be above absolute zero.".into()); }
                 }
                 HeatBc::Flux { q } => finite(&[*q], "The heat flux")?,
+                HeatBc::Convective { h, t_inf } => {
+                    finite(&[*h, *t_inf], "The heat-transfer coefficient and the outside temperature")?;
+                    if *h <= 0.0 { return Err("The heat-transfer coefficient must be above zero.".into()); }
+                    if *t_inf <= 0.0 { return Err("The outside temperature must be above absolute zero.".into()); }
+                }
                 HeatBc::Insulated => {}
             }
             boundary.name = name(&boundary.name);
@@ -313,10 +336,16 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
                 return Err("That boundary no longer exists.".into());
             }
             if boundary.name.is_empty() {
-                boundary.name = format!("{} {}", match boundary.kind { BcKind::Inlet { .. } => "Inlet", BcKind::Outlet { .. } => "Outlet", BcKind::Wall { .. } => "Wall", BcKind::Symmetry => "Symmetry" }, boundary.id);
+                boundary.name = format!("{} {}", match boundary.kind { BcKind::Inlet { .. } => "Inlet", BcKind::Outlet { .. } => "Outlet", BcKind::PressureInlet { .. } => "Pressure inlet", BcKind::Wall { .. } => "Wall", BcKind::Symmetry => "Symmetry", BcKind::Periodic { .. } => "Periodic" }, boundary.id);
             }
             for b in &mut m.boundaries {
                 if b.id != boundary.id { b.edges.retain(|e| !boundary.edges.contains(e)); }
+            }
+            // A periodic pair is set together: the partner repeats this one, its pressure the other way.
+            if let BcKind::Periodic { partner, pressure_drop } = boundary.kind {
+                let id = boundary.id;
+                let p = m.boundaries.iter_mut().find(|b| b.id == partner).ok_or("The boundary it repeats no longer exists.")?;
+                p.kind = BcKind::Periodic { partner: id, pressure_drop: -pressure_drop };
             }
             match m.boundaries.iter_mut().find(|b| b.id == boundary.id) {
                 Some(b) => *b = boundary,
@@ -368,4 +397,33 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
         Op::Replace { model } => *m = *model,
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_periodic_pair_is_set_together_and_new_values_are_checked() {
+        let mut d = Doc::new(crate::examples::channel());
+        let mut inlet = d.m.boundaries[0].clone();
+        inlet.kind = BcKind::Periodic { partner: 3, pressure_drop: -0.5 };
+        d.apply(Op::SetBoundary { boundary: inlet }).unwrap();
+        assert_eq!(d.m.boundaries[1].kind, BcKind::Periodic { partner: 2, pressure_drop: 0.5 });
+        d.undo();
+        assert!(matches!(d.m.boundaries[1].kind, BcKind::Outlet { .. }));
+        let mut b = d.m.boundaries[0].clone();
+        for (kind, heat, why) in [
+            (BcKind::Inlet { speed: 0.1, profile: Profile::Table, rate: None, formula: String::new(), table: vec![[0.0, 1.0]] }, HeatBc::Insulated, "2 to 1000 rows"),
+            (BcKind::Inlet { speed: 0.1, profile: Profile::Formula, rate: None, formula: "2 * nope".into(), table: vec![] }, HeatBc::Insulated, "formula cannot be used"),
+            (BcKind::Inlet { speed: 0.1, profile: Profile::Uniform, rate: Some(-1.0), formula: String::new(), table: vec![] }, HeatBc::Insulated, "flow rate cannot be negative"),
+            (BcKind::Wall { u: [0.0; 2] }, HeatBc::Convective { h: 0.0, t_inf: 300.0 }, "coefficient must be above zero"),
+            (BcKind::Periodic { partner: 2, pressure_drop: 0.0 }, HeatBc::Insulated, "not itself"),
+        ] {
+            b.kind = kind;
+            b.heat = heat;
+            let e = d.apply(Op::SetBoundary { boundary: b.clone() }).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+    }
 }

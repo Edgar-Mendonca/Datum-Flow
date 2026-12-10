@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.1.9**, run on 2026-11-28 (4 threads, linux x86_64; 403 s). **53 of 53 checks pass**.
+Version **0.1.10**, run on 2026-12-10 (4 threads, linux x86_64; 481 s). **64 of 64 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -19,13 +19,20 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
 | Couette flow | Largest error of the velocity, over the plate speed | 0 | 1.873501e-15 | 1.9e-15 abs | 1.0e-8 abs | **PASS** | exact (u = U y / H) |
 | Couette flow | Largest pressure (it should be uniform), over ρU² | 0 | 2.151165e-15 | 2.2e-15 abs | 1.0e-8 abs | **PASS** | exact (p = constant) |
-| Plane Poiseuille flow | Largest error of the velocity, over the mean speed | 0 | 7.689485e-14 | 7.7e-14 abs | 1.0e-8 abs | **PASS** | exact (u = 6 U (y/H)(1 − y/H), Δp = 12 μ U L / H²) |
-| Plane Poiseuille flow | Pressure drop inlet to outlet (Pa) | 0.6012 | 0.6012 | 1.1e-15 | 1.0e-8 | **PASS** | exact (u = 6 U (y/H)(1 − y/H), Δp = 12 μ U L / H²) |
-| Plane Poiseuille flow | Friction force on the plates (N per metre depth) | 0.006012 | 0.006012 | 1.3e-15 | 1.0e-8 | **PASS** | exact (it balances the pressure drop: Δp H) |
-| Plane Poiseuille flow | Net flow through all boundaries, over the flow in | 0 | 2.168404e-16 | 2.2e-16 abs | 1.0e-10 abs | **PASS** | exact (mass is conserved) |
-| Plane Poiseuille flow, swept | Largest error of the pressure drop over the sweep (U = 0.01 to 0.05 m/s), relative | 0 | 1.108007e-15 | 1.1e-15 abs | 1.0e-8 abs | **PASS** | exact (Δp = 12 μ U L / H² at every speed) |
+| Plane Poiseuille flow | Largest error of the velocity, over the mean speed | 0 | 5.736203e-14 | 5.7e-14 abs | 1.0e-8 abs | **PASS** | exact (u = 6 U (y/H)(1 − y/H), Δp = 12 μ U L / H²) |
+| Plane Poiseuille flow | Pressure drop inlet to outlet (Pa) | 0.6012 | 0.6012 | 5.5e-16 | 1.0e-8 | **PASS** | exact (u = 6 U (y/H)(1 − y/H), Δp = 12 μ U L / H²) |
+| Plane Poiseuille flow | Friction force on the plates (N per metre depth) | 0.006012 | 0.006012 | 1.4e-15 | 1.0e-8 | **PASS** | exact (it balances the pressure drop: Δp H) |
+| Plane Poiseuille flow | Net flow through all boundaries, over the flow in | 0 | 4.336809e-16 | 4.3e-16 abs | 1.0e-10 abs | **PASS** | exact (mass is conserved) |
+| Plane Poiseuille flow, swept | Largest error of the pressure drop over the sweep (U = 0.01 to 0.05 m/s), relative | 0 | 1.154174e-15 | 1.2e-15 abs | 1.0e-8 abs | **PASS** | exact (Δp = 12 μ U L / H² at every speed) |
 | Conduction between two walls | Largest error of the temperature, over the temperature difference | 0 | 1.136868e-13 | 1.1e-13 abs | 1.0e-8 abs | **PASS** | exact (T falls in a straight line) |
 | Conduction between two walls | Nusselt number on the warm wall | 1 | 1 | 1.9e-13 | 1.0e-8 | **PASS** | exact (Nu = 1 without flow) |
+| Periodic channel | Largest error of the velocity, over the largest speed | 0 | 6.177257e-14 | 6.2e-14 abs | 1.0e-8 abs | **PASS** | exact (u = Δp y (H − y) / (2 μ L)) |
+| Slip walls at a slope | Largest error of the velocity, over the inlet speed | 0 | 6.423749e-15 | 6.4e-15 abs | 1.0e-8 abs | **PASS** | exact (uniform flow along the channel) |
+| Conduction to a convective wall | Largest error of the temperature, over T₁ − T∞ | 0 | 3.410605e-15 | 3.4e-15 abs | 1.0e-8 abs | **PASS** | exact (T straight; q = (T₁ − T∞) / (L/k + 1/h)) |
+| Conduction to a convective wall | Heat into the fluid through the convective wall (W per metre depth) | -23.0177059276 | -23.01771 | 5.4e-15 | 1.0e-8 | **PASS** | exact (T straight; q = (T₁ − T∞) / (L/k + 1/h)) |
+| Inlet set by its flow rate | Flow out of the outlet (m³/s per metre depth) | 0.0003 | 0.0003 | 1.8e-16 | 1.0e-10 | **PASS** | exact (mass is conserved) |
+| Channel driven by a pressure inlet | Flow through the channel (m³/s per metre depth) | 0.000249500998004 | 0.000249501 | 6.5e-16 | 1.0e-8 | **PASS** | exact (Q = Δp H³ / (12 μ L)) |
+| Row of cylinders, one periodic section | Drag on the cylinder (N per metre depth) | 0.0004 | 0.0004000129 | 3.2e-5 | 1.0e-4 | **PASS** | exact (momentum balance: drag = Δp H) |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
 
 Notes:
@@ -36,6 +43,13 @@ Notes:
 - **Plane Poiseuille flow, swept: Largest error of the pressure drop over the sweep (U = 0.01 to 0.05 m/s), relative.** Five points of a parameter sweep; each model built from the parameter U by the app's own parameter code.
 - **Conduction between two walls: Largest error of the temperature, over the temperature difference.** The Heated cavity example with buoyancy off.
 - **Conduction between two walls: Nusselt number on the warm wall.** From the reactions of the energy equation.
+- **Periodic channel: Largest error of the velocity, over the largest speed.** The flow leaving on the right comes back on the left, the pressure lower by Δp = 0.5 Pa; the two edges' meshes need not match.
+- **Slip walls at a slope: Largest error of the velocity, over the inlet speed.** A channel at 30° to the axes; both long sides slip (no flow across, free to slide).
+- **Conduction to a convective wall: Largest error of the temperature, over T₁ − T∞.** Still water in a square, a wall at 350 K on the left, h = 40 W/m²K to 300 K on the right.
+- **Conduction to a convective wall: Heat into the fluid through the convective wall (W per metre depth).** Negative: the heat leaves through it.
+- **Inlet set by its flow rate: Flow out of the outlet (m³/s per metre depth).** The Channel example with its inlet given as 3e-4 m³/s instead of a speed.
+- **Channel driven by a pressure inlet: Flow through the channel (m³/s per metre depth).** The Channel example with its inlet held at 0.3 Pa instead of given a speed.
+- **Row of cylinders, one periodic section: Drag on the cylinder (N per metre depth).** The Row of cylinders example: periodic ends 0.02 Pa apart, slip lines between rows, section height 0.02 m. The balance holds to the discretization, not to round-off: the elements conserve mass only weakly, so the convective term carries momentum to within a small error (3e-5 here).
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
 
 ## 2. Order of accuracy
@@ -93,6 +107,8 @@ Notes:
 | Heated cavity, Ra 1e6 | Largest horizontal velocity on the vertical mid-plane (α/L) | 64.63 | 64.83114 | 3.1e-3 | 1.0e-2 | **PASS** | de Vahl Davis (1983), bench mark solution, Table V *(original paper)* |
 | Heated cavity, Ra 1e6 | Largest vertical velocity on the horizontal mid-plane (α/L) | 219.36 | 220.5354 | 5.4e-3 | 1.0e-2 | **PASS** | de Vahl Davis (1983), bench mark solution, Table V *(original paper)* |
 | Heated cavity, Ra 1e6 | Heat out through the cool wall, over heat in through the warm wall | 1 | 1.000001 | 6.3e-7 | 1.0e-4 | **PASS** | exact (energy is conserved) |
+| Heat transfer between parallel plates | Nusselt number, both walls at one heat flux (H) | 8.23529411765 | 8.235143 | 1.8e-5 | 2.0e-3 | **PASS** | Shah & London (1978), Chapter VI, eq. 274: Nu = 140/17 *(original paper)* |
+| Heat transfer between parallel plates | Nusselt number, both walls at one temperature (T) | 7.54070087 | 7.538507 | 2.9e-4 | 2.0e-3 | **PASS** | Shah & London (1978), Chapter VI, eq. 269 and Table 25 (7.5408 for Pe ≥ 29) *(original paper)* |
 
 Notes:
 
@@ -128,6 +144,8 @@ Notes:
 - **Heated cavity, Ra 1e6: Largest horizontal velocity on the vertical mid-plane (α/L).** The three meshes do not converge steadily, so the band is 3 × the largest change between meshes: 3.93e-3. Tolerance: the reference's own accuracy (1.0%), which is wider than twice that band. His estimated error at this Rayleigh number is 1% (his Table VII). Meshes, coarse to fine (element size → value): 0.016 → 64.88613; 0.0118 → 64.80112; 0.00879 → 64.83114.
 - **Heated cavity, Ra 1e6: Largest vertical velocity on the horizontal mid-plane (α/L).** Grid Convergence Index of the fine mesh 4.11e-5 (apparent order 11.77, extrapolated value 220.5282). Tolerance: the reference's own accuracy (1.0%), which is wider than twice that band. His estimated error at this Rayleigh number is 1% (his Table VII). Meshes, coarse to fine (element size → value): 0.016 → 220.9167; 0.0118 → 220.5457; 0.00879 → 220.5354.
 - **Heated cavity, Ra 1e6: Heat out through the cool wall, over heat in through the warm wall.** On the fine mesh.
+- **Heat transfer between parallel plates: Nusselt number, both walls at one heat flux (H).** Water, Re 10, Pe 70: the developed flow enters at 300 K; read at x = 18 channel heights from the inlet.
+- **Heat transfer between parallel plates: Nusselt number, both walls at one temperature (T).** Water, Re 40, Pe 280: the developed flow enters at 310 K, the walls at 300 K; read from the decay of the mixed-mean temperature between 25 and 40 channel heights.
 
 ## 4. Validation against experiment
 
@@ -149,11 +167,15 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.1.8 | Values unchanged since the last release, of those compared | 52 | 52 | 0 abs | 5.2e1 abs | **PASS** | Datum Flow 0.1.8 |
+| Compared with 0.1.9 | Values unchanged since the last release, of those compared | 52 | 50 | 2.0e0 abs | 5.2e1 abs | **PASS** | Datum Flow 0.1.9 |
+| Changed since 0.1.9 | Plane Poiseuille flow: Largest error of the velocity, over the mean speed | 7.68948537448e-14 | 5.736203e-14 | 2.5e-1 | 1.0e-8 | **PASS** | Datum Flow 0.1.9 |
+| Changed since 0.1.9 | Plane Poiseuille flow: Net flow through all boundaries, over the flow in | 2.16840434497e-16 | 4.336809e-16 | 1.0e0 | 1.0e-10 | **PASS** | Datum Flow 0.1.9 |
 
 Notes:
 
-- **Compared with 0.1.8: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.1.9: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Changed since 0.1.9: Plane Poiseuille flow: Largest error of the velocity, over the mean speed.** The value differs from the last release's. It passes if the new value is still within its own tolerance.
+- **Changed since 0.1.9: Plane Poiseuille flow: Net flow through all boundaries, over the flow in.** The value differs from the last release's. It passes if the new value is still within its own tolerance.
 
 ## Not verified
 

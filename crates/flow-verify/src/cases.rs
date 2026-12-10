@@ -405,6 +405,12 @@ pub fn quick() -> Vec<Check> {
     c.extend(poiseuille());
     c.extend(sweep());
     c.extend(conduction());
+    c.extend(periodic());
+    c.extend(slip_slope());
+    c.extend(convective());
+    c.extend(flow_rate());
+    c.extend(pressure_inlet());
+    c.extend(cylinder_row());
     c.extend(kovasznay(&[4, 8, 16]));
     c.extend(manufactured(&[8, 16, 32]));
     c.extend(cylinder());
@@ -420,6 +426,181 @@ pub fn full() -> Vec<Check> {
     c.extend(heated(1e5, 4.519, 34.73, 68.59, 0.003, [0.6, 0.9, 1.35]));
     c.extend(heated(1e6, 8.800, 64.63, 219.36, 0.01, [0.6, 0.9, 1.35]));
     c.extend(step());
+    c.extend(plates_h());
+    c.extend(plates_t());
     c.sort_by_key(|x| x.tier);
     c
 }
+
+// ---------------------------------------------------------------- 0.1.10: more boundaries
+
+fn bnd(id: u32, name: &str, shape: u32, edges: &[u32], kind: BcKind, heat: HeatBc) -> Boundary {
+    Boundary { id, name: name.into(), edges: edges.iter().map(|e| EdgeRef { shape, edge: *e }).collect(), kind, heat }
+}
+fn box_shape(x0: f64, y0: f64, x1: f64, y1: f64) -> Shape {
+    Shape { id: 1, name: "Box".into(), hole: false, geom: Geom::rect(x0, y0, x1, y1), edges: vec!["Bottom".into(), "Right".into(), "Top".into(), "Left".into()] }
+}
+/// The largest velocity error over the mesh nodes, against `exact`, over `scale`.
+fn vel_error(r: &Run, exact: impl Fn([f64; 2]) -> [f64; 2], scale: f64) -> f64 {
+    r.mesh.nodes.iter().zip(&r.solved.state.u).map(|(x, u)| { let e = exact(*x); (u[0] - e[0]).hypot(u[1] - e[1]) }).fold(0.0, f64::max) / scale
+}
+
+/// A repeating channel section driven by a pressure drop: the exact parabola u = Δp/(2 μ L) y (H − y).
+pub fn periodic() -> Vec<Check> {
+    let case = "Periodic channel";
+    let (l, h, dp) = (0.1, 0.01, 0.5);
+    let mut m = Model { name: case.into(), shapes: vec![box_shape(0.0, 0.0, l, h)], fluid: flow_core::fluid::preset("water", 293.15).expect("water"), solver: tight(), ..Default::default() };
+    m.boundaries = vec![
+        bnd(2, "In", 1, &[3], BcKind::Periodic { partner: 3, pressure_drop: -dp }, HeatBc::Insulated),
+        bnd(3, "Out", 1, &[1], BcKind::Periodic { partner: 2, pressure_drop: dp }, HeatBc::Insulated),
+        bnd(4, "Plates", 1, &[0, 2], BcKind::Wall { u: [0.0; 2] }, HeatBc::Insulated),
+    ];
+    m.mesh.size = h / 6.0;
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(1, case, e) };
+    let mu = m.fluid.mu;
+    let umax = dp / (2.0 * mu * l) * (h / 2.0) * (h / 2.0);
+    let err = vel_error(&r, |x| [dp / (2.0 * mu * l) * x[1] * (h - x[1]), 0.0], umax);
+    let src = "exact (u = Δp y (H − y) / (2 μ L))";
+    vec![row(1, case, "Largest error of the velocity, over the largest speed", 0.0, err, 1e-8, true, src, "exact", "The flow leaving on the right comes back on the left, the pressure lower by Δp = 0.5 Pa; the two edges' meshes need not match.")]
+}
+
+/// A channel at 30° with slip walls on both long sides: the flow stays uniform along it.
+pub fn slip_slope() -> Vec<Check> {
+    let case = "Slip walls at a slope";
+    let (l, h, u) = (0.1, 0.02, 0.01);
+    let (c, s) = ((PI / 6.0).cos(), (PI / 6.0).sin());
+    let rot = |x: f64, y: f64| [x * c - y * s, x * s + y * c];
+    let pts = vec![rot(0.0, 0.0), rot(l, 0.0), rot(l, h), rot(0.0, h)];
+    let shape = Shape { id: 1, name: "Channel".into(), hole: false, geom: Geom::poly(&pts), edges: vec!["Lower".into(), "Out".into(), "Upper".into(), "In".into()] };
+    let mut m = Model { name: case.into(), shapes: vec![shape], fluid: flow_core::fluid::preset("water", 293.15).expect("water"), solver: tight(), ..Default::default() };
+    m.boundaries = vec![
+        bnd(2, "In", 1, &[3], BcKind::inlet(u, Profile::Uniform), HeatBc::Insulated),
+        bnd(3, "Out", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
+        bnd(4, "Slip", 1, &[0, 2], BcKind::Symmetry, HeatBc::Insulated),
+    ];
+    m.mesh.size = h / 5.0;
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(1, case, e) };
+    let err = vel_error(&r, |_| [u * c, u * s], u);
+    vec![row(1, case, "Largest error of the velocity, over the inlet speed", 0.0, err, 1e-8, true, "exact (uniform flow along the channel)", "exact", "A channel at 30° to the axes; both long sides slip (no flow across, free to slide).")]
+}
+
+/// Conduction through still fluid from a wall at T₁ to a wall that loses heat to the outside
+/// at T∞ through h: T is straight, and q = (T₁ − T∞) / (L/k + 1/h).
+pub fn convective() -> Vec<Check> {
+    let case = "Conduction to a convective wall";
+    let (l, t1, tinf, hc) = (0.05, 350.0, 300.0, 40.0);
+    let mut m = Model { name: case.into(), shapes: vec![box_shape(0.0, 0.0, l, l)], fluid: flow_core::fluid::preset("water", 293.15).expect("water"), solver: tight(), ..Default::default() };
+    m.physics.heat = true;
+    m.physics.t_ref = 300.0;
+    m.boundaries = vec![
+        bnd(2, "Hot", 1, &[3], BcKind::Wall { u: [0.0; 2] }, HeatBc::Temperature { t: t1 }),
+        bnd(3, "Cooled", 1, &[1], BcKind::Wall { u: [0.0; 2] }, HeatBc::Convective { h: hc, t_inf: tinf }),
+        bnd(4, "Insulated", 1, &[0, 2], BcKind::Wall { u: [0.0; 2] }, HeatBc::Insulated),
+    ];
+    m.mesh.size = l / 6.0;
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(1, case, e) };
+    let k = m.fluid.k;
+    let q = (t1 - tinf) / (l / k + 1.0 / hc);
+    let err = r.mesh.nodes.iter().zip(&r.solved.state.t).map(|(x, t)| (t - (t1 - q * x[0] / k)).abs()).fold(0.0, f64::max) / (t1 - tinf);
+    let flow = r.values().heat_flow(3) / m.physics.depth;
+    let src = "exact (T straight; q = (T₁ − T∞) / (L/k + 1/h))";
+    vec![
+        row(1, case, "Largest error of the temperature, over T₁ − T∞", 0.0, err, 1e-8, true, src, "exact", "Still water in a square, a wall at 350 K on the left, h = 40 W/m²K to 300 K on the right."),
+        row(1, case, "Heat into the fluid through the convective wall (W per metre depth)", -q * l, flow, 1e-8, false, src, "exact", "Negative: the heat leaves through it."),
+    ]
+}
+
+/// An inlet set by its flow rate: the flow that leaves equals it.
+pub fn flow_rate() -> Vec<Check> {
+    let case = "Inlet set by its flow rate";
+    let mut m = examples::channel();
+    m.solver = tight();
+    let q = 3e-4;
+    if let BcKind::Inlet { rate, .. } = &mut m.boundaries[0].kind { *rate = Some(q); }
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(1, case, e) };
+    let out = r.values().flow_rate(3);
+    vec![row(1, case, "Flow out of the outlet (m³/s per metre depth)", q, out, 1e-10, false, "exact (mass is conserved)", "exact", "The Channel example with its inlet given as 3e-4 m³/s instead of a speed.")]
+}
+
+/// One periodic section of a row of cylinders between slip lines: nothing but the cylinder can
+/// hold the fluid back, so its drag balances the pressure drop over the section, Δp H.
+pub fn cylinder_row() -> Vec<Check> {
+    let case = "Row of cylinders, one periodic section";
+    let mut m = examples::cylinder_row();
+    m.solver = tight();
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(1, case, e) };
+    let drag = r.values().force(6)[0];
+    vec![row(1, case, "Drag on the cylinder (N per metre depth)", 0.02 * 0.02, drag, 1e-4, false, "exact (momentum balance: drag = Δp H)", "exact", "The Row of cylinders example: periodic ends 0.02 Pa apart, slip lines between rows, section height 0.02 m. The balance holds to the discretization, not to round-off: the elements conserve mass only weakly, so the convective term carries momentum to within a small error (3e-5 here).")]
+}
+
+/// A channel driven by pressures alone: a pressure inlet at Δp, the outlet at 0. The developed
+/// flow carries Q = Δp H³ / (12 μ L) per metre depth.
+pub fn pressure_inlet() -> Vec<Check> {
+    let case = "Channel driven by a pressure inlet";
+    let mut m = examples::channel();
+    m.solver = tight();
+    let dp = 0.3;
+    m.boundaries[0].kind = BcKind::PressureInlet { pressure: dp };
+    m.monitors.clear();
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(1, case, e) };
+    let (h, l) = (0.01, 0.1);
+    let q = dp * h * h * h / (12.0 * m.fluid.mu * l);
+    vec![row(1, case, "Flow through the channel (m³/s per metre depth)", q, r.values().flow_rate(3), 1e-8, false, "exact (Q = Δp H³ / (12 μ L))", "exact", "The Channel example with its inlet held at 0.3 Pa instead of given a speed.")]
+}
+
+/// Shah & London (1978), Chapter VI: fully developed heat transfer between parallel plates.
+/// The flow enters developed (parabolic) at a low Péclet number, where their Table 25 shows the
+/// value no longer depends on it; the Nusselt number is read where the temperature is developed.
+fn plates(flux: bool) -> Vec<Check> {
+    let case = "Heat transfer between parallel plates";
+    // At constant wall temperature the bulk temperature decays along the channel, and heat
+    // conducted along it then adds about λα/U to the reading: Re 40 (Pe ≈ 280) keeps that under 0.05%.
+    let (h, l, re) = if flux { (0.01, 0.25, 10.0) } else { (0.01, 0.5, 40.0) };
+    let fluid = flow_core::fluid::preset("water", 293.15).expect("water");
+    let dh = 2.0 * h;
+    let um = re * fluid.mu / (fluid.rho * dh);
+    let mut m = Model { name: case.into(), shapes: vec![box_shape(0.0, 0.0, l, h)], fluid, solver: tight(), ..Default::default() };
+    m.physics.heat = true;
+    m.physics.t_ref = 300.0;
+    let wall = if flux { HeatBc::Flux { q: 200.0 } } else { HeatBc::Temperature { t: 300.0 } };
+    m.boundaries = vec![
+        bnd(2, "Inlet", 1, &[3], BcKind::inlet(um, Profile::Parabolic), HeatBc::Temperature { t: if flux { 300.0 } else { 310.0 } }),
+        bnd(3, "Outlet", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
+        bnd(4, "Plates", 1, &[0, 2], BcKind::Wall { u: [0.0; 2] }, wall),
+    ];
+    m.mesh.size = h / 14.0;
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(3, case, e) };
+    let loc = r.locator();
+    let f = &m.fluid;
+    // The mixed-mean temperature across the channel at x.
+    let bulk = |x: f64| {
+        let n = 400;
+        let (mut ut, mut uu) = (0.0, 0.0);
+        for i in 0..=n {
+            let y = h * i as f64 / n as f64;
+            let w = if i == 0 || i == n { 0.5 } else { 1.0 };
+            let s = sample(&r.mesh, &r.solved.state, &loc, [x, y.clamp(1e-12, h - 1e-12)]);
+            ut += w * s.u * s.temperature;
+            uu += w * s.u;
+        }
+        ut / uu
+    };
+    let pe = um * dh * f.rho * f.cp / f.k;
+    let note = format!("Water, Re {re:.0}, Pe {pe:.0}: the developed flow enters at 300 K; read at x = 18 channel heights from the inlet.");
+    if flux {
+        let x0 = 18.0 * h;
+        let tw = sample(&r.mesh, &r.solved.state, &loc, [x0, 1e-12]).temperature;
+        let nu = 200.0 * dh / (f.k * (tw - bulk(x0)));
+        vec![row(3, case, "Nusselt number, both walls at one heat flux (H)", 140.0 / 17.0, nu, 0.002, false, "Shah & London (1978), Chapter VI, eq. 274: Nu = 140/17", ORIGINAL, &note)]
+    } else {
+        // In the developed region (T_b − T_w) falls as exp(−2 h x / (ρ cp U_m H)).
+        let (x1, x2) = (25.0 * h, 40.0 * h);
+        let (t1, t2) = (bulk(x1) - 300.0, bulk(x2) - 300.0);
+        let hcoef = -(f.rho * f.cp * um * h / 2.0) * (t2 / t1).ln() / (x2 - x1);
+        let nu = hcoef * dh / f.k;
+        let note = note.replace("enters at 300 K", "enters at 310 K, the walls at 300 K").replace("read at x = 18 channel heights from the inlet", "read from the decay of the mixed-mean temperature between 25 and 40 channel heights");
+        vec![row(3, case, "Nusselt number, both walls at one temperature (T)", 7.54070087, nu, 0.002, false, "Shah & London (1978), Chapter VI, eq. 269 and Table 25 (7.5408 for Pe ≥ 29)", ORIGINAL, &note)]
+    }
+}
+pub fn plates_h() -> Vec<Check> { plates(true) }
+pub fn plates_t() -> Vec<Check> { plates(false) }

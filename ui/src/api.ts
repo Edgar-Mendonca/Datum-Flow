@@ -14,8 +14,12 @@ export interface Shape { id: number; name: string; hole: boolean; geom: Geom; ed
 export interface EdgeRef { shape: number; edge: number }
 export interface Fluid { preset: string; name: string; at: number; rho: number; mu: number; k: number; cp: number; beta: number; source: string }
 export interface Physics { heat: boolean; buoyancy: boolean; gravity: Pt; t_ref: number; length: number; depth: number }
-export type BcKind = { type: "inlet"; speed: number; profile: "uniform" | "parabolic" } | { type: "outlet"; pressure: number } | { type: "wall"; u: Pt } | { type: "symmetry" };
-export type HeatBc = { type: "insulated" } | { type: "temperature"; t: number } | { type: "flux"; q: number };
+export type Profile = "uniform" | "parabolic" | "formula" | "table";
+/** An inlet gives a mean speed, or a flow rate when `rate` is set; a formula (in s, x, y and the
+ *  parameters) or a table of [s, speed] gives the speed across it for those profiles. */
+export type Inlet = { type: "inlet"; speed: number; profile: Profile; rate?: number | null; formula?: string; table?: Pt[] };
+export type BcKind = Inlet | { type: "outlet"; pressure: number } | { type: "pressure_inlet"; pressure: number } | { type: "wall"; u: Pt } | { type: "symmetry" } | { type: "periodic"; partner: number; pressure_drop: number };
+export type HeatBc = { type: "insulated" } | { type: "temperature"; t: number } | { type: "flux"; q: number } | { type: "convective"; h: number; t_inf: number };
 export interface Boundary { id: number; name: string; edges: EdgeRef[]; kind: BcKind; heat: HeatBc }
 export type Target = { type: "edge"; shape: number; edge: number } | { type: "point"; x: number; y: number } | { type: "box"; x0: number; y0: number; x1: number; y1: number };
 export interface Refine { at: Target; size: number }

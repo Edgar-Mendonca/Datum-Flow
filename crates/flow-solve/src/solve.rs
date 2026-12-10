@@ -122,12 +122,9 @@ struct Run<'a> {
 
 impl Run<'_> {
     fn norms(&self, r: &[f64]) -> [f64; 3] {
-        let d = self.d;
         let mut n = [0.0f64; 3];
-        for (i, v) in r.iter().enumerate() {
-            if self.fr.map[i] != usize::MAX {
-                n[if i < 2 * d.nn { 0 } else if i < 2 * d.nn + d.nv { 1 } else { 2 }] += v * v;
-            }
+        for (k, v) in self.fr.fold(r, self.s).iter().enumerate() {
+            n[self.fr.block[k] as usize] += v * v;
         }
         n.map(f64::sqrt)
     }
@@ -164,6 +161,7 @@ impl Run<'_> {
                 if let Some(t) = t { x[d.t(i)] = *t; }
             }
         }
+        self.fr.apply(x, self.s, lam);
     }
 
     /// Iterate at one load level until the scaled residual is under `tol`.
@@ -196,12 +194,13 @@ impl Run<'_> {
             }
             self.iter += 1;
             assemble(mesh, s, d, x, Load(lam), newton, Some((&mut self.jac, &self.fr)));
-            let mut b = vec![0.0; self.fr.n];
-            for (i, v) in r.iter().enumerate() {
-                if self.fr.map[i] != usize::MAX { b[self.fr.map[i]] = -v; }
-            }
+            let b: Vec<f64> = self.fr.fold(r, s).into_iter().map(|v| -v).collect();
             let dx = solver.solve(&self.jac, &b)?;
-            let step = |x: &[f64], a: f64, fr: &Free| -> Vec<f64> { x.iter().enumerate().map(|(i, v)| if fr.map[i] != usize::MAX { v + a * dx[fr.map[i]] } else { *v }).collect() };
+            let step = |x: &[f64], a: f64, fr: &Free| -> Vec<f64> {
+                let mut y: Vec<f64> = x.iter().enumerate().map(|(i, v)| if fr.map[i] != usize::MAX { v + a * dx[fr.map[i]] } else { *v }).collect();
+                fr.apply(&mut y, s, lam);
+                y
+            };
             if !newton {
                 force_picard = force_picard.saturating_sub(1);
                 *x = step(x, 1.0, &self.fr);

@@ -1,7 +1,7 @@
 // The window's state: what the shell last sent, what is selected, which tool is active, and the
 // small helpers every part uses (calls, toasts, menus, dialogs, units).
 import { createSignal, JSX } from "solid-js";
-import { invoke, Out, Op, Options, Model, EdgeRef, num } from "./api";
+import { Boundary, invoke, Out, Op, Options, Model, EdgeRef, num } from "./api";
 
 export const [out, setOutRaw] = createSignal<Out | null>(null);
 /** The open model. Only call where a model is known to be loaded. */
@@ -125,4 +125,18 @@ export const shapeOf = (id: number) => out()?.m.shapes.find(s => s.id === id);
 export const boundaryOf = (id: number) => out()?.m.boundaries.find(b => b.id === id);
 export const edgeInfo = (e: EdgeRef) => out()?.edges.find(x => x.shape === e.shape && x.edge === e.edge);
 export const sameEdge = (a: EdgeRef, b: EdgeRef) => a.shape === b.shape && a.edge === b.edge;
-export const KIND_NAME: Record<string, string> = { inlet: "Inlet", outlet: "Outlet", wall: "Wall", symmetry: "Symmetry" };
+/** What a boundary does, in words, for tables and reports. */
+export const bcText = (b: Boundary): string => {
+  const k = b.kind, f = (kind: string, v: number) => fmt(kind, v);
+  const nameOf = (id: number) => out()?.m.boundaries.find(x => x.id === id)?.name ?? "a missing boundary";
+  switch (k.type) {
+    case "inlet": return k.profile === "formula" ? `speed by formula: ${k.formula}` : k.profile === "table" ? `speed from a table of ${(k.table ?? []).length} rows` : `${k.rate != null ? `${f("flow", k.rate)} flow rate` : `${f("speed", k.speed)} mean`}, ${k.profile === "parabolic" ? "fully developed" : "uniform"}`;
+    case "outlet": return `pressure ${f("pressure", k.pressure)}`;
+    case "pressure_inlet": return `pressure ${f("pressure", k.pressure)} driving the flow in`;
+    case "wall": return k.u[0] || k.u[1] ? `moving at ${f("speed", k.u[0])}, ${f("speed", k.u[1])}` : "fixed, no slip";
+    case "symmetry": return "no flow across, free to slide";
+    case "periodic": return `repeats ${nameOf(k.partner)}, pressure ${f("pressure", k.pressure_drop)} lower here`;
+  }
+  return "";
+};
+export const KIND_NAME: Record<string, string> = { inlet: "Inlet", pressure_inlet: "Pressure inlet", outlet: "Outlet", wall: "Wall", symmetry: "Symmetry or slip", periodic: "Periodic" };

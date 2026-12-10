@@ -2,6 +2,7 @@
 //! default and run nightly and before every release (`--include-ignored`, in release mode).
 
 use crate::cases;
+use crate::run;
 use crate::report::*;
 
 fn assert_pass(rows: &[Check]) {
@@ -79,4 +80,43 @@ fn a_changed_value_is_flagged_against_the_last_release() {
     // A value that moved out of its tolerance fails the regression row too.
     now[0].pass = false;
     assert!(!regress(&old, &now)[1].pass);
+}
+
+#[test]
+fn the_new_boundaries_meet_their_exact_answers() {
+    for rows in [cases::periodic(), cases::slip_slope(), cases::convective(), cases::flow_rate(), cases::pressure_inlet(), cases::cylinder_row()] {
+        assert_pass(&rows);
+    }
+}
+
+
+#[test]
+#[ignore = "seconds in release mode: the parallel-plates heat transfer of Shah & London"]
+fn plates_meet_shah_and_london() {
+    for rows in [cases::plates_h(), cases::plates_t()] {
+        for r in &rows {
+            println!("PLATES {} | {} | ref {} result {} err {:.2e}", r.case, r.quantity, r.reference, r.result, r.error);
+        }
+        assert_pass(&rows);
+    }
+}
+
+#[test]
+fn an_inlet_profile_from_a_formula_or_a_table_is_what_it_says() {
+    use flow_core::model::*;
+    // The parabola written as a formula, and as a fine table, gives the parabolic inlet's flow.
+    let base = run::solve_model(&flow_core::examples::channel()).unwrap();
+    let speed = |r: &run::Run| r.values().flow_rate(3);
+    for profile in [Profile::Formula, Profile::Table] {
+        let mut m = flow_core::examples::channel();
+        m.params = vec![flow_core::params::Param { name: "U".into(), value: 0.05, kind: "speed".into(), note: String::new() }];
+        if let BcKind::Inlet { profile: p, formula, table, .. } = &mut m.boundaries[0].kind {
+            *p = profile;
+            *formula = "6 * U * s * (1 - s)".into();
+            *table = (0..=400).map(|i| { let s = i as f64 / 400.0; [s, 6.0 * 0.05 * s * (1.0 - s)] }).collect();
+        }
+        let r = run::solve_model(&m).unwrap();
+        let rel = (speed(&r) - speed(&base)).abs() / speed(&base);
+        assert!(rel < if profile == Profile::Formula { 1e-12 } else { 1e-4 }, "{profile:?}: {rel}");
+    }
 }
