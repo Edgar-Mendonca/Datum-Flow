@@ -914,6 +914,31 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
   }
 
+  // ---------- 0.1.12: axisymmetric (round) models
+  {
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  await p.click('.recent.examples tr:has-text("Pipe with a sudden expansion")'); await p.waitForTimeout(350);
+  await p.click('.tree .ti[title="Heat and gravity"]'); await p.waitForTimeout(120);
+  const fp = l => `.insp .ifield:has(label:has-text('${l}'))`;
+  check("the pipe is axisymmetric, and the depth is not asked for", await p.locator(`${fp("Axisymmetric")} input[type=checkbox]`).isChecked() && (await p.locator(`${fp("Depth")}`).count()) === 0);
+  const st = await state();
+  check("its Reynolds number is built on the pipe's diameter (10 mm)", Math.abs(st.numbers.length - 0.01) < 1e-12 && Math.abs(st.numbers.re - st.m.fluid.rho * 0.01 * 0.01 / st.m.fluid.mu) < 1e-6, JSON.stringify(st.numbers));
+  await run("Solve"); await solved();
+  const pv = (await ask("values")).ok, fo = pv.find(r => r.name === "Outlet: flow out");
+  check("the flow out is for the whole round pipe: U π R²", Math.abs(fo.value - 0.01 * Math.PI * 0.005 * 0.005) < 1e-12, JSON.stringify(fo));
+  await p.click('.side button:has-text("Values")'); await p.waitForTimeout(300);
+  check("Values says the numbers are for the whole round body", (await text(".pgview")).includes("whole round body"));
+  await p.click('.side button:has-text("Results")'); await p.waitForTimeout(300);
+  await shot("37-pipe-expansion"); await hear();
+  // The axis must be a symmetry line.
+  await p.click('.tree .ti[title="Axis"]'); await p.waitForTimeout(120);
+  await p.selectOption(".insp .ifield:has(label:has-text('Kind')) select", "wall"); await p.waitForTimeout(250);
+  await p.click('.bottom [data-btab="checks"]'); await p.waitForTimeout(500);
+  check("an axis that is not a symmetry line is an error the check names", (await text(".bottom")).includes("lies on the axis but is not a symmetry line"), (await text(".bottom")).slice(0, 300));
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(200);
+  await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
+  }
+
   // ---------- themes
   await p.click(".theme"); await p.waitForTimeout(100); // light → dark
   const dark = await p.evaluate(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor }));

@@ -72,6 +72,18 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
     if free.is_empty() && !moving && !pushed && !pressure_driven && !buoyant {
         out.push(issue("error", "Nothing drives the flow: no inlet speed, no moving wall, no pressure difference and no buoyancy.", "Give an inlet a speed, move a wall, or turn on heat and buoyancy with a temperature difference.", 0));
     }
+    if m.physics.axisymmetric {
+        // The x-axis is the axis: the region is the half above it.
+        if m.bounds().is_some_and(|b| b[1] < -1e-9 * (b[3] - b[1]).abs().max(1e-12)) {
+            out.push(issue("error", "The model is axisymmetric, but part of the region lies below the x-axis.", "Draw only the half above the axis (y is the radius), or turn axisymmetric off in Physics.", 0));
+        }
+        for b in m.boundaries.iter().filter(used) {
+            let on_axis = b.edges.iter().any(|e| m.shape(e.shape).is_some_and(|s| { let (p, q) = s.geom.edge_ends(e.edge as usize); s.geom.straight(e.edge as usize) && p[1].abs() < 1e-12 && q[1].abs() < 1e-12 }));
+            if on_axis && b.kind != BcKind::Symmetry {
+                out.push(issue("error", format!("\"{}\" lies on the axis but is not a symmetry line.", b.name), "Make the edge on the x-axis a Symmetry boundary: it is the axis of the round body.", b.id));
+            }
+        }
+    }
     for b in m.boundaries.iter().filter(|b| b.edges.is_empty()) {
         out.push(issue("warning", format!("\"{}\" is not on any edge.", b.name), "Pick its edges in the view, or delete it.", b.id));
     }

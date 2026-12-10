@@ -56,7 +56,9 @@ pub fn numbers(m: &Model) -> Numbers {
     }
     let through = inlet_width > 0.0;
     let side = m.bounds().map(|b| (b[2] - b[0]).min(b[3] - b[1])).unwrap_or(0.0);
-    let length = if m.physics.length > 0.0 { m.physics.length } else if through { inlet_width } else { side };
+    // In a round pipe the inlet runs from the axis to the wall: the length is its diameter.
+    let width = if m.physics.axisymmetric { 2.0 * inlet_width } else { inlet_width };
+    let length = if m.physics.length > 0.0 { m.physics.length } else if through { width } else { side };
     let temps: Vec<f64> = m.boundaries.iter().filter(|b| !b.edges.is_empty()).filter_map(|b| if let HeatBc::Temperature { t } = b.heat { Some(t) } else { None }).collect();
     let dt = if m.physics.heat && !temps.is_empty() {
         let (lo, hi) = temps.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, t| (a.0.min(*t), a.1.max(*t)));

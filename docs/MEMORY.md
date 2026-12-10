@@ -184,6 +184,8 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.1.11 | **The shear rate is regularised as √(γ̇² + γ̇₀²), γ̇₀ = 10⁻⁴ × speed/length** (or 10⁻⁴/s) | A power law with n < 1 is infinitely thick where nothing shears; the change is confined to where the rate is that small (the channel tests agree to 1e-5) |
 | 0.1.11 | **Only viscosity follows temperature** (from the built-in fluid's table, sampled every 0.25 K); density stays Boussinesq, conductivity and specific heat constant | Viscosity is by far the strongest temperature effect for liquids; the others can follow when needed |
 | 0.1.11 | **The power-law cavity at n = 1.5 is checked against Neofytou's own Table 2** (centre-line velocity peaks, 200 × 200 QUICK); n = 0.5 against Li et al. (2014), whose stream-function values run about 1% weak (their Newtonian value −0.1023 against −0.1034), band 2% | The papers' own grid-converged numbers where they exist; the honest band where they do not |
+| 0.1.12 | **Axisymmetric = weight r and hoop terms in the same assembly** (`Setup::axi`): every volume and boundary integral × r; ∇·u and ∇·v gain u_r/r, the viscous term μ u_r v_r/r² (2μ in the symmetric form), the shear rate the hoop strain; results integrate × r and total × 2π (`Values::scale`); Stokes's stream function for streamlines | One code path for plane and round; the plane results are bit-for-bit unchanged (all earlier checks pass) |
+| 0.1.12 | **The axis is the x-axis (y = radius ≥ 0); its edge must be Symmetry**; a developed inlet touching the axis gets the pipe profile; the Reynolds length is the inlet's diameter | The usual convention; the check refuses what would be meaningless |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -204,7 +206,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.9 | **Flow's own sketch solver**: the outside sketch code removed; constraints solved by damped Newton, regions traced, dimensions laid out, all Flow's own | ✅ |
 | 0.1.10 | **More boundaries:** flow-rate and pressure inlets, profiles by formula or table, convective walls, sloping symmetry and slip, periodic | ✅ |
 | 0.1.11 | **Fluids:** temperature-dependent viscosity; power law and Carreau | ✅ |
-| 0.1.12 | **Pipes and nozzles:** axisymmetric flow | ⬜ |
+| 0.1.12 | **Pipes and nozzles:** axisymmetric flow | ✅ |
 | 0.1.13 | **Adaptive meshes and boundary layers** | ⬜ |
 | 0.1.14 | **Results:** formulas over fields, flow across any line, particle paths | ⬜ |
 | 0.1.15 | **Guide and tutorial** | ⬜ |
@@ -253,6 +255,12 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.1. The brief's steps 2 to 6 shipped together (see Decisions).
 - **Cut or not done:** nothing from the brief's cut list was cut (DXF import, the heat-sink example, VTU export and vorticity contours are all in). Not done: the guide and Help › Tutorial (FAMILY §10, not in the brief); multi-document tabs; a drawn-arc tool (arcs are typed as a bulge); Windows/macOS test jobs in CI (the build budget asks for Linux only; Windows runs nightly and at release).
 - **2-minute demo:** File › Examples › Flow past a cylinder, Re 20 → Home › Solve (about 5 s: watch the residuals fall) → Results: speed contours with streamlines; Results › Values: "Drag on the cylinder" 0.01116 N (× 500 = drag coefficient 5.58) → Help › Verification: 36 of 36 checks pass, the cylinder row among them.
+
+### 2026-12-10: Session 3, continued (0.1.12: axisymmetric flow)
+- Model: `Physics::axisymmetric`; Reynolds length = the inlet's diameter. Solver: r-weighted integrals and hoop terms (Laplacian and symmetric forms, Newton terms, grad-div), r-weighted boundary loads; pipe inlet profile; flow-rate inlets by 2π ∫ r ds. Results: `Values::scale` (2π or depth), r-weighted boundary integrals and corner forces; `fields::stream_function_of(.., axi)`; the engine remembers whether results are of a round body. Check: the region above the axis, the axis a symmetry line.
+- Window: Physics › Shape of the model › Axisymmetric (depth hidden), the axis drawn and labelled, Values says "whole round body", help card. Example: Pipe with a sudden expansion.
+- Verification: Hagen–Poiseuille periodic (3.5e-14) and with a developed inlet (2e-16); pipe Nusselt H 4.36395 vs 48/11 (7e-5), T 3.6596 vs 3.6568 (8e-4), Shah & London Chapter V.
+- 6 new UI checks (235 in all).
 
 ### 2026-12-10: Session 3, continued (0.1.11: non-Newtonian fluids, viscosity with temperature)
 - Model: `Fluid::viscosity` (`Viscosity::{Newtonian, PowerLaw, Carreau}` with `at` and `problem`), `Fluid::mu_follows_t`; checks on edit and load; the law kept across presets and through the fluid-temperature parameter; Reynolds number from the viscosity at speed/length.
@@ -338,6 +346,8 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.2. Still owed for 0.1.3: the reference values against the original papers, which needs the papers or network access to them.
 
 ## 5. Known limits
+
+- Axisymmetric models have no swirl (flow round the axis) yet; a developed (parabolic) inlet that does not touch the axis (an annulus) uses the plane two-wall parabola, not the annulus profile.
 
 - With a non-Newtonian fluid or a viscosity that follows temperature, the force on a wall at a corner it shares with another boundary uses the fluid's base viscosity there (forces elsewhere come from the equations' own balance and are exact).
 

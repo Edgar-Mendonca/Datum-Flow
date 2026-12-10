@@ -73,7 +73,7 @@ const ValuesPage = () => {
   const key = () => out()?.has_results ? `${out()!.revision}|${out()!.m.units}|${summary()?.history.length ?? 0}` : null;
   const [rows] = createResource(key, () => call<ValueRow[]>("values"));
   const copy = () => { const v = rows(); if (v) navigator.clipboard?.writeText(valuesTsv(v)).then(() => toast("Copied: paste it into any spreadsheet.", true)).catch(() => toast("The clipboard is not available here.")); };
-  return <Page title="Values" help="values" lead={`The numbers read off the solution, per the model's depth (${fmt("len", M().physics.depth)}). Forces and wall heat flows come from the balance of the solved equations at the wall.`}
+  return <Page title="Values" help="values" lead={`The numbers read off the solution, ${M().physics.axisymmetric ? "for the whole round body (the model is axisymmetric)" : `per the model's depth (${fmt("len", M().physics.depth)})`}. Forces and wall heat flows come from the balance of the solved equations at the wall.`}
     tools={<Show when={rows()}><button class="btn" onClick={copy}>Copy as a table</button></Show>}>
     <Show when={out()?.has_results} fallback={<Empty icon="values" title="No results yet" text="Solve the model to read its flow rates, pressure drops, forces, heat flows and balances here.">{solveBtn()}</Empty>}>
       <Show when={rows()}><ValuesTable rows={rows()!} /></Show>

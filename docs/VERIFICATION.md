@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.1.11**, run on 2026-12-10 (4 threads, linux x86_64; 556 s). **71 of 71 checks pass**.
+Version **0.1.12**, run on 2026-12-10 (4 threads, linux x86_64; 537 s). **76 of 76 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -36,6 +36,9 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Power-law fluid in a channel, n = 0.5 | Flow through the section (m³/s per metre depth) | 0.0001 | 9.999887e-5 | 1.1e-5 | 1.0e-4 | **PASS** | exact (Q = 2n/(2n+1) (G/K)^(1/n) h^((2n+1)/n)) |
 | Power-law fluid in a channel, n = 1.5 | Flow through the section (m³/s per metre depth) | 1e-4 | 9.999932e-5 | 6.8e-6 | 1.0e-4 | **PASS** | exact (Q = 2n/(2n+1) (G/K)^(1/n) h^((2n+1)/n)) |
 | Couette flow, viscosity following temperature | Speed half way across, over the plate speed | 0.398431864883 | 0.3984302 | 4.1e-6 | 1.0e-4 | **PASS** | exact (u = U ∫₀ʸ dy/μ ÷ ∫₀ᴴ dy/μ, from the water table) |
+| Hagen–Poiseuille flow in a round pipe | Largest error of the velocity, over the speed on the axis (periodic section) | 0 | 3.519414e-14 | 3.5e-14 abs | 1.0e-8 abs | **PASS** | exact (u = Δp (R² − r²) / (4 μ L), Q = π R⁴ Δp / (8 μ L)) |
+| Hagen–Poiseuille flow in a round pipe | Flow through the pipe (m³/s) | 2.44947031998e-7 | 2.44947e-7 | 2.2e-16 | 1.0e-8 | **PASS** | exact (u = Δp (R² − r²) / (4 μ L), Q = π R⁴ Δp / (8 μ L)) |
+| Hagen–Poiseuille flow in a round pipe | Pressure drop inlet to outlet (Pa), developed inlet | 0.16032 | 0.16032 | 1.7e-16 | 1.0e-8 | **PASS** | exact (Δp = 8 μ U L / R²) |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
 
 Notes:
@@ -56,6 +59,9 @@ Notes:
 - **Power-law fluid in a channel, n = 0.5: Flow through the section (m³/s per metre depth).** A periodic channel section, K = 0.01 Pa·sⁿ. The developed profile is a power of y, not a polynomial, so the elements carry it to the discretization (well under the band) rather than to round-off.
 - **Power-law fluid in a channel, n = 1.5: Flow through the section (m³/s per metre depth).** A periodic channel section, K = 0.01 Pa·sⁿ. The developed profile is a power of y, not a polynomial, so the elements carry it to the discretization (well under the band) rather than to round-off.
 - **Couette flow, viscosity following temperature: Speed half way across, over the plate speed.** Water between plates at 300 K and 350 K; the viscosity falls 2.3 times across, so the speed half way is 0.3984 U, not the 0.5 U of a constant viscosity (3.98e-3 m/s against 5.00e-3).
+- **Hagen–Poiseuille flow in a round pipe: Largest error of the velocity, over the speed on the axis (periodic section).** Axisymmetric: a pipe of radius 5 mm, the section 50 mm long repeating with Δp = 0.05 Pa.
+- **Hagen–Poiseuille flow in a round pipe: Flow through the pipe (m³/s).** Through the whole round section (2π ∫ u r dr).
+- **Hagen–Poiseuille flow in a round pipe: Pressure drop inlet to outlet (Pa), developed inlet.** The developed profile 2U (1 − (r/R)²) at the inlet, U = 1 cm/s.
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
 
 ## 2. Order of accuracy
@@ -121,6 +127,8 @@ Notes:
 | Power-law lid-driven cavity, n = 0.5, Re 100 | Stream function at the centre of the main eddy | -0.0648 | -0.06584371 | 1.6e-2 | 2.0e-2 | **PASS** | Li, Hong, Shi & Chai (2014), Table 4 (lattice Boltzmann) *(original paper)* |
 | Power-law lid-driven cavity, n = 0.5, Re 100 | Main eddy centre, x | 0.7168 | 0.7151636 | 1.6e-3 abs | 1.0e-2 abs | **PASS** | Li, Hong, Shi & Chai (2014), Table 4 (lattice Boltzmann) *(original paper)* |
 | Power-law lid-driven cavity, n = 0.5, Re 100 | Main eddy centre, y | 0.7826 | 0.7796181 | 3.0e-3 abs | 1.0e-2 abs | **PASS** | Li, Hong, Shi & Chai (2014), Table 4 (lattice Boltzmann) *(original paper)* |
+| Heat transfer in a round pipe | Nusselt number, uniform wall heat flux (H) | 4.36363636364 | 4.363953 | 7.3e-5 | 2.0e-3 | **PASS** | Shah & London (1978), Chapter V, eq. 183: Nu = 48/11 *(original paper)* |
+| Heat transfer in a round pipe | Nusselt number, wall at one temperature (T) | 3.6567935 | 3.65965 | 7.8e-4 | 2.0e-3 | **PASS** | Shah & London (1978), Chapter V, eq. 172: Nu = 3.6567935 *(original paper)* |
 
 Notes:
 
@@ -162,6 +170,8 @@ Notes:
 - **Power-law lid-driven cavity, n = 0.5, Re 100: Stream function at the centre of the main eddy.** Band 2%: their table gives three figures, and their lattice Boltzmann values run about 1% weak (their Newtonian Re 100 value is −0.1023 against the classic −0.1034).
 - **Power-law lid-driven cavity, n = 0.5, Re 100: Main eddy centre, x.** Neofytou (2005) finds 0.7166 (quoted in Li et al., Table 1); tolerance 0.01 of the side.
 - **Power-law lid-driven cavity, n = 0.5, Re 100: Main eddy centre, y.** Neofytou (2005) finds 0.7804.
+- **Heat transfer in a round pipe: Nusselt number, uniform wall heat flux (H).** Axisymmetric pipe, water, Re 10 (on the diameter), Pe 70; the developed flow enters at 300 K; read 12 diameters from the inlet.
+- **Heat transfer in a round pipe: Nusselt number, wall at one temperature (T).** Axisymmetric pipe, water, Re 40, Pe 280: the developed flow enters at 310 K, the wall at 300 K; read from the decay of the mixed-mean temperature between 20 and 32 diameters.
 
 ## 4. Validation against experiment
 
@@ -183,11 +193,11 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.1.10 | Values unchanged since the last release, of those compared | 61 | 61 | 0 abs | 6.1e1 abs | **PASS** | Datum Flow 0.1.10 |
+| Compared with 0.1.11 | Values unchanged since the last release, of those compared | 70 | 70 | 0 abs | 7.0e1 abs | **PASS** | Datum Flow 0.1.11 |
 
 Notes:
 
-- **Compared with 0.1.10: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.1.11: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 

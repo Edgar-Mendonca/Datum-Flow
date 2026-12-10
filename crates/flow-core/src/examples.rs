@@ -5,13 +5,14 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 13] = [
+pub const EXAMPLES: [(&str, &str, &str); 14] = [
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
     ("cavity-thinning", "Cavity, shear-thinning fluid", "The lid-driven box with a power-law fluid, n = 0.5: the eddy moves towards the lid."),
     ("channel", "Channel flow", "Water between two plates: the exact parabolic profile and pressure drop."),
     ("cylinder", "Flow past a cylinder, Re 20", "The standard benchmark: drag, lift and pressure difference."),
     ("step", "Backward-facing step", "Air over a step: how far the recirculation reaches."),
+    ("pipe-expansion", "Pipe with a sudden expansion", "A round pipe that doubles in diameter, solved as axisymmetric: the ring eddy past the step."),
     ("cylinder-row", "Row of cylinders, one section", "A repeating section of an endless row: periodic ends, slip lines between the rows."),
     ("heated-1e3", "Heated cavity, Ra 10³", "Natural convection between a warm and a cool wall: almost pure conduction."),
     ("heated-1e4", "Heated cavity, Ra 10⁴", "Natural convection: one roll, Nusselt number 2.24."),
@@ -27,7 +28,7 @@ pub const FOLDERS: [&str; 3] = ["Flow in channels", "Closed boxes", "Heat"];
 /// The folder an example belongs to ("" for the empty model).
 pub fn folder(id: &str) -> &'static str {
     match id {
-        "channel" | "cylinder" | "step" | "cylinder-row" => FOLDERS[0],
+        "channel" | "cylinder" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
         "cavity-100" | "cavity-1000" | "cavity-thinning" => FOLDERS[1],
         "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heatsink" => FOLDERS[2],
         _ => "",
@@ -151,7 +152,7 @@ pub fn heated_cavity(ra: f64) -> Model {
         grid: 0.05,
         shapes: vec![rect(1, "Cavity", 0.0, 0.0, 1.0, 1.0)],
         fluid: Fluid { name: "Benchmark fluid (Pr = 0.71)".into(), source: "Chosen so the Prandtl number is 0.71 and the Rayleigh number equals gravity ÷ 0.71: density 1, viscosity 0.71, conductivity 1, specific heat 1, expansion 1.".into(), ..fluid::custom("", 1.0, 0.71, 1.0, 1.0, 1.0) },
-        physics: Physics { heat: true, buoyancy: true, gravity: [0.0, -ra * 0.71], t_ref: t0, length: 1.0, depth: 1.0 },
+        physics: Physics { heat: true, buoyancy: true, gravity: [0.0, -ra * 0.71], t_ref: t0, length: 1.0, depth: 1.0, axisymmetric: false },
         boundaries: vec![
             bc(2, "Warm wall", 1, &[3], wall(), HeatBc::Temperature { t: t0 + 0.5 }),
             bc(3, "Cool wall", 1, &[1], wall(), HeatBc::Temperature { t: t0 - 0.5 }),
@@ -199,6 +200,30 @@ pub fn heatsink() -> Model {
 }
 
 /// An example or template by its id.
+/// Water in a round pipe that doubles in diameter, solved axisymmetric: the region is the half
+/// section above the axis (x along the pipe, y the radius).
+pub fn pipe_expansion() -> Model {
+    let pts = [[0.0, 0.0], [0.15, 0.0], [0.15, 0.01], [0.03, 0.01], [0.03, 0.005], [0.0, 0.005]];
+    let mut m = Model {
+        name: "Pipe with a sudden expansion".into(),
+        notes: "Water flows through a 10 mm pipe into a 20 mm pipe. The model is axisymmetric: only the half section above the axis is drawn (x along the pipe, y the radius), and the flow rates, forces and pressure drops are for the whole round pipe. Look at the ring-shaped eddy in the corner past the step, and how far it reaches.".into(),
+        grid: 0.0025,
+        shapes: vec![Shape { id: 1, name: "Pipe".into(), hole: false, geom: Geom::poly(&pts), edges: vec!["Axis".into(), "Outlet".into(), "Wide wall".into(), "Step".into(), "Narrow wall".into(), "Inlet".into()] }],
+        fluid: fluid::preset("water", 293.15).expect("water"),
+        boundaries: vec![
+            bc(2, "Inlet", 1, &[5], BcKind::inlet(0.01, Profile::Parabolic), HeatBc::Insulated),
+            bc(3, "Outlet", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
+            bc(4, "Walls", 1, &[2, 3, 4], wall(), HeatBc::Insulated),
+            bc(5, "Axis", 1, &[0], BcKind::Symmetry, HeatBc::Insulated),
+        ],
+        mesh: MeshSettings { size: 0.001, ..Default::default() },
+        monitors: vec![mon("Pressure drop", MonitorKind::PressureDrop { from: 2, to: 3 }), mon("Flow rate out", MonitorKind::FlowRate { boundary: 3 })],
+        ..Default::default()
+    };
+    m.physics.axisymmetric = true;
+    m
+}
+
 /// One section of an endless row of cylinders across a stream: the flow leaving the right comes
 /// back on the left (periodic), driven by a pressure drop; the lines between neighbouring rows
 /// are symmetry (slip) lines.
@@ -240,6 +265,7 @@ pub fn example(id: &str) -> Option<Model> {
         "cylinder" => cylinder(),
         "step" => step(100.0),
         "cylinder-row" => cylinder_row(),
+        "pipe-expansion" => pipe_expansion(),
         "heated-1e3" => heated_cavity(1e3),
         "heated-1e4" => heated_cavity(1e4),
         "heated-1e5" => heated_cavity(1e5),

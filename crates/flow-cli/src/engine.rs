@@ -99,6 +99,8 @@ pub struct Engine {
     pub revision: u64,
     mesh: Option<(Arc<Mesh>, f64)>,
     results: Option<Results>,
+    /// The results are of a round body (axisymmetric): streamlines from Stokes's stream function.
+    axi: bool,
 }
 
 /// A solve, ready to run away from the document (on a worker thread): it owns copies of what it needs.
@@ -187,6 +189,7 @@ impl Engine {
     }
     /// Keep what a job found. Ignored if the model has moved on since the job was made.
     pub fn finish(&mut self, job: &Job, solved: Solved, monitors: Vec<Vec<f64>>) -> Option<Summary> {
+        self.axi = job.model.physics.axisymmetric;
         if self.revision != job.revision || !self.mesh.as_ref().is_some_and(|m| Arc::ptr_eq(&m.0, &job.mesh)) {
             return None;
         }
@@ -245,6 +248,7 @@ impl Engine {
     /// says why they were not used (the model was changed, or the data is damaged); the model
     /// is then simply not solved.
     pub fn from_file(&mut self, m: &Model, v: &Value, revision: u64) -> R<()> {
+        self.axi = m.physics.axisymmetric;
         if v["fingerprint"].as_str() != Some(pack::fingerprint(m).as_str()) {
             return Err("The results stored in this file do not match its model (it was changed outside Datum Flow), so they were left out. Solve again to see them.".into());
         }
@@ -307,7 +311,7 @@ impl Engine {
         if let Some(p) = &r.psi {
             return Ok(p.clone());
         }
-        let p = fields::stream_function(mesh, &r.solved.state, &mut SparseLu::default())?;
+        let p = fields::stream_function_of(mesh, &r.solved.state, &mut SparseLu::default(), self.axi)?;
         self.results.as_mut().expect("checked").psi = Some(p.clone());
         Ok(p)
     }

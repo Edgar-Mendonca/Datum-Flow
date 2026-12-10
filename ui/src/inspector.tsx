@@ -213,9 +213,12 @@ const PhysicsCard = () => {
       <F l="Gravity y"><Num kind="accel" value={p().gravity[1]} set={v => put({ gravity: [p().gravity[0], v] })} /></F>
       <p class="muted">Gravity only acts through buoyancy: without it the pressure shown is the pressure that moves the fluid.</p>
     </Sec>
+    <Sec t="Shape of the model" h="axisymmetric">
+      <F l="Axisymmetric" hint="For round bodies (pipes, nozzles, valves): draw the half section above the x-axis, which is the axis; y is the radius. Flow rates, forces and heat flows are then for the whole round body."><Check label="Round, about the x-axis" value={!!p().axisymmetric} set={v => put({ axisymmetric: v })} /></F>
+    </Sec>
     <Sec t="Reference" h="numbers">
-      <F l="Length" hint="The length the Reynolds and Rayleigh numbers are built on. 0: automatic (the inlet's width, or the region's smaller side)."><Num kind="len" value={p().length} min={0} set={v => put({ length: v })} /></F>
-      <F l="Depth" hint="How deep the 2D model is into the page, for flow rates, forces and heat flows."><Num kind="len" value={p().depth} min={1e-9} set={v => put({ depth: v })} /></F>
+      <F l="Length" hint="The length the Reynolds and Rayleigh numbers are built on. 0: automatic (the inlet's width — its diameter for a round pipe — or the region's smaller side)."><Num kind="len" value={p().length} min={0} set={v => put({ length: v })} /></F>
+      <Show when={!p().axisymmetric}><F l="Depth" hint="How deep the 2D model is into the page, for flow rates, forces and heat flows."><Num kind="len" value={p().depth} min={1e-9} set={v => put({ depth: v })} /></F></Show>
       <p class="muted">Automatic length now: {fmt("len", out()!.numbers.length)}.</p>
     </Sec>
   </>;
@@ -266,7 +269,7 @@ const BoundaryCard = (p: { b: Boundary }) => {
         <Match when={k().type === "inlet" && (k() as Extract<Boundary["kind"], { type: "inlet" }>)}>{x => <>
           <F l="Profile" hint="Uniform: the same speed across the inlet. Developed: a parabola between two walls. Formula or table: the speed at each place across the inlet."><Pick options={[["uniform", "Uniform"], ["parabolic", "Fully developed"], ["formula", "By formula"], ["table", "By table"]]} value={x().profile} set={v => put({ kind: { ...x(), profile: v as Profile, formula: v === "formula" && !x().formula ? `6 * ${num(x().speed, 6)} * s * (1 - s)` : x().formula, table: v === "table" && !(x().table ?? []).length ? [[0, x().speed], [1, x().speed]] : x().table } })} /></F>
           <Show when={x().profile === "uniform" || x().profile === "parabolic"}>
-            <F l="Given by" hint="A mean speed, or the flow rate through the inlet (per the model's depth)."><Seg options={[["speed", "Speed"], ["rate", "Flow rate"]]} value={x().rate == null ? "speed" : "rate"} set={v => put({ kind: { ...x(), rate: v === "rate" ? x().speed * (edgeLen(b()) || 1) * M().physics.depth : null } })} /></F>
+            <F l="Given by" hint="A mean speed, or the flow rate through the inlet (per the model's depth)."><Seg options={[["speed", "Speed"], ["rate", "Flow rate"]]} value={x().rate == null ? "speed" : "rate"} set={v => put({ kind: { ...x(), rate: v === "rate" ? x().speed * (M().physics.axisymmetric ? Math.PI * Math.pow(edgeLen(b()) || 1, 2) : (edgeLen(b()) || 1) * M().physics.depth) : null } })} /></F>
             <Show when={x().rate == null} fallback={<F l="Flow rate"><Num kind="flow" value={x().rate ?? 0} min={0} set={v => put({ kind: { ...x(), rate: v } })} /></F>}>
               <F l="Mean speed"><Num kind="speed" value={x().speed} min={0} set={v => put({ kind: { ...x(), speed: v } })} /></F>
             </Show>

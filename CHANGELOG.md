@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.12 — 2026-12-10
+
+Round pipes and nozzles: axisymmetric flow.
+
+- **Axisymmetric models.** Physics › Shape of the model › Axisymmetric: draw half a section of a round body above the x-axis (x along the axis, y the radius) and Datum Flow solves the full round flow. Use it for pipes, nozzles, sudden expansions and contractions, valve seats.
+- The axis is drawn in the view. The edge on it must be a symmetry line, and the setup check says so if it is not.
+- A fully developed inlet from the axis to the wall gets the pipe profile 2U (1 − (r/R)²). A flow rate is for the whole round inlet.
+- Flow rates, forces and heat flows are for the whole round body, and the Reynolds number is built on the pipe's diameter. Streamlines follow Stokes's stream function.
+- Works with heat, the new boundaries, non-Newtonian fluids and viscosity that follows temperature.
+- **Example:** Pipe with a sudden expansion (File › Examples › Flow in channels).
+- **Checked.** New rows in the verification report: Hagen–Poiseuille flow in a periodic pipe and with a developed inlet, both exact to round-off; and pipe heat transfer against Shah & London (1978), Chapter V: Nusselt 4.3640 against 48/11 = 4.3636 at constant heat flux, 3.6596 against 3.6568 at constant wall temperature.
+
 ## 0.1.11 — 2026-12-10
 
 Fluids that thin or thicken as they are sheared, and viscosity that follows the temperature.

@@ -140,3 +140,19 @@ fn the_power_law_cavity_meets_the_papers() {
     }
     assert_pass(&rows);
 }
+
+#[test]
+fn hagen_poiseuille_is_exact() {
+    let rows = cases::hagen_poiseuille();
+    for r in &rows { println!("PIPE {} | ref {} result {} err {:.2e}", r.quantity, r.reference, r.result, r.error); }
+    assert_pass(&rows);
+}
+
+#[test]
+#[ignore = "seconds in release mode: pipe heat transfer of Shah & London"]
+fn pipes_meet_shah_and_london() {
+    for rows in [cases::pipe_heat_h(), cases::pipe_heat_t()] {
+        for r in &rows { println!("PIPE {} | ref {} result {} err {:.2e}", r.quantity, r.reference, r.result, r.error); }
+        assert_pass(&rows);
+    }
+}

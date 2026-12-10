@@ -233,7 +233,9 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
         }
         for q in QP {
             let e = geo(&xy, q.0, q.1);
-            let w = e.det * q.2;
+            // Axisymmetric: every integral is weighted by the radius r = y.
+            let rad = e.x[1].max(1e-300);
+            let w = e.det * q.2 * if s.axi { rad } else { 1.0 };
             let (mut u, mut gu, mut p, mut t, mut gt) = ([0.0; 2], [[0.0; 2]; 2], 0.0, 0.0, [0.0; 2]);
             for a in 0..6 {
                 for i in 0..2 {
@@ -248,14 +250,16 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
             for b in 0..3 {
                 p += e.l[b] * pe[b];
             }
-            let div = gu[0][0] + gu[1][1];
+            // The hoop strain u_r / r of a round body (zero in plane flow).
+            let hoop = if s.axi { u[1] / rad } else { 0.0 };
+            let div = gu[0][0] + gu[1][1] + hoop;
             // The viscosity here: constant (the Laplacian form), or from the shear rate and the
             // temperature (the symmetric form, ∇·(μ (∇u + ∇uᵀ))).
             let sym = !s.visc.is_newtonian() || s.mu_t.is_some();
             let (mut muq, mut dmu_g, mut dmu_t, mut ge) = (s.mu, 0.0, 0.0, 1.0);
             let sr = [[2.0 * gu[0][0], gu[0][1] + gu[1][0]], [gu[0][1] + gu[1][0], 2.0 * gu[1][1]]];
             if sym {
-                let g2 = 0.5 * (sr[0][0] * sr[0][0] + 2.0 * sr[0][1] * sr[0][1] + sr[1][1] * sr[1][1]);
+                let g2 = 0.5 * (sr[0][0] * sr[0][0] + 2.0 * sr[0][1] * sr[0][1] + sr[1][1] * sr[1][1]) + 2.0 * hoop * hoop;
                 ge = (g2 + s.gamma0 * s.gamma0).sqrt().max(1e-300);
                 let (base, dbase) = match &s.mu_t { Some(tab) if d.heat => tab.at(t), _ => (s.mu, 0.0) };
                 let (v, dv) = s.visc.at(base, ge);
@@ -270,6 +274,8 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
                     for i in 0..2 {
                         sa[a][i] = sr[i][0] * e.dn[a][0] + sr[i][1] * e.dn[a][1];
                     }
+                    // The hoop part of 2D:∇v for the radial component.
+                    if s.axi { sa[a][1] += 2.0 * hoop * e.n[a] / rad; }
                 }
             }
             let conv = [u[0] * gu[0][0] + u[1] * gu[0][1], u[0] * gu[1][0] + u[1] * gu[1][1]];
@@ -282,13 +288,18 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
             }
             for a in 0..6 {
                 for i in 0..2 {
-                    let visc = if sym { muq * sa[a][i] } else { s.mu * (gu[i][0] * e.dn[a][0] + gu[i][1] * e.dn[a][1]) };
-                    re[2 * a + i] += w * (s.rho * conv[i] * e.n[a] + visc - p * e.dn[a][i] + s.grad_div * div * e.dn[a][i] + (buoy * dt * g[i] - body[i]) * e.n[a]);
+                    // ∇·v of a round body has v_r / r too.
+                    let dv = e.dn[a][i] + if s.axi && i == 1 { e.n[a] / rad } else { 0.0 };
+                    let mut visc = if sym { muq * sa[a][i] } else { s.mu * (gu[i][0] * e.dn[a][0] + gu[i][1] * e.dn[a][1]) };
+                    if s.axi && i == 1 && !sym { visc += s.mu * hoop * e.n[a] / rad; }
+                    re[2 * a + i] += w * (s.rho * conv[i] * e.n[a] + visc - p * dv + s.grad_div * div * dv + (buoy * dt * g[i] - body[i]) * e.n[a]);
                 }
             }
             for b in 0..3 {
                 re[12 + b] -= w * e.l[b] * div;
             }
+            // ∇·N for each shape function and component, with the hoop part for the radial one.
+            let dvf = |a: usize, i: usize| e.dn[a][i] + if s.axi && i == 1 { e.n[a] / rad } else { 0.0 };
             if d.heat {
                 let src = s.source.as_ref().map(|f| f(e.x)).unwrap_or(0.0);
                 let ugt = u[0] * gt[0] + u[1] * gt[1];
@@ -303,8 +314,10 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
                         let same = w * (s.rho * adv[b] * e.n[a] + muq * lap);
                         for i in 0..2 {
                             for j in 0..2 {
-                                let mut v = w * s.grad_div * e.dn[a][i] * e.dn[b][j];
+                                let mut v = w * s.grad_div * dvf(a, i) * dvf(b, j);
                                 if i == j { v += same; }
+                                // The hoop term of the radial component: μ u_r v_r / r² (2μ in the symmetric form).
+                                if s.axi && i == 1 && j == 1 { v += w * muq * if sym { 2.0 } else { 1.0 } * e.n[a] * e.n[b] / (rad * rad); }
                                 if newton { v += w * s.rho * e.n[b] * gu[i][j] * e.n[a]; }
                                 if sym {
                                     v += w * muq * e.dn[b][i] * e.dn[a][j];
@@ -327,7 +340,7 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
                     }
                     for b in 0..3 {
                         for i in 0..2 {
-                            let v = -w * e.l[b] * e.dn[a][i];
+                            let v = -w * e.l[b] * dvf(a, i);
                             ke[(2 * a + i) * 21 + 12 + b] += v;
                             ke[(12 + b) * 21 + 2 * a + i] += v;
                         }
@@ -361,7 +374,8 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
         if pressure == 0.0 { continue; }
         let (n, a, m, b) = edge(i);
         for (sp, wq) in G3 {
-            let (_, t, sh) = edge_geo(a, m, b, sp);
+            let (at, t, sh) = edge_geo(a, m, b, sp);
+            let wq = wq * if s.axi { at[1] } else { 1.0 };
             // The outward normal times the length element: the fluid is on the left of the edge.
             let nds = [t[1] * wq, -t[0] * wq];
             for k in 0..3 {
@@ -375,8 +389,8 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
         for &(i, h, tinf) in &s.convect {
             let (n, a, m, b) = edge(i);
             for (sp, wq) in G3 {
-                let (_, t, sh) = edge_geo(a, m, b, sp);
-                let ds = t[0].hypot(t[1]) * wq;
+                let (at, t, sh) = edge_geo(a, m, b, sp);
+                let ds = t[0].hypot(t[1]) * wq * if s.axi { at[1] } else { 1.0 };
                 let temp: f64 = (0..3).map(|k| sh[k] * x[d.t(n[k] as usize)]).sum();
                 for k in 0..3 {
                     r[d.t(n[k] as usize)] += h * (temp - tinf) * sh[k] * ds;
@@ -399,8 +413,8 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
         for &(i, q) in &s.fluxes {
             let (n, a, m, b) = edge(i);
             for (sp, wq) in G3 {
-                let (_, t, sh) = edge_geo(a, m, b, sp);
-                let ds = t[0].hypot(t[1]) * wq;
+                let (at, t, sh) = edge_geo(a, m, b, sp);
+                let ds = t[0].hypot(t[1]) * wq * if s.axi { at[1] } else { 1.0 };
                 for k in 0..3 {
                     r[d.t(n[k] as usize)] -= q * ds * sh[k];
                 }

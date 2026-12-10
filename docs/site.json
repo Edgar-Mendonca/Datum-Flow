@@ -12,7 +12,7 @@
   "steps": [
     {
       "title": "Draw the geometry",
-      "text": "Sketch the region with dimensions and constraints, or draw rectangles, circles, polygons and arcs, added together or cut out as bodies in the flow. Or start from a template: channel, cavity, step, cylinder, heated box."
+      "text": "Sketch the region with dimensions and constraints, or draw rectangles, circles, polygons and arcs, added together or cut out as bodies in the flow. Round bodies (pipes, nozzles) are drawn as half a section and solved axisymmetric. Or start from a template: channel, cavity, step, cylinder, heated box."
     },
     {
       "title": "Set the flow",
@@ -31,6 +31,7 @@
     "2D steady laminar flow, with heat and natural convection",
     "Inlets by speed, flow rate, pressure, formula or table; slip walls at any slope; periodic sections; walls that lose heat to the outside",
     "Non-Newtonian fluids (power law, Carreau) and viscosity that follows the temperature",
+    "Axisymmetric models for pipes, nozzles and expansions: the full round flow from half a section",
     "Its own finite-element solver, written in Rust, inside the app",
     "Automatic meshing with refinement at walls, corners and wakes, and a mesh quality report",
     "A setup check that refuses to solve and says why: no outlet, an edge with no boundary, a flow that is probably turbulent",
@@ -48,17 +49,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.1.12",
-      "title": "Pipes and nozzles",
-      "when": "Next",
-      "items": [
-        "Axisymmetric flow, verified against the exact flow in a round pipe and published Nusselt numbers"
-      ]
-    },
-    {
       "v": "0.1.13",
       "title": "Adaptive meshes and boundary layers",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "Refine where the error is largest until a chosen value stops changing",
         "Thin layers of elements along walls"

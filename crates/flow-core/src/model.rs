@@ -359,10 +359,14 @@ pub struct Physics {
     pub length: f64,
     /// Depth of the 2D model into the page (m), for flow rates, forces and heat flows.
     pub depth: f64,
+    /// Axisymmetric: the region is half a section through something round (a pipe, a nozzle),
+    /// x along its axis and y the radius; the x-axis is the axis. Flow rates, forces and heat
+    /// flows are then for the whole round body, and `depth` is not used.
+    pub axisymmetric: bool,
 }
 impl Default for Physics {
     fn default() -> Self {
-        Physics { heat: false, buoyancy: false, gravity: [0.0, -G0], t_ref: 293.15, length: 0.0, depth: 1.0 }
+        Physics { heat: false, buoyancy: false, gravity: [0.0, -G0], t_ref: 293.15, length: 0.0, depth: 1.0, axisymmetric: false }
     }
 }
 

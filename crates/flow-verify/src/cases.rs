@@ -414,6 +414,7 @@ pub fn quick() -> Vec<Check> {
     c.extend(power_law_channel(0.5));
     c.extend(power_law_channel(1.5));
     c.extend(viscosity_follows_temperature());
+    c.extend(hagen_poiseuille());
     c.extend(kovasznay(&[4, 8, 16]));
     c.extend(manufactured(&[8, 16, 32]));
     c.extend(cylinder());
@@ -432,6 +433,8 @@ pub fn full() -> Vec<Check> {
     c.extend(plates_h());
     c.extend(plates_t());
     c.extend(power_law_cavity());
+    c.extend(pipe_heat_h());
+    c.extend(pipe_heat_t());
     c.sort_by_key(|x| x.tier);
     c
 }
@@ -698,3 +701,108 @@ pub fn power_law_cavity() -> Vec<Check> {
     }
     rows
 }
+
+// ---------------------------------------------------------------- 0.1.12: axisymmetric flow (pipes)
+
+/// A round pipe of radius R as an axisymmetric model: x along the axis, y the radius.
+fn pipe_model(name: &str, l: f64, r: f64) -> Model {
+    let mut m = Model { name: name.into(), shapes: vec![box_shape(0.0, 0.0, l, r)], fluid: flow_core::fluid::preset("water", 293.15).expect("water"), solver: tight(), ..Default::default() };
+    m.physics.axisymmetric = true;
+    m
+}
+
+/// Hagen–Poiseuille flow two ways: a periodic pipe section driven by Δp (u = Δp (R² − r²) / (4 μ L)),
+/// and a pipe with the developed profile at its inlet (Δp = 8 μ U L / R²).
+pub fn hagen_poiseuille() -> Vec<Check> {
+    let case = "Hagen–Poiseuille flow in a round pipe";
+    let (l, r, dp) = (0.05, 0.005, 0.05);
+    let mut m = pipe_model(case, l, r);
+    m.boundaries = vec![
+        bnd(2, "In", 1, &[3], BcKind::Periodic { partner: 3, pressure_drop: -dp }, HeatBc::Insulated),
+        bnd(3, "Out", 1, &[1], BcKind::Periodic { partner: 2, pressure_drop: dp }, HeatBc::Insulated),
+        bnd(4, "Wall", 1, &[2], BcKind::Wall { u: [0.0; 2] }, HeatBc::Insulated),
+        bnd(5, "Axis", 1, &[0], BcKind::Symmetry, HeatBc::Insulated),
+    ];
+    m.mesh.size = r / 6.0;
+    let rr = match solve_model(&m) { Ok(x) => x, Err(e) => return failed(1, case, e) };
+    let mu = m.fluid.mu;
+    let umax = dp * r * r / (4.0 * mu * l);
+    let err = vel_error(&rr, |x| [dp * (r * r - x[1] * x[1]) / (4.0 * mu * l), 0.0], umax);
+    let q = PI * r.powi(4) * dp / (8.0 * mu * l);
+    let src = "exact (u = Δp (R² − r²) / (4 μ L), Q = π R⁴ Δp / (8 μ L))";
+    let mut rows = vec![
+        row(1, case, "Largest error of the velocity, over the speed on the axis (periodic section)", 0.0, err, 1e-8, true, src, "exact", "Axisymmetric: a pipe of radius 5 mm, the section 50 mm long repeating with Δp = 0.05 Pa."),
+        row(1, case, "Flow through the pipe (m³/s)", q, rr.values().flow_rate(3), 1e-8, false, src, "exact", "Through the whole round section (2π ∫ u r dr)."),
+    ];
+    // The same pipe with the developed profile coming in and an outlet.
+    let u = 0.01;
+    let mut m = pipe_model(case, l, r);
+    m.boundaries = vec![
+        bnd(2, "Inlet", 1, &[3], BcKind::inlet(u, Profile::Parabolic), HeatBc::Insulated),
+        bnd(3, "Outlet", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
+        bnd(4, "Wall", 1, &[2], BcKind::Wall { u: [0.0; 2] }, HeatBc::Insulated),
+        bnd(5, "Axis", 1, &[0], BcKind::Symmetry, HeatBc::Insulated),
+    ];
+    m.mesh.size = r / 6.0;
+    match solve_model(&m) {
+        Ok(rr) => {
+            let v = rr.values();
+            rows.push(row(1, case, "Pressure drop inlet to outlet (Pa), developed inlet", 8.0 * mu * u * l / (r * r), v.mean_pressure(2) - v.mean_pressure(3), 1e-8, false, "exact (Δp = 8 μ U L / R²)", "exact", "The developed profile 2U (1 − (r/R)²) at the inlet, U = 1 cm/s."));
+        }
+        Err(e) => rows.extend(failed(1, case, e)),
+    }
+    rows
+}
+
+/// Shah & London (1978), Chapter V: fully developed heat transfer in a round pipe.
+fn pipe_heat(flux: bool) -> Vec<Check> {
+    let case = "Heat transfer in a round pipe";
+    let r = 0.005;
+    let d = 2.0 * r;
+    let (l, re) = if flux { (0.15, 10.0) } else { (0.4, 40.0) };
+    let mut m = pipe_model(case, l, r);
+    let f = m.fluid.clone();
+    let um = re * f.mu / (f.rho * d);
+    m.physics.heat = true;
+    m.physics.t_ref = 300.0;
+    let wall = if flux { HeatBc::Flux { q: 200.0 } } else { HeatBc::Temperature { t: 300.0 } };
+    m.boundaries = vec![
+        bnd(2, "Inlet", 1, &[3], BcKind::inlet(um, Profile::Parabolic), HeatBc::Temperature { t: if flux { 300.0 } else { 310.0 } }),
+        bnd(3, "Outlet", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
+        bnd(4, "Wall", 1, &[2], BcKind::Wall { u: [0.0; 2] }, wall),
+        bnd(5, "Axis", 1, &[0], BcKind::Symmetry, HeatBc::Insulated),
+    ];
+    m.mesh.size = r / 14.0;
+    let rr = match solve_model(&m) { Ok(x) => x, Err(e) => return failed(3, case, e) };
+    let loc = rr.locator();
+    // The mixed-mean temperature at x: ∫ u T r dr / ∫ u r dr.
+    let bulk = |x: f64| {
+        let n = 400;
+        let (mut ut, mut uu) = (0.0, 0.0);
+        for i in 0..=n {
+            let y = r * i as f64 / n as f64;
+            let w = if i == 0 || i == n { 0.5 } else { 1.0 };
+            let s = sample(&rr.mesh, &rr.solved.state, &loc, [x, y.clamp(1e-12, r - 1e-12)]);
+            ut += w * s.u * s.temperature * y;
+            uu += w * s.u * y;
+        }
+        ut / uu
+    };
+    let pe = um * d * f.rho * f.cp / f.k;
+    if flux {
+        let x0 = 12.0 * d;
+        let tw = sample(&rr.mesh, &rr.solved.state, &loc, [x0, r - 1e-12]).temperature;
+        let nu = 200.0 * d / (f.k * (tw - bulk(x0)));
+        vec![row(3, case, "Nusselt number, uniform wall heat flux (H)", 48.0 / 11.0, nu, 0.002, false, "Shah & London (1978), Chapter V, eq. 183: Nu = 48/11", ORIGINAL,
+            &format!("Axisymmetric pipe, water, Re {re:.0} (on the diameter), Pe {pe:.0}; the developed flow enters at 300 K; read 12 diameters from the inlet."))]
+    } else {
+        // In the developed region T_b − T_w falls as exp(−4 h x / (ρ cp U_m D)).
+        let (x1, x2) = (20.0 * d, 32.0 * d);
+        let (t1, t2) = (bulk(x1) - 300.0, bulk(x2) - 300.0);
+        let hcoef = -(f.rho * f.cp * um * r / 2.0) * (t2 / t1).ln() / (x2 - x1);
+        vec![row(3, case, "Nusselt number, wall at one temperature (T)", 3.6567935, hcoef * d / f.k, 0.002, false, "Shah & London (1978), Chapter V, eq. 172: Nu = 3.6567935", ORIGINAL,
+            &format!("Axisymmetric pipe, water, Re {re:.0}, Pe {pe:.0}: the developed flow enters at 310 K, the wall at 300 K; read from the decay of the mixed-mean temperature between 20 and 32 diameters."))]
+    }
+}
+pub fn pipe_heat_h() -> Vec<Check> { pipe_heat(true) }
+pub fn pipe_heat_t() -> Vec<Check> { pipe_heat(false) }

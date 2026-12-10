@@ -54,6 +54,12 @@ pub fn vorticity(mesh: &Mesh, s: &State) -> Vec<f64> {
 /// streamlines, and the difference between two lines is the flow passing between them. Found as
 /// the function whose gradient best matches (−v, u); zero on the first fixed wall.
 pub fn stream_function(mesh: &Mesh, s: &State, solver: &mut dyn LinearSolver) -> Result<Vec<f64>, String> {
+    stream_function_of(mesh, s, solver, false)
+}
+
+/// The stream function; for a round body (`axi`) Stokes's, whose gradient is r (−u_r, u_z), so
+/// its level lines are still the streamlines.
+pub fn stream_function_of(mesh: &Mesh, s: &State, solver: &mut dyn LinearSolver, axi: bool) -> Result<Vec<f64>, String> {
     let nn = mesh.nodes.len();
     if nn < 2 {
         return Ok(vec![0.0; nn]);
@@ -80,6 +86,9 @@ pub fn stream_function(mesh: &Mesh, s: &State, solver: &mut dyn LinearSolver) ->
             for a in 0..6 {
                 u[0] += g.n[a] * s.u[t[a] as usize][0];
                 u[1] += g.n[a] * s.u[t[a] as usize][1];
+            }
+            if axi {
+                u = [u[0] * g.x[1], u[1] * g.x[1]];
             }
             for a in 0..6 {
                 let ia = t[a] as usize;

@@ -150,9 +150,9 @@ impl Values<'_> {
             let (a, m, b) = (self.mesh.nodes[e.n[0] as usize], self.mesh.nodes[e.n[1] as usize], self.mesh.nodes[e.n[2] as usize]);
             let (c0, c1) = (CORNER[j], CORNER[(j + 1) % 3]);
             for (sp, w) in G3 {
-                let (_, tan, sh) = edge_geo(a, m, b, sp);
-                let ds = tan[0].hypot(tan[1]);
-                let nrm = [tan[1] / ds, -tan[0] / ds];
+                let (at, tan, sh) = edge_geo(a, m, b, sp);
+                let nrm = [tan[1] / tan[0].hypot(tan[1]), -tan[0] / tan[0].hypot(tan[1])];
+                let ds = tan[0].hypot(tan[1]) * self.radius(at);
                 let g = geo(&xy, c0[0] + sp * (c1[0] - c0[0]), c0[1] + sp * (c1[1] - c0[1]));
                 let (mut gu, mut gt, mut p) = ([[0.0; 2]; 2], [0.0; 2], 0.0);
                 for k in 0..6 {
@@ -177,6 +177,15 @@ impl Values<'_> {
         }
         sum
     }
+    /// What a boundary integral's total is multiplied by: the depth, or 2π for a round body
+    /// (whose integrals are weighted by the radius, see `radius`).
+    pub fn scale(&self) -> f64 {
+        if self.m.physics.axisymmetric { 2.0 * std::f64::consts::PI } else { self.m.physics.depth }
+    }
+    /// The weight of a point in a boundary integral: its radius for a round body, else 1.
+    fn radius(&self, at: [f64; 2]) -> f64 {
+        if self.m.physics.axisymmetric { at[1] } else { 1.0 }
+    }
     fn edges(&self, boundary: u32) -> impl Iterator<Item = &BEdge> {
         self.mesh.edges.iter().filter(move |e| e.boundary == boundary)
     }
@@ -187,9 +196,9 @@ impl Values<'_> {
         for e in self.edges(boundary) {
             let (a, m, b) = (self.mesh.nodes[e.n[0] as usize], self.mesh.nodes[e.n[1] as usize], self.mesh.nodes[e.n[2] as usize]);
             for (sp, w) in G3 {
-                let (_, t, sh) = edge_geo(a, m, b, sp);
+                let (at, t, sh) = edge_geo(a, m, b, sp);
                 let ds = t[0].hypot(t[1]);
-                sum += w * ds * f(&sh, &e.n, [t[1] / ds, -t[0] / ds]);
+                sum += w * ds * self.radius(at) * f(&sh, &e.n, [t[1] / ds, -t[0] / ds]);
             }
         }
         sum
@@ -201,7 +210,7 @@ impl Values<'_> {
     /// Volume flow leaving the fluid through a boundary (m³/s; negative comes in).
     pub fn flow_rate(&self, boundary: u32) -> f64 {
         let u = &self.state.u;
-        self.m.physics.depth * self.integrate(boundary, |sh, n, nrm| (0..3).map(|k| sh[k] * (u[n[k] as usize][0] * nrm[0] + u[n[k] as usize][1] * nrm[1])).sum())
+        self.scale() * self.integrate(boundary, |sh, n, nrm| (0..3).map(|k| sh[k] * (u[n[k] as usize][0] * nrm[0] + u[n[k] as usize][1] * nrm[1])).sum())
     }
     /// Mean pressure on a boundary (Pa).
     pub fn mean_pressure(&self, boundary: u32) -> f64 {
@@ -221,7 +230,7 @@ impl Values<'_> {
         }
         let mu = self.m.fluid.mu;
         let t = self.direct(boundary, &sp.shared, |gu, p, _, n| [mu * (gu[0][0] * n[0] + gu[0][1] * n[1]) - p * n[0], mu * (gu[1][0] * n[0] + gu[1][1] * n[1]) - p * n[1]]);
-        [(f[0] - t[0]) * self.m.physics.depth, (f[1] - t[1]) * self.m.physics.depth]
+        [(f[0] - t[0]) * self.scale(), (f[1] - t[1]) * self.scale()]
     }
     /// The direction of the oncoming flow: the mean direction fluid enters through the inlets, or
     /// +x when there are none.
@@ -245,7 +254,7 @@ impl Values<'_> {
         if !self.dofs.heat {
             return 0.0;
         }
-        let depth = self.m.physics.depth;
+        let depth = self.scale();
         match self.m.boundary(boundary).map(|b| &b.heat) {
             Some(HeatBc::Flux { q }) => q * self.length(boundary) * depth,
             Some(HeatBc::Convective { h, t_inf }) => {
@@ -269,7 +278,7 @@ impl Values<'_> {
             return 0.0;
         }
         let (u, t, t0) = (&self.state.u, &self.state.t, self.m.physics.t_ref);
-        self.m.fluid.rho * self.m.fluid.cp * self.m.physics.depth * self.integrate(boundary, |sh, n, nrm| {
+        self.m.fluid.rho * self.m.fluid.cp * self.scale() * self.integrate(boundary, |sh, n, nrm| {
             let un: f64 = (0..3).map(|k| sh[k] * (u[n[k] as usize][0] * nrm[0] + u[n[k] as usize][1] * nrm[1])).sum();
             let tt: f64 = (0..3).map(|k| sh[k] * t[n[k] as usize]).sum();
             un * (tt - t0)
@@ -298,7 +307,7 @@ impl Values<'_> {
     /// reference length under the model's temperature difference.
     pub fn nusselt(&self, boundary: u32) -> f64 {
         let n = numbers(self.m);
-        let area = self.length(boundary) * self.m.physics.depth;
+        let area = self.length(boundary) * self.scale();
         self.heat_flow(boundary).abs() * n.length / (self.m.fluid.k * n.dt * area).max(1e-300)
     }
     /// Mass conservation: the net volume flow through all boundaries, and the flow that comes in.

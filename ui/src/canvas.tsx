@@ -189,6 +189,13 @@ export const Canvas = () => {
       const o0 = toScreen([0, 0]);
       ctx.strokeStyle = css("--line3"); ctx.beginPath(); ctx.moveTo(Math.round(o0[0]) + 0.5, 0); ctx.lineTo(Math.round(o0[0]) + 0.5, size.h); ctx.moveTo(0, Math.round(o0[1]) + 0.5); ctx.lineTo(size.w, Math.round(o0[1]) + 0.5); ctx.stroke();
     }
+    // An axisymmetric model: its axis (the x-axis), dash-dot, labelled.
+    if (o?.m.physics.axisymmetric) {
+      const ay = Math.round(toScreen([0, 0])[1]) + 0.5;
+      ctx.strokeStyle = css("--blue"); ctx.lineWidth = 1; ctx.setLineDash([12, 4, 2, 4]);
+      ctx.beginPath(); ctx.moveTo(0, ay); ctx.lineTo(size.w, ay); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = css("--blue"); ctx.font = `500 10px ${css("--mono")}`; ctx.textBaseline = "top"; ctx.textAlign = "left"; ctx.fillText("AXIS", 48, ay + 4);
+    }
     if (o) {
       // The flow region: adding shapes filled, subtracting shapes cut out (on a spare canvas, so
       // the grid shows through the holes).

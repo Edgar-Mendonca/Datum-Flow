@@ -71,7 +71,7 @@ fn random_op(r: &mut Rng, m: &Model) -> Op {
         7 => Op::RemoveShape { id: sid },
         8 => Op::NameEdge { shape: sid, edge: r.pick(6) as u32, name: "Edge".into() },
         9 => Op::SetFluid { fluid: Fluid { rho: h(r), mu: h(r), k: h(r), cp: h(r), beta: h(r), at: h(r), ..Fluid::default() } },
-        10 => Op::SetPhysics { physics: Physics { heat: r.pick(2) == 0, buoyancy: r.pick(2) == 0, gravity: [h(r), h(r)], t_ref: h(r), length: h(r), depth: h(r) } },
+        10 => Op::SetPhysics { physics: Physics { heat: r.pick(2) == 0, buoyancy: r.pick(2) == 0, gravity: [h(r), h(r)], t_ref: h(r), length: h(r), depth: h(r), axisymmetric: r.pick(4) == 0 } },
         11 | 12 => Op::SetBoundary { boundary: Boundary {
             id: if r.pick(2) == 0 { 0 } else { bid }, name: String::new(), edges: edges(r),
             kind: match r.pick(4) { 0 => BcKind::inlet(h(r), Profile::Parabolic), 1 => BcKind::Outlet { pressure: h(r) }, 2 => BcKind::Wall { u: [h(r), h(r)] }, _ => BcKind::Symmetry },
@@ -218,7 +218,7 @@ fn hostile_models_are_made_safe_on_loading() {
             Shape { id: 2, geom: Geom::Poly { pts: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]], bulge: vec![f64::INFINITY] }, edges: vec!["a".into(); 9], ..Default::default() },
         ],
         fluid: Fluid { rho: -1.0, mu: bad, k: 0.0, cp: f64::INFINITY, beta: 1e9, at: -5.0, ..Fluid::default() },
-        physics: Physics { heat: false, buoyancy: true, gravity: [bad, f64::INFINITY], t_ref: 0.0, length: -1.0, depth: 0.0 },
+        physics: Physics { heat: false, buoyancy: true, gravity: [bad, f64::INFINITY], t_ref: 0.0, length: -1.0, depth: 0.0, axisymmetric: false },
         boundaries: vec![
             Boundary { id: 2, ..Default::default() },
             Boundary { id: 5, edges: vec![EdgeRef { shape: 2, edge: 0 }, EdgeRef { shape: 2, edge: 0 }, EdgeRef { shape: 9, edge: 0 }, EdgeRef { shape: 2, edge: 77 }], kind: BcKind::inlet(bad, Profile::Uniform), heat: HeatBc::Temperature { t: -3.0 }, ..Default::default() },

@@ -50,6 +50,8 @@ pub struct Setup {
     pub gamma0: f64,
     /// The viscosity against temperature, when it follows the temperature.
     pub mu_t: Option<MuTable>,
+    /// Axisymmetric: y is the radius; every integral is weighted by it and the hoop terms added.
+    pub axi: bool,
     pub k: f64,
     pub cp: f64,
     pub beta: f64,
@@ -86,7 +88,7 @@ pub struct Setup {
 impl Setup {
     /// A bare problem on a mesh: nothing fixed, no loads.
     pub fn new(mesh: &Mesh, rho: f64, mu: f64) -> Setup {
-        Setup { rho, mu, visc: Viscosity::Newtonian, gamma0: 0.0, mu_t: None, k: 1.0, cp: 1.0, beta: 0.0, g: [0.0; 2], t_ref: 0.0, heat: false, buoyancy: false, grad_div: 0.0, vel: vec![None; 2 * mesh.nodes.len()], temp: vec![None; mesh.nodes.len()], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None }
+        Setup { rho, mu, visc: Viscosity::Newtonian, gamma0: 0.0, mu_t: None, axi: false, k: 1.0, cp: 1.0, beta: 0.0, g: [0.0; 2], t_ref: 0.0, heat: false, buoyancy: false, grad_div: 0.0, vel: vec![None; 2 * mesh.nodes.len()], temp: vec![None; mesh.nodes.len()], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None }
     }
 
     /// Fix the velocity on every boundary node to `u(x)` and pin the pressure (an enclosed
@@ -107,7 +109,7 @@ impl Setup {
         let nn = mesh.nodes.len();
         let f = &m.fluid;
         let mut s = Setup {
-            rho: f.rho, mu: f.mu, visc: f.viscosity.clone(), gamma0: 0.0, mu_t: None, k: f.k, cp: f.cp, beta: f.beta, g: m.physics.gravity, t_ref: m.physics.t_ref, heat: m.physics.heat, buoyancy: m.physics.heat && m.physics.buoyancy,
+            rho: f.rho, mu: f.mu, visc: f.viscosity.clone(), gamma0: 0.0, mu_t: None, axi: m.physics.axisymmetric, k: f.k, cp: f.cp, beta: f.beta, g: m.physics.gravity, t_ref: m.physics.t_ref, heat: m.physics.heat, buoyancy: m.physics.heat && m.physics.buoyancy,
             grad_div: m.solver.grad_div, vel: vec![None; 2 * nn], temp: vec![None; nn], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None,
         };
         // A shear rate far below the flow's own (speed over size), so where nothing shears a power
@@ -141,7 +143,12 @@ impl Setup {
         // Symmetry and periodic edges take what is left.
         let rank = |b: &Boundary| match b.kind { BcKind::Symmetry | BcKind::Periodic { .. } => 9, BcKind::Inlet { .. } => 1, BcKind::Wall { u } if u != [0.0, 0.0] => 2, BcKind::Wall { .. } => 3, BcKind::Outlet { .. } | BcKind::PressureInlet { .. } => 0 };
         // The inlet speed asked for by a flow rate: the rate over the boundary's length and the depth.
-        let length = |b: &Boundary| b.edges.iter().filter_map(|r| m.shape(r.shape).map(|sh| flow_core::numbers::edge_length(&sh.geom, r.edge as usize))).sum::<f64>();
+        // The area the flow crosses: length × depth, or for a round body 2π ∫ r ds (exact for straight edges).
+        let axi = m.physics.axisymmetric;
+        let area = |b: &Boundary| b.edges.iter().filter_map(|r| m.shape(r.shape).map(|sh| {
+            let l = flow_core::numbers::edge_length(&sh.geom, r.edge as usize);
+            if axi { let (p, q) = sh.geom.edge_ends(r.edge as usize); 2.0 * std::f64::consts::PI * l * (p[1] + q[1]) / 2.0 } else { l * m.physics.depth }
+        })).sum::<f64>();
         let mut slip: std::collections::BTreeMap<usize, Vec<[f64; 2]>> = Default::default();
         for pass in 0..4 {
             for (i, e) in mesh.edges.iter().enumerate() {
@@ -169,7 +176,7 @@ impl Setup {
                     BcKind::Inlet { speed, profile, rate, formula, table } => {
                         let ends = m.shape(e.shape).map(|sh| sh.geom.edge_ends(e.edge as usize));
                         let mean = match rate {
-                            Some(q) => q / (length(b) * m.physics.depth).max(1e-300),
+                            Some(q) => q / area(b).max(1e-300),
                             None => *speed,
                         };
                         for n in e.n {
@@ -181,7 +188,13 @@ impl Setup {
                                 let l2 = ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).max(1e-300);
                                 (((x[0] - p[0]) * (q[0] - p[0]) + (x[1] - p[1]) * (q[1] - p[1])) / l2).clamp(0.0, 1.0)
                             });
+                            // In a round pipe, an inlet from the axis to the wall: u = 2U (1 − (r/R)²).
+                            let pipe = axi && ends.is_some_and(|(p, q)| p[1].abs() < 1e-12 * (1.0 + q[1].abs()) || q[1].abs() < 1e-12 * (1.0 + p[1].abs()));
                             let v = match (profile, at) {
+                                (Profile::Parabolic, Some(_)) if pipe => {
+                                    let rr = ends.map(|(p, q)| p[1].abs().max(q[1].abs())).unwrap_or(1.0).max(1e-300);
+                                    mean * 2.0 * (1.0 - (x[1] / rr).powi(2)).max(0.0)
+                                }
                                 (Profile::Parabolic, Some(t)) => mean * 6.0 * t * (1.0 - t),
                                 (Profile::Formula, Some(t)) => flow_core::params::eval_at(formula, &m.params, t, x).map_err(|e| format!("The formula of {} cannot be used: {e}", b.name))?,
                                 (Profile::Table, Some(t)) => table_at(table, t),
