@@ -40,7 +40,7 @@ pub fn preset(name: &str, t: f64) -> Option<Fluid> {
             let l = |x: f64, y: f64| x + (y - x) * s;
             // Viscosity falls roughly exponentially: interpolate its logarithm.
             let mu = (l(a.2.ln(), b.2.ln())).exp() * 1e-3;
-            Fluid { preset: "water".into(), name: "Water".into(), at: t, rho: l(a.1, b.1), mu, k: l(a.3, b.3), cp: l(a.4, b.4), beta: l(a.5, b.5) * 1e-4,
+            Fluid { preset: "water".into(), name: "Water".into(), at: t, rho: l(a.1, b.1), mu, k: l(a.3, b.3), cp: l(a.4, b.4), beta: l(a.5, b.5) * 1e-4, viscosity: Default::default(), mu_follows_t: false,
                 source: "Liquid water at 1 atm: rounded handbook values of the IAPWS formulations (IAPWS-95; viscosity 2008; conductivity 2011), interpolated between 10 °C steps.".into() }
         }
         "air" => {
@@ -48,7 +48,7 @@ pub fn preset(name: &str, t: f64) -> Option<Fluid> {
             let rho = 101_325.0 / (287.05 * t);
             let mu = 1.716e-5 * (t / 273.15).powf(1.5) * (273.15 + 110.4) / (t + 110.4);
             let k = 0.0241 * (t / 273.15).powf(1.5) * (273.15 + 194.0) / (t + 194.0);
-            Fluid { preset: "air".into(), name: "Air".into(), at: t, rho, mu, k, cp: 1006.0, beta: 1.0 / t,
+            Fluid { preset: "air".into(), name: "Air".into(), at: t, rho, mu, k, cp: 1006.0, beta: 1.0 / t, viscosity: Default::default(), mu_follows_t: false,
                 source: "Dry air at 1 atm: ideal gas (R = 287.05 J/kg·K, β = 1/T); viscosity and conductivity by Sutherland's law with the constants of White, Viscous Fluid Flow (2006); cp = 1006 J/kg·K.".into() }
         }
         "oil" => {
@@ -61,7 +61,7 @@ pub fn preset(name: &str, t: f64) -> Option<Fluid> {
             let a = w(10.0) + b * t1.log10();
             let nu = (10f64.powf(10f64.powf(a - b * t.log10())) - 0.7) * 1e-6;
             let rho = 850.0 * (1.0 - 0.00065 * (c - 15.0));
-            Fluid { preset: "oil".into(), name: "Light oil (ISO VG 10)".into(), at: t, rho, mu: nu * rho, k: 0.13, cp: 1880.0 + 3.7 * (c - 20.0), beta: 0.00065,
+            Fluid { preset: "oil".into(), name: "Light oil (ISO VG 10)".into(), at: t, rho, mu: nu * rho, k: 0.13, cp: 1880.0 + 3.7 * (c - 20.0), beta: 0.00065, viscosity: Default::default(), mu_follows_t: false,
                 source: "A typical light mineral oil of grade ISO VG 10 (ISO 3448: 10 mm²/s at 40 °C); viscosity against temperature by ASTM D341; typical density, conductivity and specific heat. For a real product use Custom with its data sheet.".into() }
         }
         _ => return None,
@@ -70,7 +70,7 @@ pub fn preset(name: &str, t: f64) -> Option<Fluid> {
 
 /// A fluid from plain numbers (benchmarks and "custom").
 pub fn custom(name: &str, rho: f64, mu: f64, k: f64, cp: f64, beta: f64) -> Fluid {
-    Fluid { preset: "custom".into(), name: name.into(), at: 293.15, rho, mu, k, cp, beta, source: "Values typed by the user.".into() }
+    Fluid { preset: "custom".into(), name: name.into(), at: 293.15, rho, mu, k, cp, beta, source: "Values typed by the user.".into(), viscosity: Default::default(), mu_follows_t: false }
 }
 
 #[cfg(test)]

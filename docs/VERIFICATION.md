@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.1.10**, run on 2026-12-10 (4 threads, linux x86_64; 481 s). **64 of 64 checks pass**.
+Version **0.1.11**, run on 2026-12-10 (4 threads, linux x86_64; 556 s). **71 of 71 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -33,6 +33,9 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Inlet set by its flow rate | Flow out of the outlet (m³/s per metre depth) | 0.0003 | 0.0003 | 1.8e-16 | 1.0e-10 | **PASS** | exact (mass is conserved) |
 | Channel driven by a pressure inlet | Flow through the channel (m³/s per metre depth) | 0.000249500998004 | 0.000249501 | 6.5e-16 | 1.0e-8 | **PASS** | exact (Q = Δp H³ / (12 μ L)) |
 | Row of cylinders, one periodic section | Drag on the cylinder (N per metre depth) | 0.0004 | 0.0004000129 | 3.2e-5 | 1.0e-4 | **PASS** | exact (momentum balance: drag = Δp H) |
+| Power-law fluid in a channel, n = 0.5 | Flow through the section (m³/s per metre depth) | 0.0001 | 9.999887e-5 | 1.1e-5 | 1.0e-4 | **PASS** | exact (Q = 2n/(2n+1) (G/K)^(1/n) h^((2n+1)/n)) |
+| Power-law fluid in a channel, n = 1.5 | Flow through the section (m³/s per metre depth) | 1e-4 | 9.999932e-5 | 6.8e-6 | 1.0e-4 | **PASS** | exact (Q = 2n/(2n+1) (G/K)^(1/n) h^((2n+1)/n)) |
+| Couette flow, viscosity following temperature | Speed half way across, over the plate speed | 0.398431864883 | 0.3984302 | 4.1e-6 | 1.0e-4 | **PASS** | exact (u = U ∫₀ʸ dy/μ ÷ ∫₀ᴴ dy/μ, from the water table) |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
 
 Notes:
@@ -50,6 +53,9 @@ Notes:
 - **Inlet set by its flow rate: Flow out of the outlet (m³/s per metre depth).** The Channel example with its inlet given as 3e-4 m³/s instead of a speed.
 - **Channel driven by a pressure inlet: Flow through the channel (m³/s per metre depth).** The Channel example with its inlet held at 0.3 Pa instead of given a speed.
 - **Row of cylinders, one periodic section: Drag on the cylinder (N per metre depth).** The Row of cylinders example: periodic ends 0.02 Pa apart, slip lines between rows, section height 0.02 m. The balance holds to the discretization, not to round-off: the elements conserve mass only weakly, so the convective term carries momentum to within a small error (3e-5 here).
+- **Power-law fluid in a channel, n = 0.5: Flow through the section (m³/s per metre depth).** A periodic channel section, K = 0.01 Pa·sⁿ. The developed profile is a power of y, not a polynomial, so the elements carry it to the discretization (well under the band) rather than to round-off.
+- **Power-law fluid in a channel, n = 1.5: Flow through the section (m³/s per metre depth).** A periodic channel section, K = 0.01 Pa·sⁿ. The developed profile is a power of y, not a polynomial, so the elements carry it to the discretization (well under the band) rather than to round-off.
+- **Couette flow, viscosity following temperature: Speed half way across, over the plate speed.** Water between plates at 300 K and 350 K; the viscosity falls 2.3 times across, so the speed half way is 0.3984 U, not the 0.5 U of a constant viscosity (3.98e-3 m/s against 5.00e-3).
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
 
 ## 2. Order of accuracy
@@ -109,6 +115,12 @@ Notes:
 | Heated cavity, Ra 1e6 | Heat out through the cool wall, over heat in through the warm wall | 1 | 1.000001 | 6.3e-7 | 1.0e-4 | **PASS** | exact (energy is conserved) |
 | Heat transfer between parallel plates | Nusselt number, both walls at one heat flux (H) | 8.23529411765 | 8.235143 | 1.8e-5 | 2.0e-3 | **PASS** | Shah & London (1978), Chapter VI, eq. 274: Nu = 140/17 *(original paper)* |
 | Heat transfer between parallel plates | Nusselt number, both walls at one temperature (T) | 7.54070087 | 7.538507 | 2.9e-4 | 2.0e-3 | **PASS** | Shah & London (1978), Chapter VI, eq. 269 and Table 25 (7.5408 for Pe ≥ 29) *(original paper)* |
+| Power-law lid-driven cavity, n = 1.5, Re 100 | Smallest u on the vertical centre line | -0.2393 | -0.2393553 | 2.3e-4 | 1.0e-2 | **PASS** | Neofytou (2005), Table 2: QUICK on the 200 × 200 grid (it changes by 0.04% from 120 × 120) *(original paper)* |
+| Power-law lid-driven cavity, n = 1.5, Re 100 | Largest v on the horizontal centre line | 0.2278 | 0.2279021 | 4.5e-4 | 1.0e-2 | **PASS** | Neofytou (2005), Table 2: QUICK on the 200 × 200 grid (it changes by 0.04% from 120 × 120) *(original paper)* |
+| Power-law lid-driven cavity, n = 1.5, Re 100 | Smallest v on the horizontal centre line | -0.2683 | -0.2683231 | 8.6e-5 | 1.0e-2 | **PASS** | Neofytou (2005), Table 2: QUICK on the 200 × 200 grid (it changes by 0.04% from 120 × 120) *(original paper)* |
+| Power-law lid-driven cavity, n = 0.5, Re 100 | Stream function at the centre of the main eddy | -0.0648 | -0.06584371 | 1.6e-2 | 2.0e-2 | **PASS** | Li, Hong, Shi & Chai (2014), Table 4 (lattice Boltzmann) *(original paper)* |
+| Power-law lid-driven cavity, n = 0.5, Re 100 | Main eddy centre, x | 0.7168 | 0.7151636 | 1.6e-3 abs | 1.0e-2 abs | **PASS** | Li, Hong, Shi & Chai (2014), Table 4 (lattice Boltzmann) *(original paper)* |
+| Power-law lid-driven cavity, n = 0.5, Re 100 | Main eddy centre, y | 0.7826 | 0.7796181 | 3.0e-3 abs | 1.0e-2 abs | **PASS** | Li, Hong, Shi & Chai (2014), Table 4 (lattice Boltzmann) *(original paper)* |
 
 Notes:
 
@@ -146,6 +158,10 @@ Notes:
 - **Heated cavity, Ra 1e6: Heat out through the cool wall, over heat in through the warm wall.** On the fine mesh.
 - **Heat transfer between parallel plates: Nusselt number, both walls at one heat flux (H).** Water, Re 10, Pe 70: the developed flow enters at 300 K; read at x = 18 channel heights from the inlet.
 - **Heat transfer between parallel plates: Nusselt number, both walls at one temperature (T).** Water, Re 40, Pe 280: the developed flow enters at 310 K, the walls at 300 K; read from the decay of the mixed-mean temperature between 25 and 40 channel heights.
+- **Power-law lid-driven cavity, n = 1.5, Re 100: Smallest u on the vertical centre line.** Band 1%.
+- **Power-law lid-driven cavity, n = 0.5, Re 100: Stream function at the centre of the main eddy.** Band 2%: their table gives three figures, and their lattice Boltzmann values run about 1% weak (their Newtonian Re 100 value is −0.1023 against the classic −0.1034).
+- **Power-law lid-driven cavity, n = 0.5, Re 100: Main eddy centre, x.** Neofytou (2005) finds 0.7166 (quoted in Li et al., Table 1); tolerance 0.01 of the side.
+- **Power-law lid-driven cavity, n = 0.5, Re 100: Main eddy centre, y.** Neofytou (2005) finds 0.7804.
 
 ## 4. Validation against experiment
 
@@ -167,15 +183,11 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.1.9 | Values unchanged since the last release, of those compared | 52 | 50 | 2.0e0 abs | 5.2e1 abs | **PASS** | Datum Flow 0.1.9 |
-| Changed since 0.1.9 | Plane Poiseuille flow: Largest error of the velocity, over the mean speed | 7.68948537448e-14 | 5.736203e-14 | 2.5e-1 | 1.0e-8 | **PASS** | Datum Flow 0.1.9 |
-| Changed since 0.1.9 | Plane Poiseuille flow: Net flow through all boundaries, over the flow in | 2.16840434497e-16 | 4.336809e-16 | 1.0e0 | 1.0e-10 | **PASS** | Datum Flow 0.1.9 |
+| Compared with 0.1.10 | Values unchanged since the last release, of those compared | 61 | 61 | 0 abs | 6.1e1 abs | **PASS** | Datum Flow 0.1.10 |
 
 Notes:
 
-- **Compared with 0.1.9: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
-- **Changed since 0.1.9: Plane Poiseuille flow: Largest error of the velocity, over the mean speed.** The value differs from the last release's. It passes if the new value is still within its own tolerance.
-- **Changed since 0.1.9: Plane Poiseuille flow: Net flow through all boundaries, over the flow in.** The value differs from the last release's. It passes if the new value is still within its own tolerance.
+- **Compared with 0.1.10: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 

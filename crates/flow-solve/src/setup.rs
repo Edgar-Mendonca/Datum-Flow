@@ -20,10 +20,36 @@ pub struct Tie {
     pub constant: f64,
 }
 
+/// The viscosity of a built-in fluid against temperature, sampled evenly from `t0` in steps of
+/// `dt` (straight between samples).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MuTable {
+    pub t0: f64,
+    pub dt: f64,
+    pub mu: Vec<f64>,
+}
+impl MuTable {
+    /// μ(T) and dμ/dT; held at the end values beyond the table.
+    pub fn at(&self, t: f64) -> (f64, f64) {
+        let n = self.mu.len();
+        let x = ((t - self.t0) / self.dt).clamp(0.0, (n - 1) as f64);
+        let i = (x.floor() as usize).min(n - 2);
+        let f = x - i as f64;
+        let inside = t > self.t0 && t < self.t0 + self.dt * (n - 1) as f64;
+        (self.mu[i] + (self.mu[i + 1] - self.mu[i]) * f, if inside { (self.mu[i + 1] - self.mu[i]) / self.dt } else { 0.0 })
+    }
+}
+
 #[derive(Clone)]
 pub struct Setup {
     pub rho: f64,
     pub mu: f64,
+    /// How the viscosity depends on the shear rate.
+    pub visc: Viscosity,
+    /// A small shear rate (1/s) added in quadrature, so a power law's viscosity stays finite where the fluid does not shear.
+    pub gamma0: f64,
+    /// The viscosity against temperature, when it follows the temperature.
+    pub mu_t: Option<MuTable>,
     pub k: f64,
     pub cp: f64,
     pub beta: f64,
@@ -60,7 +86,7 @@ pub struct Setup {
 impl Setup {
     /// A bare problem on a mesh: nothing fixed, no loads.
     pub fn new(mesh: &Mesh, rho: f64, mu: f64) -> Setup {
-        Setup { rho, mu, k: 1.0, cp: 1.0, beta: 0.0, g: [0.0; 2], t_ref: 0.0, heat: false, buoyancy: false, grad_div: 0.0, vel: vec![None; 2 * mesh.nodes.len()], temp: vec![None; mesh.nodes.len()], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None }
+        Setup { rho, mu, visc: Viscosity::Newtonian, gamma0: 0.0, mu_t: None, k: 1.0, cp: 1.0, beta: 0.0, g: [0.0; 2], t_ref: 0.0, heat: false, buoyancy: false, grad_div: 0.0, vel: vec![None; 2 * mesh.nodes.len()], temp: vec![None; mesh.nodes.len()], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None }
     }
 
     /// Fix the velocity on every boundary node to `u(x)` and pin the pressure (an enclosed
@@ -81,9 +107,21 @@ impl Setup {
         let nn = mesh.nodes.len();
         let f = &m.fluid;
         let mut s = Setup {
-            rho: f.rho, mu: f.mu, k: f.k, cp: f.cp, beta: f.beta, g: m.physics.gravity, t_ref: m.physics.t_ref, heat: m.physics.heat, buoyancy: m.physics.heat && m.physics.buoyancy,
+            rho: f.rho, mu: f.mu, visc: f.viscosity.clone(), gamma0: 0.0, mu_t: None, k: f.k, cp: f.cp, beta: f.beta, g: m.physics.gravity, t_ref: m.physics.t_ref, heat: m.physics.heat, buoyancy: m.physics.heat && m.physics.buoyancy,
             grad_div: m.solver.grad_div, vel: vec![None; 2 * nn], temp: vec![None; nn], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None,
         };
+        // A shear rate far below the flow's own (speed over size), so where nothing shears a power
+        // law's viscosity stays finite; it changes the answer only where the rate is that small.
+        let n = flow_core::numbers::numbers(m);
+        let rate = if n.speed > 0.0 && n.length > 0.0 { n.speed / n.length } else { 1.0 };
+        s.gamma0 = 1e-4 * rate;
+        if f.mu_follows_t && s.heat {
+            if let Some((lo, hi)) = flow_core::fluid::range(&f.preset) {
+                let dt = 0.25;
+                let count = ((hi - lo) / dt).round() as usize + 1;
+                s.mu_t = Some(MuTable { t0: lo, dt, mu: (0..count).map(|i| flow_core::fluid::preset(&f.preset, lo + dt * i as f64).map(|x| x.mu).unwrap_or(f.mu)).collect() });
+            }
+        }
         if mesh.edges.iter().any(|e| e.boundary == 0 || m.boundary(e.boundary).is_none()) {
             return Err("An edge of the flow region has no boundary. Say what every edge is before solving.".into());
         }

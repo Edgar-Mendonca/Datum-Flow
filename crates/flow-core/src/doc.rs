@@ -274,6 +274,8 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
             if fluid.k <= 0.0 { return Err("The conductivity must be above zero.".into()); }
             if fluid.cp <= 0.0 { return Err("The specific heat must be above zero.".into()); }
             if fluid.at <= 0.0 { return Err("The temperature must be above absolute zero.".into()); }
+            if let Some(p) = fluid.viscosity.problem() { return Err(p.into()); }
+            if fluid.mu_follows_t && crate::fluid::range(&fluid.preset).is_none() { return Err("Only a built-in fluid's viscosity can follow the temperature: its values are known over a range of temperatures.".into()); }
             m.fluid = Fluid { name: name(&fluid.name), ..fluid };
         }
         Op::SetPhysics { physics } => {

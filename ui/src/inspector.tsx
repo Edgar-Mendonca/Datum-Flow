@@ -1,7 +1,7 @@
 // The inspector: the values of whatever is selected in the tree or the view. Every change is one
 // edit sent to the engine (`act`); the window never works a result out itself.
 import { For, Show, Switch, Match, JSX, createSignal, createMemo } from "solid-js";
-import { Geom, Pt, Shape, Boundary, Fluid, MeshSettings, SolverSettings, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, num, invoke } from "./api";
+import { Geom, Pt, Shape, Boundary, Fluid, MeshSettings, SolverSettings, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, num, invoke } from "./api";
 import { out, M, sel, setSel, act, fmt, toU, fromU, ulabel, toast, setTool, tool, pickFor, setPickFor, boundaryOf, shapeOf, edgeInfo, KIND_NAME, sameEdge, snapOn, setSnapOn, opts, saveOpts, setupOpen } from "./store";
 import { Icon, Num, Pick, Check, Text, Seg, askText } from "./ui";
 import { Help } from "./help";
@@ -151,10 +151,13 @@ const PRESETS: [string, string][] = [["water", "Water"], ["air", "Air"], ["oil",
 const FluidCard = () => {
   const f = () => M().fluid, custom = () => f().preset === "custom";
   const load = async (preset: string, t: number) => {
-    if (preset === "custom") return act({ op: "set_fluid", fluid: { ...f(), preset: "custom", name: f().preset === "custom" ? f().name : `${f().name} (edited)`, source: "Values typed by the user." } });
-    try { act({ op: "set_fluid", fluid: await invoke<Fluid>("fluid_preset", { name: preset, t }) }); } catch (e) { toast(String(e)); }
+    if (preset === "custom") return act({ op: "set_fluid", fluid: { ...f(), preset: "custom", name: f().preset === "custom" ? f().name : `${f().name} (edited)`, source: "Values typed by the user.", mu_follows_t: false } });
+    // The viscosity law and whether it follows the temperature are the user's: kept across presets.
+    try { act({ op: "set_fluid", fluid: { ...(await invoke<Fluid>("fluid_preset", { name: preset, t })), viscosity: f().viscosity, mu_follows_t: f().mu_follows_t } }); } catch (e) { toast(String(e)); }
   };
   const put = (k: keyof Fluid, v: number) => act({ op: "set_fluid", fluid: { ...f(), [k]: v } });
+  const visc = (): Viscosity => f().viscosity ?? { type: "newtonian" };
+  const setVisc = (v: Viscosity) => act({ op: "set_fluid", fluid: { ...f(), viscosity: v, mu_follows_t: v.type === "newtonian" ? f().mu_follows_t : false } });
   const P = (p: { l: string; k: "rho" | "mu" | "k" | "cp" | "beta"; kind: string }) => <F l={p.l}><Num kind={p.kind} value={f()[p.k]} disabled={!custom()} set={v => put(p.k, v)} /></F>;
   return <>
     <Sec t="Fluid" h="fluid">
@@ -164,16 +167,33 @@ const FluidCard = () => {
     </Sec>
     <Sec t="Properties">
       <P l="Density" k="rho" kind="density" />
-      <P l="Viscosity" k="mu" kind="viscosity" />
+      <Show when={visc().type === "newtonian"}><P l="Viscosity" k="mu" kind="viscosity" /></Show>
       <P l="Conductivity" k="k" kind="cond" />
       <P l="Specific heat" k="cp" kind="cp" />
       <P l="Expansion" k="beta" kind="expansion" />
       <Show when={!custom()}><p><button class="btn sm" onClick={() => load("custom", f().at)}>Edit the values</button></p></Show>
       <table class="tbl facts"><tbody>
-        <tr><td>Kinematic viscosity</td><td class="r">{fmt("kinvisc", f().mu / f().rho)}</td></tr>
+        <Show when={visc().type === "newtonian"}><tr><td>Kinematic viscosity</td><td class="r">{fmt("kinvisc", f().mu / f().rho)}</td></tr></Show>
         <tr><td>Thermal diffusivity</td><td class="r">{fmt("kinvisc", f().k / (f().rho * f().cp))}</td></tr>
-        <tr><td>Prandtl number</td><td class="r">{num(out()!.numbers.pr, 3)}</td></tr>
+        <Show when={visc().type === "newtonian"}><tr><td>Prandtl number</td><td class="r">{num(out()!.numbers.pr, 3)}</td></tr></Show>
       </tbody></table>
+    </Sec>
+    <Sec t="Viscosity" h="viscosity">
+      <F l="Behaviour" hint="Newtonian: one viscosity. Power law: thins (n < 1) or thickens (n > 1) as it is sheared. Carreau: like a power law, levelling off at μ₀ when barely sheared and μ∞ when sheared hard."><Pick options={[["newtonian", "Newtonian"], ["power_law", "Power law"], ["carreau", "Carreau"]]} value={visc().type} set={v => setVisc(v === "power_law" ? { type: "power_law", k: f().mu, n: 0.8 } : v === "carreau" ? { type: "carreau", mu0: f().mu * 10, mu_inf: f().mu, lambda: 1, n: 0.5 } : { type: "newtonian" })} /></F>
+      <Show when={visc().type === "power_law" && (visc() as Extract<Viscosity, { type: "power_law" }>)}>{v => <>
+        <F l="K (Pa·sⁿ)" hint="The consistency: the viscosity at a shear rate of 1/s."><Num value={v().k} min={0} set={x => setVisc({ ...v(), k: x })} /></F>
+        <F l="n" hint="The power-law index, 0.1 to 2: below 1 shear-thinning (paints, blood, polymer melts), above 1 shear-thickening."><Num value={v().n} min={0.1} set={x => setVisc({ ...v(), n: x })} /></F>
+      </>}</Show>
+      <Show when={visc().type === "carreau" && (visc() as Extract<Viscosity, { type: "carreau" }>)}>{v => <>
+        <F l="μ₀" hint="The viscosity when barely sheared."><Num kind="viscosity" value={v().mu0} min={0} set={x => setVisc({ ...v(), mu0: x })} /></F>
+        <F l="μ∞" hint="The viscosity when sheared hard."><Num kind="viscosity" value={v().mu_inf} min={0} set={x => setVisc({ ...v(), mu_inf: x })} /></F>
+        <F l="λ" hint="The time constant: the shear rate where thinning starts is about 1/λ."><Num kind="time" value={v().lambda} min={0} set={x => setVisc({ ...v(), lambda: x })} /></F>
+        <F l="n" hint="The index, 0.1 to 2."><Num value={v().n} min={0.1} set={x => setVisc({ ...v(), n: x })} /></F>
+      </>}</Show>
+      <Show when={!custom() && visc().type === "newtonian"}>
+        <F l="With temperature" hint="With Heat on, the viscosity follows the local temperature from the fluid's own table, instead of staying at its value at the temperature above. It matters for liquids: water's viscosity halves between 20 °C and 50 °C."><Check label="Viscosity follows the temperature" value={!!f().mu_follows_t} set={v => act({ op: "set_fluid", fluid: { ...f(), mu_follows_t: v } })} /></F>
+        <Show when={f().mu_follows_t && !M().physics.heat}><Note kind="warn">Turn Heat on (Physics) for the viscosity to follow the temperature.</Note></Show>
+      </Show>
     </Sec>
     <Sec t="Source"><p class="src">{f().source}</p></Sec>
   </>;

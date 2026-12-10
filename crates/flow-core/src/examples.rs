@@ -5,9 +5,10 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 12] = [
+pub const EXAMPLES: [(&str, &str, &str); 13] = [
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
+    ("cavity-thinning", "Cavity, shear-thinning fluid", "The lid-driven box with a power-law fluid, n = 0.5: the eddy moves towards the lid."),
     ("channel", "Channel flow", "Water between two plates: the exact parabolic profile and pressure drop."),
     ("cylinder", "Flow past a cylinder, Re 20", "The standard benchmark: drag, lift and pressure difference."),
     ("step", "Backward-facing step", "Air over a step: how far the recirculation reaches."),
@@ -27,7 +28,7 @@ pub const FOLDERS: [&str; 3] = ["Flow in channels", "Closed boxes", "Heat"];
 pub fn folder(id: &str) -> &'static str {
     match id {
         "channel" | "cylinder" | "step" | "cylinder-row" => FOLDERS[0],
-        "cavity-100" | "cavity-1000" => FOLDERS[1],
+        "cavity-100" | "cavity-1000" | "cavity-thinning" => FOLDERS[1],
         "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heatsink" => FOLDERS[2],
         _ => "",
     }
@@ -227,6 +228,14 @@ pub fn example(id: &str) -> Option<Model> {
     let mut m = match id {
         "cavity-100" => cavity(100.0),
         "cavity-1000" => cavity(1000.0),
+        "cavity-thinning" => {
+            let mut m = cavity(100.0);
+            m.name = "Cavity, shear-thinning fluid".into();
+            m.notes = "The lid-driven cavity at Re 100 with a power-law fluid, n = 0.5 (K = 0.01 Pa·sⁿ, Re = ρ U²⁻ⁿ Lⁿ / K). Compare it with the Newtonian Lid-driven cavity, Re 100: the fluid thins where the lid shears it, so the eddy sits higher and nearer the corner. Its centre and strength are checked against Li et al. (2014) in Help › Verification.".into();
+            m.fluid.viscosity = Viscosity::PowerLaw { k: 0.01, n: 0.5 };
+            m.fluid.name = "Power-law benchmark fluid (n = 0.5)".into();
+            m
+        }
         "channel" => channel(),
         "cylinder" => cylinder(),
         "step" => step(100.0),

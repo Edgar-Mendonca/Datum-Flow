@@ -270,7 +270,66 @@ pub struct Fluid {
     pub beta: f64,
     /// Where the values come from.
     pub source: String,
+    /// How the viscosity depends on the shear rate (Newtonian: it does not; `mu` is used).
+    #[serde(skip_serializing_if = "Viscosity::is_newtonian")]
+    pub viscosity: Viscosity,
+    /// The viscosity follows the local temperature (a built-in fluid's values), not the one at `at`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mu_follows_t: bool,
 }
+
+/// How a fluid's viscosity depends on the shear rate γ̇ (1/s).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Viscosity {
+    /// Constant: the fluid's `mu`.
+    #[default]
+    Newtonian,
+    /// μ = K γ̇ⁿ⁻¹ (K in Pa·sⁿ): shear thinning for n < 1, thickening for n > 1.
+    PowerLaw { k: f64, n: f64 },
+    /// μ = μ∞ + (μ₀ − μ∞) (1 + (λ γ̇)²)^((n−1)/2).
+    Carreau { mu0: f64, mu_inf: f64, lambda: f64, n: f64 },
+}
+
+impl Viscosity {
+    pub fn is_newtonian(&self) -> bool { *self == Viscosity::Newtonian }
+    /// The viscosity at shear rate `g` (1/s) and its slope dμ/dγ̇; `mu` for a Newtonian fluid.
+    pub fn at(&self, mu: f64, g: f64) -> (f64, f64) {
+        match *self {
+            Viscosity::Newtonian => (mu, 0.0),
+            Viscosity::PowerLaw { k, n } => {
+                let v = k * g.powf(n - 1.0);
+                (v, v * (n - 1.0) / g)
+            }
+            Viscosity::Carreau { mu0, mu_inf, lambda, n } => {
+                let b = 1.0 + (lambda * g).powi(2);
+                let v = mu_inf + (mu0 - mu_inf) * b.powf((n - 1.0) / 2.0);
+                (v, (mu0 - mu_inf) * (n - 1.0) * b.powf((n - 3.0) / 2.0) * lambda * lambda * g)
+            }
+        }
+    }
+    /// What is wrong with the law's numbers, if anything.
+    pub fn problem(&self) -> Option<&'static str> {
+        let fin = |v: &[f64]| v.iter().all(|x| x.is_finite());
+        match *self {
+            Viscosity::Newtonian => None,
+            Viscosity::PowerLaw { k, n } => {
+                if !fin(&[k, n]) { Some("The power law has a value that is not a number.") }
+                else if k <= 0.0 { Some("The consistency K must be above zero.") }
+                else if !(0.1..=2.0).contains(&n) { Some("The power-law index n must be from 0.1 to 2.") }
+                else { None }
+            }
+            Viscosity::Carreau { mu0, mu_inf, lambda, n } => {
+                if !fin(&[mu0, mu_inf, lambda, n]) { Some("The Carreau law has a value that is not a number.") }
+                else if mu0 <= 0.0 || mu_inf < 0.0 || mu_inf > mu0 { Some("The Carreau viscosities need 0 ≤ μ∞ ≤ μ₀, with μ₀ above zero.") }
+                else if lambda < 0.0 { Some("The Carreau time λ cannot be negative.") }
+                else if !(0.1..=2.0).contains(&n) { Some("The Carreau index n must be from 0.1 to 2.") }
+                else { None }
+            }
+        }
+    }
+}
+
 impl Default for Fluid {
     fn default() -> Self {
         crate::fluid::preset("water", 293.15).expect("water")
@@ -625,6 +684,13 @@ impl Model {
         fix(&mut f.k, 1e-9, 1e6, df.k, "The fluid's conductivity", &mut notes);
         fix(&mut f.cp, 1e-6, 1e9, df.cp, "The fluid's specific heat", &mut notes);
         fix(&mut f.beta, -1.0, 1.0, df.beta, "The fluid's expansion coefficient", &mut notes);
+        if f.viscosity.problem().is_some() {
+            f.viscosity = Viscosity::Newtonian;
+            notes.push("The fluid's viscosity law had impossible values and was set back to Newtonian.".into());
+        }
+        if f.mu_follows_t && crate::fluid::range(&f.preset).is_none() {
+            f.mu_follows_t = false;
+        }
         fix(&mut f.at, 1.0, 1e5, df.at, "The fluid's temperature", &mut notes);
         let p = &mut self.physics;
         fix(&mut p.gravity[0], -1e12, 1e12, 0.0, "Gravity", &mut notes);

@@ -180,6 +180,10 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.1.10 | **Periodic pairs need matching nodes**: the mesher copies the partner's boundary points onto the following edge (the one with the larger id) and keeps constraint edges unsplit (spade `keep_constraint_edges`) when a model has a pair; the jump in pressure adds a load −Δp n on the following edge | With non-matching nodes the pressure forces of the two edges do not cancel (the periodic channel was then not exact); without the load the pressure jump is not balanced |
 | 0.1.10 | **A periodic pair is one edit**: setting one boundary periodic sets its partner, pointing back, with the opposite drop | The user should not have to set both |
 | 0.1.10 | **Shah & London parallel plates are read at Re 10 (H) and Re 40, Pe ≈ 280 (T)**; T from the decay of the mixed-mean temperature | At Pe 70 the axial conduction (λα/U ≈ 0.6%) biased the decay reading; Table 25 shows the developed value itself does not depend on Pe above about 30 |
+| 0.1.11 | **Variable viscosity uses the symmetric stress form** ∇·(μ(∇u + ∇uᵀ)), constant viscosity keeps the Laplacian form | The Laplacian form is wrong when μ varies; keeping it for constant μ leaves every earlier result (and the outlets' natural condition) unchanged |
+| 0.1.11 | **The shear rate is regularised as √(γ̇² + γ̇₀²), γ̇₀ = 10⁻⁴ × speed/length** (or 10⁻⁴/s) | A power law with n < 1 is infinitely thick where nothing shears; the change is confined to where the rate is that small (the channel tests agree to 1e-5) |
+| 0.1.11 | **Only viscosity follows temperature** (from the built-in fluid's table, sampled every 0.25 K); density stays Boussinesq, conductivity and specific heat constant | Viscosity is by far the strongest temperature effect for liquids; the others can follow when needed |
+| 0.1.11 | **The power-law cavity at n = 1.5 is checked against Neofytou's own Table 2** (centre-line velocity peaks, 200 × 200 QUICK); n = 0.5 against Li et al. (2014), whose stream-function values run about 1% weak (their Newtonian value −0.1023 against −0.1034), band 2% | The papers' own grid-converged numbers where they exist; the honest band where they do not |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -199,7 +203,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.8 | **Parameters and sweeps** with a table and chart | ✅ |
 | 0.1.9 | **Flow's own sketch solver**: the outside sketch code removed; constraints solved by damped Newton, regions traced, dimensions laid out, all Flow's own | ✅ |
 | 0.1.10 | **More boundaries:** flow-rate and pressure inlets, profiles by formula or table, convective walls, sloping symmetry and slip, periodic | ✅ |
-| 0.1.11 | **Fluids:** temperature-dependent properties; power law and Carreau | ⬜ |
+| 0.1.11 | **Fluids:** temperature-dependent viscosity; power law and Carreau | ✅ |
 | 0.1.12 | **Pipes and nozzles:** axisymmetric flow | ⬜ |
 | 0.1.13 | **Adaptive meshes and boundary layers** | ⬜ |
 | 0.1.14 | **Results:** formulas over fields, flow across any line, particle paths | ⬜ |
@@ -249,6 +253,14 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.1. The brief's steps 2 to 6 shipped together (see Decisions).
 - **Cut or not done:** nothing from the brief's cut list was cut (DXF import, the heat-sink example, VTU export and vorticity contours are all in). Not done: the guide and Help › Tutorial (FAMILY §10, not in the brief); multi-document tabs; a drawn-arc tool (arcs are typed as a bulge); Windows/macOS test jobs in CI (the build budget asks for Linux only; Windows runs nightly and at release).
 - **2-minute demo:** File › Examples › Flow past a cylinder, Re 20 → Home › Solve (about 5 s: watch the residuals fall) → Results: speed contours with streamlines; Results › Values: "Drag on the cylinder" 0.01116 N (× 500 = drag coefficient 5.58) → Help › Verification: 36 of 36 checks pass, the cylinder row among them.
+
+### 2026-12-10: Session 3, continued (0.1.11: non-Newtonian fluids, viscosity with temperature)
+- Model: `Fluid::viscosity` (`Viscosity::{Newtonian, PowerLaw, Carreau}` with `at` and `problem`), `Fluid::mu_follows_t`; checks on edit and load; the law kept across presets and through the fluid-temperature parameter; Reynolds number from the viscosity at speed/length.
+- Solver: viscosity per quadrature point from the shear rate (regularised) and the temperature (`MuTable`), symmetric form, Newton terms dμ/dγ̇ and dμ/dT.
+- Window: Fluid › Viscosity (behaviour, K and n, or μ₀, μ∞, λ, n; viscosity follows temperature, with a note while Heat is off); help card. Example: Cavity, shear-thinning fluid.
+- Verification: power-law channel n = 0.5 and 1.5 (1e-5), Couette with μ(T) (4e-6), power-law cavity against Neofytou (2005) n = 1.5 (0.02–0.04%) and Li et al. (2014) n = 0.5 (centre within 0.003; stream function 1.6%, within its 2% band).
+- Disk: the debug folder reached 19 GB and filled the allowance; incremental builds are now off in `~/.cargo/config.toml` (`incremental = false`) for these sessions.
+- 7 new UI checks (230 in all).
 
 ### 2026-12-10: Session 3, continued (0.1.10: more boundaries)
 - Model: `BcKind::PressureInlet`, `BcKind::Periodic { partner, pressure_drop }`, inlet `rate`, `formula`, `table` with `Profile::Formula`/`Table`, `HeatBc::Convective { h, t_inf }`; validation in edits and on load; parameter targets for the new values; `params::eval_at` (s, x, y).
@@ -326,6 +338,8 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.2. Still owed for 0.1.3: the reference values against the original papers, which needs the papers or network access to them.
 
 ## 5. Known limits
+
+- With a non-Newtonian fluid or a viscosity that follows temperature, the force on a wall at a corner it shares with another boundary uses the fluid's base viscosity there (forces elsewhere come from the equations' own balance and are exact).
 
 - Flows driven only by pressure (periodic sections, pressure inlets) have no inlet speed before solving, so the Reynolds number and the turbulence warning are not worked out for them (shown as —).
 

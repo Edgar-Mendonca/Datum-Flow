@@ -12,7 +12,9 @@ export type Pt = [number, number];
 export type Geom = { type: "poly"; pts: Pt[]; bulge: number[] } | { type: "circle"; c: Pt; r: number };
 export interface Shape { id: number; name: string; hole: boolean; geom: Geom; edges: string[] }
 export interface EdgeRef { shape: number; edge: number }
-export interface Fluid { preset: string; name: string; at: number; rho: number; mu: number; k: number; cp: number; beta: number; source: string }
+/** How the viscosity depends on the shear rate (absent: Newtonian, `mu`). */
+export type Viscosity = { type: "newtonian" } | { type: "power_law"; k: number; n: number } | { type: "carreau"; mu0: number; mu_inf: number; lambda: number; n: number };
+export interface Fluid { preset: string; name: string; at: number; rho: number; mu: number; k: number; cp: number; beta: number; source: string; viscosity?: Viscosity; mu_follows_t?: boolean }
 export interface Physics { heat: boolean; buoyancy: boolean; gravity: Pt; t_ref: number; length: number; depth: number }
 export type Profile = "uniform" | "parabolic" | "formula" | "table";
 /** An inlet gives a mean speed, or a flow rate when `rate` is set; a formula (in s, x, y and the

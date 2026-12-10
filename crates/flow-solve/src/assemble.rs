@@ -249,6 +249,29 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
                 p += e.l[b] * pe[b];
             }
             let div = gu[0][0] + gu[1][1];
+            // The viscosity here: constant (the Laplacian form), or from the shear rate and the
+            // temperature (the symmetric form, ∇·(μ (∇u + ∇uᵀ))).
+            let sym = !s.visc.is_newtonian() || s.mu_t.is_some();
+            let (mut muq, mut dmu_g, mut dmu_t, mut ge) = (s.mu, 0.0, 0.0, 1.0);
+            let sr = [[2.0 * gu[0][0], gu[0][1] + gu[1][0]], [gu[0][1] + gu[1][0], 2.0 * gu[1][1]]];
+            if sym {
+                let g2 = 0.5 * (sr[0][0] * sr[0][0] + 2.0 * sr[0][1] * sr[0][1] + sr[1][1] * sr[1][1]);
+                ge = (g2 + s.gamma0 * s.gamma0).sqrt().max(1e-300);
+                let (base, dbase) = match &s.mu_t { Some(tab) if d.heat => tab.at(t), _ => (s.mu, 0.0) };
+                let (v, dv) = s.visc.at(base, ge);
+                muq = v;
+                dmu_g = dv;
+                dmu_t = if s.visc.is_newtonian() { dbase } else { 0.0 };
+            }
+            // (μ (∇u + ∇uᵀ))·∇N for every shape function, per component.
+            let mut sa = [[0.0; 2]; 6];
+            if sym {
+                for a in 0..6 {
+                    for i in 0..2 {
+                        sa[a][i] = sr[i][0] * e.dn[a][0] + sr[i][1] * e.dn[a][1];
+                    }
+                }
+            }
             let conv = [u[0] * gu[0][0] + u[1] * gu[0][1], u[0] * gu[1][0] + u[1] * gu[1][1]];
             let body = match &s.force { Some(f) => { let v = f(e.x); [v[0] * lam, v[1] * lam] } None => [0.0; 2] };
             let dt = t - s.t_ref;
@@ -259,7 +282,8 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
             }
             for a in 0..6 {
                 for i in 0..2 {
-                    re[2 * a + i] += w * (s.rho * conv[i] * e.n[a] + s.mu * (gu[i][0] * e.dn[a][0] + gu[i][1] * e.dn[a][1]) - p * e.dn[a][i] + s.grad_div * div * e.dn[a][i] + (buoy * dt * g[i] - body[i]) * e.n[a]);
+                    let visc = if sym { muq * sa[a][i] } else { s.mu * (gu[i][0] * e.dn[a][0] + gu[i][1] * e.dn[a][1]) };
+                    re[2 * a + i] += w * (s.rho * conv[i] * e.n[a] + visc - p * e.dn[a][i] + s.grad_div * div * e.dn[a][i] + (buoy * dt * g[i] - body[i]) * e.n[a]);
                 }
             }
             for b in 0..3 {
@@ -276,17 +300,24 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
                 for a in 0..6 {
                     for b in 0..6 {
                         let lap = e.dn[a][0] * e.dn[b][0] + e.dn[a][1] * e.dn[b][1];
-                        let same = w * (s.rho * adv[b] * e.n[a] + s.mu * lap);
+                        let same = w * (s.rho * adv[b] * e.n[a] + muq * lap);
                         for i in 0..2 {
                             for j in 0..2 {
                                 let mut v = w * s.grad_div * e.dn[a][i] * e.dn[b][j];
                                 if i == j { v += same; }
                                 if newton { v += w * s.rho * e.n[b] * gu[i][j] * e.n[a]; }
+                                if sym {
+                                    v += w * muq * e.dn[b][i] * e.dn[a][j];
+                                    // How the viscosity changes with the shear rate.
+                                    if newton && dmu_g != 0.0 { v += w * dmu_g / ge * sa[b][j] * sa[a][i]; }
+                                }
                                 ke[(2 * a + i) * 21 + 2 * b + j] += v;
                             }
                             if d.heat {
                                 // Momentum against temperature (buoyancy), energy against velocity.
                                 ke[(2 * a + i) * 21 + 15 + b] += w * buoy * g[i] * e.n[b] * e.n[a];
+                                // How the viscosity changes with the temperature.
+                                if newton && dmu_t != 0.0 { ke[(2 * a + i) * 21 + 15 + b] += w * dmu_t * e.n[b] * sa[a][i]; }
                                 if newton { ke[(15 + a) * 21 + 2 * b + i] += w * rcp * e.n[b] * gt[i] * e.n[a]; }
                             }
                         }

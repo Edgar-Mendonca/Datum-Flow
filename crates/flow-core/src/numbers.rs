@@ -66,7 +66,10 @@ pub fn numbers(m: &Model) -> Numbers {
     let f = &m.fluid;
     let g = m.physics.gravity[0].hypot(m.physics.gravity[1]);
     let ra = if m.physics.heat && m.physics.buoyancy { g * f.beta.abs() * dt * length.powi(3) / (f.nu() * f.alpha()) } else { 0.0 };
-    Numbers { speed, length, dt, re: f.rho * speed * length / f.mu, ra, pr: f.pr(), nu: f.nu(), alpha: f.alpha(), through }
+    // A non-Newtonian fluid: the viscosity at the typical shear rate speed / length (for a power
+    // law this gives the usual Re = ρ Uⁿ⁻² ... = ρ U²⁻ⁿ Lⁿ / K).
+    let mu = if f.viscosity.is_newtonian() || speed <= 0.0 || length <= 0.0 { f.mu } else { f.viscosity.at(f.mu, speed / length).0 };
+    Numbers { speed, length, dt, re: f.rho * speed * length / mu, ra, pr: f.pr(), nu: f.nu(), alpha: f.alpha(), through }
 }
 
 /// Above these the flow is probably turbulent and 0.1 will not solve it unless told to.

@@ -594,7 +594,7 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   const found = await p.evaluate(() => [...document.querySelectorAll(".recent.examples tr b")].map(b => b.textContent));
   check("the example search keeps the examples with every word typed, in their folder", found.length === 4 && found.every(t => t.startsWith("Heated cavity")) && (await p.locator(".exfolder").count()) === 1 && (await text(".exfolder")).includes("Heat"), found.join(","));
   await p.fill(".exsearch", "lid cavity"); await p.waitForTimeout(120);
-  check("several words narrow it further", (await p.locator(".recent.examples tr").count()) === 2 && (await text(".exfolder")).includes("Closed boxes"));
+  check("several words narrow it further", (await p.locator(".recent.examples tr").count()) === 3 && (await text(".exfolder")).includes("Closed boxes"));
   await shot("27-examples-search"); await hear();
   await p.fill(".exsearch", "zzz"); await p.waitForTimeout(80);
   check("a search that finds nothing says so", (await text(".bs .home")).includes("No example matches"));
@@ -883,6 +883,34 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   bm = (await state()).m;
   const br = bm.boundaries.find(b => b.name === "Between rows");
   check("a boundary can lose heat to the outside: h and T∞", br.heat.type === "convective" && br.heat.h === 10 && (await p.locator(`${field("T∞")} input`).count()) === 1, JSON.stringify(br.heat));
+  await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
+  }
+
+  // ---------- 0.1.11: non-Newtonian fluids; viscosity that follows the temperature
+  {
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  await p.click('.recent.examples tr:has-text("Cavity, shear-thinning fluid")'); await p.waitForTimeout(350);
+  await p.click('.tree .ti[title="Fluid"]'); await p.waitForTimeout(120);
+  const fld = l => `.insp .ifield:has(label:has-text('${l}'))`;
+  check("the fluid panel shows the power law with K and n", (await p.locator(`${fld("Behaviour")} select`).inputValue()) === "power_law" && (await p.inputValue(`${fld("K (Pa")} input`)) === "0.01" && (await p.inputValue(`.insp .ifield:has(label:text-is("n")) input`)) === "0.5");
+  check("its Reynolds number is ρ U²⁻ⁿ Lⁿ / K = 100", Math.abs((await state()).numbers.re - 100) < 1e-6, String((await state()).numbers.re));
+  await run("Solve"); await solved();
+  const psi = (await ask("field_ranges")).ok;
+  check("the shear-thinning cavity solves", (await state()).has_results && psi.length > 0);
+  await shot("36-thinning-cavity"); await hear();
+  await p.click('.side button:has-text("Physics")'); await p.waitForTimeout(100);
+  await p.click('.tree .ti[title="Fluid"]'); await p.waitForTimeout(120);
+  await p.fill(`.insp .ifield:has(label:text-is("n")) input`, "3"); await p.press(`.insp .ifield:has(label:text-is("n")) input`, "Enter"); await p.waitForTimeout(200);
+  check("an index outside 0.1 to 2 is refused, with the reason", (await toastText()).includes("from 0.1 to 2") && (await state()).m.fluid.viscosity.n === 0.5, await toastText());
+  await p.selectOption(`${fld("Behaviour")} select`, "carreau"); await p.waitForTimeout(200);
+  const cv = (await state()).m.fluid.viscosity;
+  check("Carreau has μ₀, μ∞, λ and n", cv.type === "carreau" && (await p.locator(`${fld("μ₀")} input`).count()) === 1 && (await p.locator(`${fld("λ")} input`).count()) === 1, JSON.stringify(cv));
+  await p.selectOption(`${fld("Behaviour")} select`, "newtonian"); await p.waitForTimeout(200);
+  // Water whose viscosity follows the temperature.
+  await p.selectOption(".insp .isec select >> nth=0", "water"); await p.waitForTimeout(300);
+  check("choosing a built-in fluid keeps the viscosity law", (await state()).m.fluid.preset === "water" && !(await state()).m.fluid.viscosity);
+  await p.click(`${fld("With temperature")} input[type=checkbox]`); await p.waitForTimeout(200);
+  check("a built-in fluid's viscosity can follow the temperature, with a note while Heat is off", (await state()).m.fluid.mu_follows_t === true && (await text(".insp")).includes("Turn Heat on"));
   await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
   }
 

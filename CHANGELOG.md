@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.11 — 2026-12-10
+
+Fluids that thin or thicken as they are sheared, and viscosity that follows the temperature.
+
+- **Non-Newtonian fluids.** Physics › Fluid › Viscosity: Newtonian, power law (μ = K γ̇ⁿ⁻¹, for paints, slurries, blood, polymer solutions) or Carreau (a power law that levels off at μ₀ and μ∞). The Reynolds number of a power-law fluid is ρ U²⁻ⁿ Lⁿ / K.
+- **Viscosity that follows the temperature.** With Heat on, a built-in fluid's viscosity can follow the local temperature from its own table instead of staying at one value. Water's viscosity halves between 20 °C and 50 °C, so warm and cold regions now flow differently.
+- The solver works the viscosity out at every point from the local shear rate and temperature, with its full Newton derivative, so these converge as quickly as a Newtonian flow.
+- **Example:** Cavity, shear-thinning fluid (File › Examples › Closed boxes).
+- **Checked.** New rows in the verification report: a power-law fluid in a channel (n = 0.5 and 1.5) against its exact flow rate (within 1e-5); Couette flow of water between plates at 300 K and 350 K against the exact profile for its changing viscosity (within 4e-6); and the power-law lid-driven cavity against Neofytou (2005) for n = 1.5 (within 0.05%) and Li et al. (2014) for n = 0.5.
+
 ## 0.1.10 — 2026-12-10
 
 More kinds of boundary: flow rates, pressure inlets, profiles from formulas and tables, slip walls at any slope, repeating sections, and walls that lose heat to the outside.

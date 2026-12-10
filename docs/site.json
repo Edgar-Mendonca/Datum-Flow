@@ -30,6 +30,7 @@
     "Status badges, a results tree with each field's range, and tables typed into in place",
     "2D steady laminar flow, with heat and natural convection",
     "Inlets by speed, flow rate, pressure, formula or table; slip walls at any slope; periodic sections; walls that lose heat to the outside",
+    "Non-Newtonian fluids (power law, Carreau) and viscosity that follows the temperature",
     "Its own finite-element solver, written in Rust, inside the app",
     "Automatic meshing with refinement at walls, corners and wakes, and a mesh quality report",
     "A setup check that refuses to solve and says why: no outlet, an edge with no boundary, a flow that is probably turbulent",
@@ -47,18 +48,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.1.11",
-      "title": "More fluids",
-      "when": "Next",
-      "items": [
-        "Properties that change with temperature",
-        "Non-Newtonian fluids (power law, Carreau), verified on exact and published cases"
-      ]
-    },
-    {
       "v": "0.1.12",
       "title": "Pipes and nozzles",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "Axisymmetric flow, verified against the exact flow in a round pipe and published Nusselt numbers"
       ]

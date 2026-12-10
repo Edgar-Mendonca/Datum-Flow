@@ -120,3 +120,23 @@ fn an_inlet_profile_from_a_formula_or_a_table_is_what_it_says() {
         assert!(rel < if profile == Profile::Formula { 1e-12 } else { 1e-4 }, "{profile:?}: {rel}");
     }
 }
+
+#[test]
+fn power_law_and_temperature_viscosity_meet_their_exact_answers() {
+    for rows in [cases::power_law_channel(0.5), cases::power_law_channel(1.5), cases::viscosity_follows_temperature()] {
+        for r in &rows {
+            println!("VISC {} | {} | ref {} result {} err {:.2e}", r.case, r.quantity, r.reference, r.result, r.error);
+        }
+        assert_pass(&rows);
+    }
+}
+
+#[test]
+#[ignore = "a minute in release mode: the power-law cavity"]
+fn the_power_law_cavity_meets_the_papers() {
+    let rows = cases::power_law_cavity();
+    for r in &rows {
+        println!("CAV {} | {} | ref {} result {} err {:.2e}", r.case, r.quantity, r.reference, r.result, r.error);
+    }
+    assert_pass(&rows);
+}

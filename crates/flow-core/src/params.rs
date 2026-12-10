@@ -141,7 +141,8 @@ fn set(m: &mut Model, target: &str, x: f64) -> Result<(), String> {
         "fluid.at" => {
             f.at = x;
             if let Some(p) = crate::fluid::preset(&f.preset, x) {
-                *f = p;
+                // The viscosity law and its settings are the user's; the properties are the preset's.
+                *f = Fluid { viscosity: f.viscosity.clone(), mu_follows_t: f.mu_follows_t, ..p };
             }
         }
         "fluid.rho" | "fluid.mu" | "fluid.k" | "fluid.cp" | "fluid.beta" => {

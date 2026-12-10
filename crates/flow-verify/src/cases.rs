@@ -411,6 +411,9 @@ pub fn quick() -> Vec<Check> {
     c.extend(flow_rate());
     c.extend(pressure_inlet());
     c.extend(cylinder_row());
+    c.extend(power_law_channel(0.5));
+    c.extend(power_law_channel(1.5));
+    c.extend(viscosity_follows_temperature());
     c.extend(kovasznay(&[4, 8, 16]));
     c.extend(manufactured(&[8, 16, 32]));
     c.extend(cylinder());
@@ -428,6 +431,7 @@ pub fn full() -> Vec<Check> {
     c.extend(step());
     c.extend(plates_h());
     c.extend(plates_t());
+    c.extend(power_law_cavity());
     c.sort_by_key(|x| x.tier);
     c
 }
@@ -604,3 +608,93 @@ fn plates(flux: bool) -> Vec<Check> {
 }
 pub fn plates_h() -> Vec<Check> { plates(true) }
 pub fn plates_t() -> Vec<Check> { plates(false) }
+
+// ---------------------------------------------------------------- 0.1.11: non-Newtonian fluids, viscosity that follows temperature
+
+/// A repeating channel section of a power-law fluid driven by a pressure drop: the developed
+/// flow rate is Q = 2 n/(2n+1) (G/K)^(1/n) h^((2n+1)/n) per metre depth (G = Δp/L, h the half width).
+pub fn power_law_channel(n: f64) -> Vec<Check> {
+    let case = format!("Power-law fluid in a channel, n = {n}");
+    let (l, h, k): (f64, f64, f64) = (0.1, 0.01, 0.01);
+    let half = h / 2.0;
+    // A pressure drop that gives about 1 cm/s.
+    let g = k * (1e-4 / (2.0 * n / (2.0 * n + 1.0) * half.powf((2.0 * n + 1.0) / n))).powf(n);
+    let dp = g * l;
+    let mut fluid = flow_core::fluid::custom("Power-law fluid", 1000.0, 0.01, 0.6, 4000.0, 0.0);
+    fluid.viscosity = Viscosity::PowerLaw { k, n };
+    let mut m = Model { name: case.clone(), shapes: vec![box_shape(0.0, 0.0, l, h)], fluid, solver: tight(), ..Default::default() };
+    m.boundaries = vec![
+        bnd(2, "In", 1, &[3], BcKind::Periodic { partner: 3, pressure_drop: -dp }, HeatBc::Insulated),
+        bnd(3, "Out", 1, &[1], BcKind::Periodic { partner: 2, pressure_drop: dp }, HeatBc::Insulated),
+        bnd(4, "Plates", 1, &[0, 2], BcKind::Wall { u: [0.0; 2] }, HeatBc::Insulated),
+    ];
+    m.mesh.size = h / 16.0;
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(1, &case, e) };
+    let q = 2.0 * n / (2.0 * n + 1.0) * (g / k).powf(1.0 / n) * half.powf((2.0 * n + 1.0) / n);
+    vec![row(1, &case, "Flow through the section (m³/s per metre depth)", q, r.values().flow_rate(3), 1e-4, false, "exact (Q = 2n/(2n+1) (G/K)^(1/n) h^((2n+1)/n))", "exact",
+        "A periodic channel section, K = 0.01 Pa·sⁿ. The developed profile is a power of y, not a polynomial, so the elements carry it to the discretization (well under the band) rather than to round-off.")]
+}
+
+/// Couette flow between a still plate at 300 K and a plate moving at U at 350 K, water whose
+/// viscosity follows the temperature. The temperature is straight across; the shear stress is the
+/// same at every height, so u(y) = U ∫₀ʸ dy/μ ÷ ∫₀ᴴ dy/μ, integrated here from the water table.
+pub fn viscosity_follows_temperature() -> Vec<Check> {
+    let case = "Couette flow, viscosity following temperature";
+    let (l, h, u, t0, t1) = (0.02, 0.01, 0.01, 300.0, 350.0);
+    let mut fluid = flow_core::fluid::preset("water", 320.0).expect("water");
+    fluid.mu_follows_t = true;
+    let mut m = Model { name: case.into(), shapes: vec![box_shape(0.0, 0.0, l, h)], fluid, solver: tight(), ..Default::default() };
+    m.physics.heat = true;
+    m.physics.t_ref = 320.0;
+    m.boundaries = vec![
+        bnd(2, "In", 1, &[3], BcKind::Periodic { partner: 3, pressure_drop: 0.0 }, HeatBc::Insulated),
+        bnd(3, "Out", 1, &[1], BcKind::Periodic { partner: 2, pressure_drop: 0.0 }, HeatBc::Insulated),
+        bnd(4, "Still", 1, &[0], BcKind::Wall { u: [0.0; 2] }, HeatBc::Temperature { t: t0 }),
+        bnd(5, "Moving", 1, &[2], BcKind::Wall { u: [u, 0.0] }, HeatBc::Temperature { t: t1 }),
+    ];
+    m.mesh.size = h / 12.0;
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(1, case, e) };
+    let mu = |y: f64| flow_core::fluid::preset("water", t0 + (t1 - t0) * y / h).expect("water").mu;
+    // Simpson's rule, finely.
+    let int = |a: f64, b: f64| { let n = 2000; let dx = (b - a) / n as f64; (0..=n).map(|i| { let w = if i == 0 || i == n { 1.0 } else if i % 2 == 1 { 4.0 } else { 2.0 }; w / mu(a + dx * i as f64) }).sum::<f64>() * dx / 3.0 };
+    let exact = u * int(0.0, h / 2.0) / int(0.0, h);
+    let s = sample(&r.mesh, &r.solved.state, &r.locator(), [l / 2.0, h / 2.0]);
+    let newtonian = u / 2.0;
+    vec![row(1, case, "Speed half way across, over the plate speed", exact / u, s.u / u, 1e-4, false, "exact (u = U ∫₀ʸ dy/μ ÷ ∫₀ᴴ dy/μ, from the water table)", "exact",
+        &format!("Water between plates at 300 K and 350 K; the viscosity falls 2.3 times across, so the speed half way is {:.4} U, not the 0.5 U of a constant viscosity ({:.2e} m/s against {:.2e}).", exact / u, exact, newtonian))]
+}
+
+/// The smallest (or largest) value of a velocity component along a line, sampled finely.
+fn line_extreme(r: &Run, a: [f64; 2], b: [f64; 2], comp: usize, lowest: bool) -> f64 {
+    let loc = r.locator();
+    let n = 4000;
+    (0..=n).map(|k| { let t = k as f64 / n as f64; let s = sample(&r.mesh, &r.solved.state, &loc, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); [s.u, s.v][comp] })
+        .filter(|v| v.is_finite()).fold(if lowest { f64::INFINITY } else { f64::NEG_INFINITY }, |m, v| if lowest { m.min(v) } else { m.max(v) })
+}
+
+/// The lid-driven cavity filled with a power-law fluid, Re = ρ U²⁻ⁿ Lⁿ / K = 100.
+pub fn power_law_cavity() -> Vec<Check> {
+    let mut rows = vec![];
+    for n in [1.5, 0.5] {
+        let case = format!("Power-law lid-driven cavity, n = {n}, Re 100");
+        let mut m = examples::cavity(100.0);
+        m.fluid.viscosity = Viscosity::PowerLaw { k: 0.01, n };
+        m.solver = tight();
+        let m = refined(&m, 1.6);
+        let r = match solve_model(&m) { Ok(r) => r, Err(e) => { rows.extend(failed(3, &case, e)); continue } };
+        if n == 1.5 {
+            let neo = "Neofytou (2005), Table 2: QUICK on the 200 × 200 grid (it changes by 0.04% from 120 × 120)";
+            rows.push(row(3, &case, "Smallest u on the vertical centre line", -0.2393, line_extreme(&r, [0.5, 0.0], [0.5, 1.0], 0, true), 0.01, false, neo, ORIGINAL, "Band 1%."));
+            rows.push(row(3, &case, "Largest v on the horizontal centre line", 0.2278, line_extreme(&r, [0.0, 0.5], [1.0, 0.5], 1, false), 0.01, false, neo, ORIGINAL, ""));
+            rows.push(row(3, &case, "Smallest v on the horizontal centre line", -0.2683, line_extreme(&r, [0.0, 0.5], [1.0, 0.5], 1, true), 0.01, false, neo, ORIGINAL, ""));
+        } else {
+            let psi = match flow_post::stream_function(&r.mesh, &r.solved.state, &mut SparseLu::default()) { Ok(p) => p, Err(e) => { rows.extend(failed(3, &case, e)); continue } };
+            let (v, at) = flow_post::fields::extremum(&r.mesh, &psi, true);
+            let li = "Li, Hong, Shi & Chai (2014), Table 4 (lattice Boltzmann)";
+            rows.push(row(3, &case, "Stream function at the centre of the main eddy", -0.0648, v, 0.02, false, li, ORIGINAL, "Band 2%: their table gives three figures, and their lattice Boltzmann values run about 1% weak (their Newtonian Re 100 value is −0.1023 against the classic −0.1034)."));
+            rows.push(row(3, &case, "Main eddy centre, x", 0.7168, at[0], 0.01, true, li, ORIGINAL, "Neofytou (2005) finds 0.7166 (quoted in Li et al., Table 1); tolerance 0.01 of the side."));
+            rows.push(row(3, &case, "Main eddy centre, y", 0.7826, at[1], 0.01, true, li, ORIGINAL, "Neofytou (2005) finds 0.7804."));
+        }
+    }
+    rows
+}
