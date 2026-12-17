@@ -40,6 +40,7 @@
     "Models open solved: the mesh and results are kept in the file, exactly",
     "Residuals and monitors plotted while it solves; stop and resume; plain advice when it does not converge",
     "PDF report, VTU for free viewers, CSV, PNG; DXF outlines in; a command-line tool",
+    "A step-by-step guide (PDF) with pictures of the window, and a tutorial model with a note on every view",
     "A verification report in every release: exact solutions, order of accuracy, published benchmarks"
   ],
   "screenshots": [
@@ -50,18 +51,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.1.15",
-      "title": "Guide and tutorial",
-      "when": "Next",
-      "items": [
-        "Help › Guide: a printable user guide with pictures of the real window",
-        "Help › Tutorial: one example that uses every view, with a note on each"
-      ]
-    },
-    {
       "v": "0.2.0",
       "title": "Time-dependent flow",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "Time stepping, with the step size chosen for accuracy",
         "Verified against flows that start from rest and have an exact answer"

@@ -70,6 +70,8 @@ const Home = () => {
         <div class="tiles">
           <button class="tile" onClick={() => C.newModel("empty")}><div class="pic"><Mini id="empty" /></div><b>Blank model</b><span>An empty drawing: start with a rectangle, a circle or a polygon.</span></button>
           <For each={out()?.templates ?? []}>{t => <button class="tile" onClick={() => C.template(t.id)}><div class="pic"><Mini id={t.id} /><small>template</small></div><b>{t.title}</b><span>{t.about}</span></button>}</For>
+          <button class="tile" data-tile="tutorial" onClick={() => H.tutorial()}><div class="pic"><svg class="ic"><use href="#i-help" /></svg></div><b>Tutorial (guided example)</b><span>A warm rod in a water channel that uses every view, with a note on each saying how it was filled in.</span></button>
+          <button class="tile" data-tile="guide" onClick={() => H.guide()}><div class="pic"><svg class="ic"><use href="#i-pdf" /></svg><small>.pdf</small></div><b>Guide</b><span>The Datum Flow Guide, step by step with pictures: downloaded for this version and opened.</span></button>
           <button class="tile" onClick={() => setBackstage("roadmap")}><div class="pic"><svg class="ic"><use href="#i-roadmap" /></svg></div><b>Roadmap</b><span>Where Datum Flow is heading, release by release.</span></button>
         </div>
         <div class="exhead"><h2 id="examples">Examples</h2><input class="exsearch" type="search" placeholder="Search the examples" value={find()} onInput={e => setFind(e.currentTarget.value)} aria-label="Search the examples" /><Help k="examples" /></div>

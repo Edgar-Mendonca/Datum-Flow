@@ -2,7 +2,7 @@
 // and how to use it. One place for every explanation, so the whole app teaches itself. Also
 // Getting Started, the Glossary and the Shortcuts.
 import { For, Show, createSignal } from "solid-js";
-import { openDialog } from "./store";
+import { openDialog, call, toast } from "./store";
 import { Dialog } from "./ui";
 
 type Topic = { t: string; what: string; how?: string[]; tip?: string };
@@ -61,6 +61,10 @@ export const HELP: Record<string, Topic> = {
   paths: { t: "Particle paths", what: "Particles start from points evenly along a seed line and are carried by the flow. Each path is drawn with a dot at every equal step of time, so dots far apart are fast flow and close dots slow flow.",
     how: ["Results › Seed Line, then click the two ends of the line particles start from.", "Set how many particles (1 to 200) under Probes and lines on the right; Results › Paths shows or hides them.", "The values table gives, for each seed line, how many particles leave through an inlet or outlet and the shortest, mean and longest time they take: the time fluid spends in the region.", "A particle in an eddy goes round a closed path and comes back where it started; that is counted too."],
     tip: "The flow is steady, so a particle path is also a streamline; unlike the streamlines it says how long the trip takes." },
+  guide: { t: "Guide", what: "The Datum Flow Guide: a step-by-step PDF with pictures of the window, from drawing a model to checking its results.",
+    how: ["Help › Guide, or the Guide tile on the File page.", "The guide of this version downloads from the releases page on GitHub, is checked against its checksum, is saved in your Downloads folder and opens."] },
+  tutorial: { t: "Tutorial", what: "A guided example: a warm rod in a slow water channel that uses every view, with a note on each saying how it was filled in.",
+    how: ["Help › Tutorial opens it (you are asked first if the open model has unsaved changes).", "Follow the note at the bottom right; Next and Back go through the views in the sidebar's order.", "× hides the notes; Help › Tutorial Notes shows them again.", "It is a model like any other: change it freely, and save it to keep it."] },
   formulas: { t: "Fields from formulas", what: "A new field worked out from the solved ones at every point, such as total pressure p + 0.5*rho*speed^2. Colour the view by it, see its range in the Results tree, and find it in the VTU export.",
     how: ["Results › Formula, or Add a formula… under Fields from formulas on the right.", "Use x, y, u, v, speed, p, T (with heat), vort, the fluid's rho, mu, cp and k, and the parameters; all in SI units (m, m/s, Pa, K).", "Choose how it is shown (a pressure, a speed, a plain number…) so the legend has the right unit.", "Double-click a formula to change it."],
     tip: "Where a formula has no value (a division by zero) the view leaves the place uncoloured." },
@@ -136,6 +140,16 @@ const STEPS: [string, string[]][] = [
   ["3 · Mesh and solve", ["Mesh › Generate makes the triangles and reports their quality. Refine near walls, corners and wakes.", "Solve › Solve starts. Watch the residuals fall in the bottom panel; Stop and Resume work at any time.", "If it does not converge, the message says what to try: a finer mesh somewhere, or raising the speed in steps."]],
   ["4 · See and check the results", ["Results: contours of speed, pressure, temperature and vorticity, arrows and streamlines, probes and line plots.", "Results › Values: flow rate, pressure drop, drag and lift, heat flow and Nusselt number.", "Check: the checks before a solve, and Help › Verification: the cases with known answers this version was tested on."]],
 ];
+/** Help › Guide: the shell downloads this version's guide (PDF), checks it against the release's
+ *  checksums, saves it in Downloads and opens it. */
+export const guide = async () => {
+  toast("Downloading the Datum Flow Guide…", true);
+  const p = await call<string>("guide");
+  if (p) toast(`The guide is saved as ${p} and opens now.`, true);
+};
+export const tutorial = () => import("./tour").then(m => m.tutorial());
+export const tutorialNotes = () => import("./tour").then(m => m.toggleTour());
+
 export const gettingStarted = () => openDialog(() => (
   <Dialog title="Getting started" wide>
     <div class="helpall start">

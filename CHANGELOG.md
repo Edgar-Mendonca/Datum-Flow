@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.15 — 2026-12-17
+
+A guide and a tutorial.
+
+- **The Datum Flow Guide.** A step-by-step guide as a PDF, with pictures of the real window and numbered markers: installing, the window, drawing, physics, meshing, solving, results, values, sweeps, checking an answer, reports and the command line. Help › Guide (or the Guide tile on the File page) downloads the guide of this version from the releases page, checks it against the release's checksums, saves it in Downloads and opens it. Each release from now on carries it.
+- **The tutorial.** Help › Tutorial (or the Tutorial tile on the File page) opens a warm rod in a slow water channel that uses every view: a parameter driving the inlet, monitors, a probe, a line across the wake, a seed line, a field from a formula and a sweep of the inlet speed. Each view has a note at the bottom right saying how it was filled in; Next and Back go through them, × hides them and Help › Tutorial Notes shows them again. It is also in Examples, and `flow-cli example tutorial` writes it as a file.
+- **Notes in any model.** A model file can carry a note per view; the tutorial is the first to use them.
+- **Checked.** The tutorial is solved by the examples test like every other example (converged, mass conserved); its heat from the rod matches the heat carried out by the flow to about 0.15 %.
+
 ## 0.1.14 — 2026-12-17
 
 More results: fields from formulas, the flow across any line, and particle paths.

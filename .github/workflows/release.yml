@@ -66,6 +66,8 @@ jobs:
           cp target/release/bundle/nsis/*-setup.exe "out/DatumFlow-$V-setup.exe"
           # The command-line tool, when this version has one.
           if [ -f target/release/flow-cli.exe ]; then cp target/release/flow-cli.exe "out/datum-flow-cli-$V.exe"; fi
+          # The guide (npm run guide builds it before a release; Help › Guide downloads it).
+          cp docs/guide/pdf/DatumFlow-Guide-en.pdf out/
           cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       # Anyone can check it with: gh attestation verify DatumFlow-<version>-setup.exe --repo Edgar-Mendonca/Datum-Flow
       - name: Build provenance

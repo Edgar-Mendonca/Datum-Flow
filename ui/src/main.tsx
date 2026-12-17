@@ -27,6 +27,7 @@ import * as H from "./help";
 import { initSim } from "./sim";
 import { initDraw } from "./draw";
 import { initSimUi, SimOverlay, HoverValues } from "./simui";
+import { TourCard } from "./tour";
 import { Side, SetupPanel, ViewPage } from "./side";
 import { StatusBadges } from "./status";
 
@@ -116,6 +117,7 @@ const App = () => {
             {/* Setup sits where the properties are while it is open, as in Datum Plan. */}
             <Show when={setupOpen() && !picked()} fallback={<Show when={inspOpen() || setupOpen()}><Inspector /></Show>}><SetupPanel /></Show>
             <Show when={PAGES.includes(view())}><ViewPage /></Show>
+            <TourCard />
           </div></div>
         </Show>
       </main>

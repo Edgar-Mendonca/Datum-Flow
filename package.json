@@ -8,7 +8,8 @@
     "dev": "tauri dev",
     "build": "tauri build",
     "fixture": "cargo run -q -p flow-cli --example bridge > tests_ui/fixture.json",
-    "test:ui": "npm run fixture && npm run build:ui && node tests_ui/run.cjs"
+    "test:ui": "npm run fixture && npm run build:ui && node tests_ui/run.cjs",
+    "guide": "npm run build:ui && node tests_ui/guide_shots.cjs && node scripts/guide.cjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",

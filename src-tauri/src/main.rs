@@ -835,6 +835,11 @@ fn quit(app: AppHandle) {
 }
 
 #[tauri::command]
+async fn guide(app: AppHandle) -> R<String> {
+    tauri::async_runtime::spawn_blocking(move || update::guide(&app).map(|p| p.display().to_string())).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn check_update(st: State<'_, St>) -> R<update::Info> {
     let beta = st.lock().opts.beta;
     tauri::async_runtime::spawn_blocking(move || update::check(beta)).await.map_err(|e| e.to_string())?
@@ -878,7 +883,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, targets, sweep_start, sweep_table, adapt_start, summary, field, field_ranges,
-            paths, across, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update
+            paths, across, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update, guide
         ])
         .run(tauri::generate_context!())
         .expect("Datum Flow failed to start");

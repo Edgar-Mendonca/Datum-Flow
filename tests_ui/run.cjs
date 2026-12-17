@@ -2,85 +2,18 @@
 // (crates/flow-cli/examples/bridge.rs --bridge) in place of the desktop shell. Edits, undo, examples
 // and fluids are the engine's own; only the shell's parts (files, options, updates) are mocked.
 // Run: npm run test:ui (dumps tests_ui/fixture.json, builds the window, runs this).
-const { chromium } = require("playwright");
-const { spawn } = require("child_process");
-const fs = require("fs"), http = require("http"), path = require("path"), readline = require("readline");
-
-const root = path.join(__dirname, "../ui/dist"), fix = JSON.parse(fs.readFileSync(path.join(__dirname, "fixture.json")));
+const fs = require("fs"), path = require("path");
+const { open, ask, engine } = require("./harness.cjs");
+const fix = JSON.parse(fs.readFileSync(path.join(__dirname, "fixture.json")));
 // FAMILY §13: the window never names a commercial product; whole words, any case.
 const NAMES = fs.readFileSync(path.join(__dirname, "../tools/commercial-names.txt"), "utf8").split("\n").map(l => l.trim().toLowerCase()).filter(l => l && !l.startsWith("#"));
 const named = text => { const t = text.toLowerCase(); return NAMES.filter(n => new RegExp(`(^|[^\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "u").test(t)); };
-const types = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".woff": "font/woff", ".html": "text/html" };
-const srv = http.createServer((q, r) => {
-  const f = path.join(root, q.url === "/" ? "index.html" : decodeURIComponent(q.url.split("?")[0]));
-  fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); return r.end(); } r.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" }); r.end(b); });
-});
 let failed = 0;
 const check = (name, ok, info = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "  " + info}`); if (!ok) failed++; };
 const shots = path.join(__dirname, "shots");
 
-// ---------- the engine bridge: one request per line, answers matched by id
-const engine = spawn("cargo", ["run", "-q", "-p", "flow-cli", "--example", "bridge", "--", "--bridge"], { cwd: path.join(__dirname, ".."), stdio: ["pipe", "pipe", "inherit"] });
-const waiting = new Map(); let nextId = 1;
-readline.createInterface({ input: engine.stdout }).on("line", l => { try { const m = JSON.parse(l); waiting.get(m.id)?.(m); waiting.delete(m.id); } catch { /* not ours */ } });
-const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set(id, res); engine.stdin.write(JSON.stringify({ id, cmd, args: args ?? {} }) + "\n"); });
-
 (async () => {
-  await new Promise(ok => srv.listen(0, ok));
-  const url = `http://localhost:${srv.address().port}/`;
-  const b = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
-  const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
-  const errors = [];
-  p.on("pageerror", e => errors.push(e.message + " @ " + (e.stack ?? "").split("\n").slice(0, 4).join(" | ")));
-  p.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
-  await p.exposeFunction("__bridge", ask);
-  await p.addInitScript(() => {
-    const opts = { autosave: 0, beta: false, theme: "light", openLast: false, units: "SI", snap: true, grid: true, map: "viridis", paper: "A4", landscape: true, company: "Test Works" };
-    const shell = { options: () => opts, set_options: a => (Object.assign(opts, a.opts), null), startup_file: () => null, recovery: () => null, recent: () => Object.keys(window.__files).map(f => ({ path: f, name: f.split("/").pop().replace(".dflow", ""), modified: "12-Nov-26 10:00" })), version: () => "test", autosave: () => null, quit: () => null,
-      check_update: () => ({ current: "0.1.0", latest: "0.1.0", beta: false, available: false, notes: "## 0.1.0\n- The first release.", published: "2026-11-12", url: null, sums: null, size: 0, page: "" }),
-      open_link: a => { window.__links.push(a.url); return null; }, save_file: a => `C:/Exports/${a.name}`, save_pdf: () => { throw "native-pdf-unavailable"; } };
-    window.__links = []; window.__calls = []; window.__files = {}; window.__listeners = {};
-    window.__TAURI__ = {
-      core: { invoke: async (c, a) => {
-        window.__calls.push([c, a]);
-        if (c in shell) return shell[c](a ?? {});
-        // The solver's worker thread and its events: the bridge answers in one go, and the
-        // iterations are then delivered one by one, as the shell would.
-        if (c === "solve_start") {
-          const r = await window.__bridge("solve", window.__stopAfter ? { stop_after: window.__stopAfter } : {});
-          if (r.err !== undefined) throw r.err;
-          const emit = (e, payload) => (window.__listeners[e] ?? []).forEach(f => f({ payload }));
-          (async () => { for (const pr of r.ok.progress) { await new Promise(ok => setTimeout(ok, window.__solveDelay ?? 15)); emit("solve-progress", pr); } emit("solve-done", { summary: r.ok.summary, error: null, out: r.ok.out }); })();
-          return r.ok.summary.monitor_names;
-        }
-        if (c === "sweep_start") {
-          const r = await window.__bridge("sweep", window.__stopAfter ? { stop_after: window.__stopAfter } : {});
-          if (r.err !== undefined) throw r.err;
-          const emit = (e, payload) => (window.__listeners[e] ?? []).forEach(f => f({ payload }));
-          (async () => { for (const pr of r.ok.progress) { await new Promise(ok => setTimeout(ok, 15)); emit("sweep-progress", pr); } emit("sweep-done", r.ok.table ? { table: r.ok.table } : { error: r.ok.error }); })();
-          return null;
-        }
-        if (c === "adapt_start") {
-          const r = await window.__bridge("adapt", {});
-          if (r.err !== undefined) throw r.err;
-          const emit = (e, payload) => (window.__listeners[e] ?? []).forEach(f => f({ payload }));
-          (async () => { for (const pr of r.ok.progress) { await new Promise(ok => setTimeout(ok, 15)); emit("adapt-progress", pr); } emit("adapt-done", r.ok.done); })();
-          return null;
-        }
-        if (c === "solve_stop") return null;
-        if (c === "verification" && window.__verification) return window.__verification;
-        // Files: the tests keep "saved" files in the page, by path.
-        if (c === "import_dxf") a = { scale: a.scale, text: window.__dxf ?? "" };
-        if (c === "open") { if (!a?.path) return null; a = { path: a.path, text: window.__files[a.path] ?? "" }; }
-        const r = await window.__bridge(c, a ?? {});
-        if (r.err !== undefined) throw r.err;
-        if (c === "set_options") return (await window.__bridge("state", {})).ok;
-        return r.ok;
-      } },
-      event: { listen: async (e, f) => { (window.__listeners[e] ??= []).push(f); return () => {}; } },
-    };
-    window.print = () => { window.__printed = (window.__printed ?? 0) + 1; };
-  });
+  const { p, url, errors, close } = await open();
   fs.mkdirSync(shots, { recursive: true });
   const shot = n => p.screenshot({ path: path.join(shots, n + ".png") });
   const text = sel => p.evaluate(s => document.querySelector(s)?.innerText ?? "", sel);
@@ -1061,6 +994,27 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   }
   await p.click(".bs aside .back"); await p.waitForTimeout(100);
 
+  // ---------- 0.1.15: the tutorial (a model with a note on every view) and the guide (PDF)
+  await tab("Help");
+  await p.click('.ribbon button:has-text("Tutorial"):not(:has-text("Notes"))'); await p.waitForTimeout(400);
+  if (await p.locator(".dlg").count()) { await p.click('.ov:last-child .dlg .btn.pri'); await p.waitForTimeout(600); }
+  await p.waitForSelector(".tour", { timeout: 10000 });
+  const tst = await state();
+  check("Help › Tutorial opens the guided example with notes on all ten views", tst.m.name.startsWith("Tutorial") && Object.keys(tst.m.tour ?? {}).length === 10, JSON.stringify(Object.keys(tst.m.tour ?? {})));
+  check("the note of the Geometry view shows, 1 of 10", (await text(".tour")).includes("Geometry") && (await text(".tour")).includes("1 of 10"), await text(".tour"));
+  await hear(); await shot("15-tutorial-geometry");
+  await p.click('.tour button:has-text("Next")'); await p.waitForTimeout(300);
+  check("Next goes to the next view and its note", (await text(".tour")).includes("Physics") && (await text(".tour")).includes("2 of 10"), await text(".tour"));
+  await p.click('.tour button:has-text("Back")'); await p.waitForTimeout(300);
+  check("Back goes back", (await text(".tour")).includes("1 of 10"));
+  await p.click(".tour .x"); await p.waitForTimeout(150);
+  check("× hides the notes", (await p.locator(".tour").count()) === 0);
+  await tab("Help"); await p.click('.ribbon button:has-text("Tutorial Notes")'); await p.waitForTimeout(150);
+  check("Help › Tutorial Notes shows them again", (await p.locator(".tour").count()) === 1);
+  await p.click('.ribbon button:has-text("Guide")'); await p.waitForTimeout(300);
+  check("Help › Guide asks the shell for the guide and says where it is saved", (await p.evaluate(() => window.__calls.some(c => c[0] === "guide"))) && (await toastText()).includes("Datum Flow Guide.pdf"), await toastText());
+  await p.click(".tour .x"); await p.waitForTimeout(100);
+
   // ---------- public words
   const all = spoken.join("\n");
   check("the window names no commercial product", named(all).length === 0, named(all).join(", "));
@@ -1069,7 +1023,7 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   check("the window's source names no commercial product", bad.length === 0, bad.join(", "));
 
   check("no errors in the window", errors.length === 0, errors.slice(0, 5).join(" | "));
-  await b.close(); srv.close(); engine.stdin.end(); engine.kill();
+  await close();
   console.log(failed ? `\n${failed} check(s) failed` : "\nAll UI checks passed");
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); engine.kill(); process.exit(1); });

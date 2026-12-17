@@ -685,6 +685,8 @@ impl Default for Seed {
     }
 }
 pub const MAX_SEED_POINTS: u32 = 200;
+/// The views a tutorial note can belong to, in the sidebar's order.
+pub const TOUR_VIEWS: [&str; 10] = ["geometry", "physics", "mesh", "solve", "results", "values", "plots", "sweep", "checks", "verification"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -710,6 +712,10 @@ pub struct Model {
     /// Seed lines for particle paths.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub seeds: Vec<Seed>,
+    /// Tutorial notes, one per view of the window ("geometry", "results", …): shown at the
+    /// bottom right while that view is open.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub tour: std::collections::BTreeMap<String, String>,
     pub view: View,
     /// The sketch the shapes were drawn with (the sketcher's own form, mm), kept so it opens
     /// again with its constraints and dimensions; none when the shapes were drawn directly.
@@ -724,7 +730,7 @@ impl Default for Model {
     fn default() -> Self {
         Model {
             name: "Untitled".into(), notes: String::new(), units: Units::SI, grid: 0.01, shapes: vec![], fluid: Fluid::default(), physics: Physics::default(),
-            boundaries: vec![], mesh: MeshSettings::default(), solver: SolverSettings::default(), monitors: vec![], probes: vec![], lines: vec![], formulas: vec![], seeds: vec![], view: View::default(), sketch: None, params: vec![], uses: vec![], sweep: Default::default(),
+            boundaries: vec![], mesh: MeshSettings::default(), solver: SolverSettings::default(), monitors: vec![], probes: vec![], lines: vec![], formulas: vec![], seeds: vec![], tour: Default::default(), view: View::default(), sketch: None, params: vec![], uses: vec![], sweep: Default::default(),
         }
     }
 }
@@ -918,6 +924,8 @@ impl Model {
             self.formulas.truncate(MAX_FORMULAS);
             notes.push(format!("Only the first {MAX_FORMULAS} field formulas were kept."));
         }
+        self.tour.retain(|k, v| TOUR_VIEWS.contains(&k.as_str()) && !v.trim().is_empty());
+        for v in self.tour.values_mut() { if v.len() > 4000 { *v = v.chars().take(4000).collect(); } }
         for f in &mut self.formulas {
             if !FORMULA_KINDS.contains(&f.kind.as_str()) { f.kind.clear(); }
         }

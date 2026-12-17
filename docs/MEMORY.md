@@ -93,7 +93,10 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `ui/src/status.tsx`, `tables.tsx`, `hint.tsx` | Status badges and the results tree; the Tables tab; hint cards |
 | `crates/flow-core/src/params.rs`, `crates/flow-cli/src/sweep.rs`, `ui/src/params.tsx` | Parameters, uses and expressions; the sweep runner and edits with sketch dimensions; the Parameters table and the Sweep page |
 | `ui/src/sketch.tsx` | The sketcher's window side: tools, constraint buttons, dimensions drawn and typed in place, finish and cancel |
-| `tests_ui/run.cjs`, `realapp.sh` | Playwright checks of the window against the real engine; screenshots of the real app |
+| `tests_ui/run.cjs`, `harness.cjs`, `realapp.sh` | Playwright checks of the window against the real engine (the harness: local server, mocked shell, engine bridge; shared with the guide's screenshots); screenshots of the real app |
+| `ui/src/tour.tsx` | The tutorial notes: a card per view with Back and Next, Help › Tutorial and Tutorial Notes |
+| `docs/guide/en.md`, `docs/guide/img/`, `docs/guide/pdf/` | The guide's text, its screenshots and the PDF the release attaches |
+| `tests_ui/guide_shots.cjs`, `scripts/guide.cjs` | The guide's screenshots (the tutorial solved by the real engine, numbered markers) and the PDF builder (`npm run guide`) |
 | `docs/REFERENCES.md` | The reference values on file, with the equation or table each comes from, and the papers still missing |
 | `tools/commercial-names.txt` | Product names that must not appear in public words |
 | `.github/workflows/ci.yml`, `nightly.yml`, `release.yml` | Fast checks on push; heavy checks nightly; the release with build provenance |
@@ -196,6 +199,8 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.1.14 | **Formulas are worked out by the engine at the nodes** with `params::Compiled` (read once, values by name: x, y, u, v, speed, p, T, vort, rho, mu, cp, k, then the parameters); field id `f:<name>`; where a formula has no value the node is NaN and left uncoloured | The window never calculates; one expression language for inlets, parameters and fields |
 | 0.1.14 | **The flow across a line is integrated between the places it crosses element sides**, three Gauss points per piece, points outside the fluid counting nothing; normal to the right walking a→b; r-weighted and ×2π for round bodies | Exact for the quadratic velocity in straight elements; a line may stick out of the fluid |
 | 0.1.14 | **Particle paths: steady flow, RK4 with a fifth of the local element size per step**, halved at the boundary then bisected onto it; ends: left (nearest boundary an inlet, outlet, pressure inlet or periodic), wall, loop (passes within a quarter element of its start after ten elements), stopped (speed under 10⁻⁶ of the largest), outside, limit (6 000 steps); the values table gives count and shortest/mean/longest time of those that leave | Simple, accurate (exact in Poiseuille flow); 200 particles take under half a second; residence time is what engineers ask of paths |
+| 0.1.15 | **The guide is a committed PDF built from Markdown with Playwright** (`npm run guide`: build the window, take the screenshots on the tutorial solved by the real engine, print the PDF); the release copies it into `out/`, so it is in `SHA256SUMS.txt`; Help › Guide downloads this version's (else the latest), checks the checksum and `%PDF`, saves it in Downloads | FAMILY §10, as in Datum Plan; one source of truth; no network at release build time for the guide |
+| 0.1.15 | **Tutorial notes live in the model** (`Model::tour`, one note per view in `TOUR_VIEWS`, at most 4 000 characters each); the tutorial is an ordinary example (`tutorial`) with boundary ids apart from the shape ids | Any model can carry notes; the tutorial is solved by the examples test like the rest |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -219,7 +224,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.12 | **Pipes and nozzles:** axisymmetric flow | ✅ |
 | 0.1.13 | **Adaptive meshes and boundary layers** | ✅ |
 | 0.1.14 | **Results:** formulas over fields, flow across any line, particle paths | ✅ |
-| 0.1.15 | **Guide and tutorial** | ⬜ |
+| 0.1.15 | **Guide and tutorial** | ✅ |
 | 0.2.0 | **Time-dependent flow:** time stepping, with the step size chosen for accuracy; verified against flows that start from rest and have an exact answer | ⬜ |
 | 0.2.1 | **Vortex shedding:** the cylinder in a channel at Re 100: the benchmark's largest drag and lift and its Strouhal number in the verification report | ⬜ |
 | 0.2.2 | **Faster flows:** stabilisation for flows where convection dominates, so coarser meshes stay smooth | ⬜ |
@@ -370,6 +375,14 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - The sidebar (from Datum Plan and Datum Plot), the Setup panel (from Datum Plan's pattern) and four pages; 14 new UI checks (133 in all).
 - The roadmap: one line per release from 0.1.3 to 1.0.0.
 - Released 0.1.2. Still owed for 0.1.3: the reference values against the original papers, which needs the papers or network access to them.
+
+### 2026-12-17: Session 3, continued (0.1.15: guide and tutorial)
+- 0.1.14 released (run 50020013152).
+- Model: `Model::tour` and `TOUR_VIEWS`; the `tutorial` example (a warm rod in a slow water channel: parameter U drives the inlet, three monitors, a probe, a line across the wake, a seed line, a formula, a sweep of U, a note on all ten views). Measured (debug bridge): Re 47.8, converged in 7 iterations, 46 927 unknowns; heat from the rod 381.2 W/m, carried out 380.7; flow across the line 1.79996e-4 against 1.8e-4 in.
+- Window: `tour.tsx` (the note card, Back/Next through the views, × and Help › Tutorial Notes); Help › Guide, Tutorial, Tutorial Notes; File page tiles; palette entries; help cards.
+- Shell: `update::guide()` and the `guide` command (download, checksum, Downloads, open).
+- Guide: `docs/guide/en.md` (13 chapters), 13 screenshots from `tests_ui/guide_shots.cjs`, `scripts/guide.cjs` (A4, cover, contents, page numbers), 23 pages, 4.2 MB; `release.yml` attaches it. The UI test harness moved to `tests_ui/harness.cjs` so both use it.
+- 7 new UI checks (262 in all).
 
 ## 5. Known limits
 

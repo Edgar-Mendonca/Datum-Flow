@@ -43,7 +43,7 @@ export interface Seed { name: string; a: Pt; b: Pt; n: number }
 export interface View { field: string; map: string; arrows: boolean; streamlines: boolean; paths?: boolean; mesh: boolean; bands: number; ranges?: Record<string, [number, number]> }
 export interface Model {
   name: string; notes: string; units: "SI" | "US"; grid: number; shapes: Shape[]; fluid: Fluid; physics: Physics; boundaries: Boundary[];
-  mesh: MeshSettings; solver: SolverSettings; monitors: Monitor[]; probes: Probe[]; lines: Line[]; formulas?: FieldFormula[]; seeds?: Seed[]; view: View;
+  mesh: MeshSettings; solver: SolverSettings; monitors: Monitor[]; probes: Probe[]; lines: Line[]; formulas?: FieldFormula[]; seeds?: Seed[]; tour?: Record<string, string>; view: View;
   sketch?: unknown; params: Param[]; uses: Use[]; sweep: Sweep;
 }
 /** A named value (SI) that drives the model; `kind` is a unit kind ("" a plain number, "angle" radians). */

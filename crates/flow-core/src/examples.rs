@@ -5,7 +5,8 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 14] = [
+pub const EXAMPLES: [(&str, &str, &str); 15] = [
+    ("tutorial", "Tutorial: a warm rod in a water channel", "The guided example: every view used, with a note on each saying how it was filled in."),
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
     ("cavity-thinning", "Cavity, shear-thinning fluid", "The lid-driven box with a power-law fluid, n = 0.5: the eddy moves towards the lid."),
@@ -28,7 +29,7 @@ pub const FOLDERS: [&str; 3] = ["Flow in channels", "Closed boxes", "Heat"];
 /// The folder an example belongs to ("" for the empty model).
 pub fn folder(id: &str) -> &'static str {
     match id {
-        "channel" | "cylinder" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
+        "tutorial" | "channel" | "cylinder" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
         "cavity-100" | "cavity-1000" | "cavity-thinning" => FOLDERS[1],
         "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heatsink" => FOLDERS[2],
         _ => "",
@@ -106,6 +107,53 @@ pub fn cylinder() -> Model {
         monitors: vec![mon("Drag on the cylinder", MonitorKind::Drag { boundary: 6 }), mon("Lift on the cylinder", MonitorKind::Lift { boundary: 6 })],
         probes: vec![Probe { name: "Front of the cylinder".into(), x: 0.15, y: 0.2 }, Probe { name: "Back of the cylinder".into(), x: 0.25, y: 0.2 }],
         lines: vec![Line { name: "Wake centre line".into(), a: [0.25, 0.2], b: [2.2, 0.2], n: 201 }],
+        ..Default::default()
+    }
+}
+
+/// The tutorial (Help › Tutorial): water at 20 °C flows slowly past a rod kept at 40 °C, in a
+/// channel 6 cm high. It uses every view, and carries a note on each saying how it was filled in.
+pub fn tutorial() -> Model {
+    use crate::params::{Param, Sweep, Use};
+    let note = |v: &str, t: &str| (v.to_string(), t.to_string());
+    Model {
+        name: "Tutorial: a warm rod in a water channel".into(),
+        notes: "Water at 20 °C flows at 3 mm/s (mean) through a channel 6 cm high, past a rod 16 mm across kept at 40 °C. The Reynolds number on the rod is about 48: a pair of eddies sits behind it and the flow stays steady. How much heat does the rod give the water, and how does it change with the speed?".into(),
+        grid: 0.005,
+        shapes: vec![
+            rect(1, "Channel", 0.0, 0.0, 0.3, 0.06),
+            Shape { id: 2, name: "Rod".into(), hole: true, geom: Geom::Circle { c: [0.06, 0.03], r: 0.008 }, edges: vec!["Rod".into()] },
+        ],
+        fluid: fluid::preset("water", 293.15).expect("water"),
+        physics: Physics { heat: true, buoyancy: false, length: 0.016, t_ref: 293.15, ..Default::default() },
+        boundaries: vec![
+            bc(3, "Inlet", 1, &[3], BcKind::inlet(0.003, Profile::Parabolic), HeatBc::Temperature { t: 293.15 }),
+            bc(4, "Outlet", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
+            bc(5, "Channel walls", 1, &[0, 2], wall(), HeatBc::Insulated),
+            bc(6, "Rod", 2, &[0], wall(), HeatBc::Temperature { t: 313.15 }),
+        ],
+        mesh: MeshSettings { size: 0.004, wall: 0.7, wake: 0.5, refine: vec![Refine { at: Target::Edge { shape: 2, edge: 0 }, size: 0.0008 }], ..Default::default() },
+        monitors: vec![mon("Drag on the rod", MonitorKind::Drag { boundary: 6 }), mon("Heat from the rod", MonitorKind::HeatFlow { boundary: 6 }), mon("Outlet temperature", MonitorKind::MeanTemperature { boundary: 4 })],
+        probes: vec![Probe { name: "Behind the rod".into(), x: 0.085, y: 0.03 }],
+        lines: vec![Line { name: "Across the wake".into(), a: [0.12, 0.0], b: [0.12, 0.06], n: 201 }],
+        seeds: vec![Seed { name: "Upstream".into(), a: [0.01, 0.004], b: [0.01, 0.056], n: 14 }],
+        formulas: vec![FieldFormula { name: "Temperature rise".into(), expr: "T - 293.15".into(), kind: "dtemp".into() }],
+        view: View { field: "temperature".into(), ..Default::default() },
+        params: vec![Param { name: "U".into(), value: 0.003, kind: "speed".into(), note: "Mean speed of the water coming in".into() }],
+        uses: vec![Use { target: "bc:3.speed".into(), expr: "U".into() }],
+        sweep: Sweep { param: "U".into(), values: vec![0.0015, 0.003, 0.006] },
+        tour: [
+            note("geometry", "The flow region is a rectangle 30 cm long and 6 cm high (the Channel). The rod is a circle 16 mm across, set to subtract, so it is a body in the flow.\n\n• Rectangle and Circle draw them; the sizes were then typed on the right.\n• Each edge has a name (Inlet, Outlet, Rod…), so the boundaries can be found by name.\n• Geometry › Sketch would draw the same with dimensions and constraints."),
+            note("physics", "Water at 20 °C, from Fluid › Water. Heat is on, so the temperature is solved too; buoyancy is off, because at these speeds and this small a temperature difference the flow is driven by the inlet.\n\n• Inlet: a fully developed (parabolic) profile with a mean speed set by the parameter U (3 mm/s), at 20 °C.\n• Outlet: pressure 0, insulated.\n• Channel walls: walls, insulated.\n• Rod: a wall held at 40 °C.\n\nThe Reynolds number on the rod, about 48, is shown on the right: laminar and steady."),
+            note("mesh", "The mesh is automatic: elements of 4 mm, smaller at the walls and in the wake, and 0.8 mm on the rod (Mesh › Refine on its edge), where the velocity and temperature change fastest.\n\n• Generate Mesh builds it and reports its quality.\n• Mesh › Adaptive refinement could refine it further where the estimated error is largest, watching the heat from the rod."),
+            note("solve", "Solve meshes the model, checks it and solves. Three monitors are followed while it solves: the drag on the rod, the heat from the rod and the temperature of the water leaving.\n\n• The residuals fall to the tolerance in a few Newton steps.\n• The monitors settle long before that: the numbers have converged too."),
+            note("results", "The view is coloured by temperature: the warm wake of the rod is thin, because heat diffuses slowly in water compared with how fast it is carried (Prandtl number 7).\n\n• Particle paths start from the seed line upstream; the dots mark equal steps of time, so close dots are slow water near the walls.\n• Colour by › Temperature rise is a field from a formula (T − 293.15), set up under Fields from formulas on the right.\n• Point at the view to read the values under the pointer."),
+            note("values", "Every number of the solution: the monitors, each boundary's flow, pressure, force and heat, the flow and heat across the plot line, the particle times, and the balances.\n\n• Net flow through all boundaries should be near zero (mass conservation).\n• Heat conducted in through the rod should match the heat carried out by the flow."),
+            note("plots", "A probe behind the rod and a line across the wake, 12 cm along. The line's chart shows any value along it; the flow across it equals the flow in, and with heat it also gives the heat carried across and the mean temperature of the water crossing it."),
+            note("sweep", "The parameter U drives the inlet speed. The sweep solves the model at 1.5, 3 and 6 mm/s and tabulates every monitor: run it with Sweep › Run to see how the heat from the rod grows with the speed."),
+            note("checks", "The setup check runs before every solve and lists what would stop it: an edge without a boundary, no outlet, a flow that is probably turbulent. Here everything is in place."),
+            note("verification", "Every release of Datum Flow is checked against exact solutions and published benchmarks; this page shows the report of the version you are using. The rows on flow past a cylinder and on heat transfer are the closest relatives of this tutorial."),
+        ].into_iter().collect(),
         ..Default::default()
     }
 }
@@ -261,6 +309,7 @@ pub fn example(id: &str) -> Option<Model> {
             m.fluid.name = "Power-law benchmark fluid (n = 0.5)".into();
             m
         }
+        "tutorial" => tutorial(),
         "channel" => channel(),
         "cylinder" => cylinder(),
         "step" => step(100.0),

@@ -101,6 +101,7 @@ pub fn read_all(text: &str) -> Result<(Model, Vec<String>, Option<Value>), Strin
         lines: list(&o, "lines", "plot lines", &mut notes),
         formulas: list(&o, "formulas", "field formulas", &mut notes),
         seeds: list(&o, "seeds", "seed lines", &mut notes),
+        tour: o.get("tour").and_then(|t| serde_json::from_value(t.clone()).ok()).unwrap_or_default(),
         view: take(&o, "view", "The view settings", &mut notes),
         sketch: o.get("sketch").filter(|s| s.is_object()).cloned(),
         params: list(&o, "params", "parameters", &mut notes),

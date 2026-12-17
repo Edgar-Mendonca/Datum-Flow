@@ -105,7 +105,7 @@ export const ALL_CMDS: [string, () => void, string?][] = [
   ["Fit the view", C.fit, "F"], ["Zoom in", C.zoomIn], ["Zoom out", C.zoomOut], ["Theme: next (Auto, Light, Dark)", C.theme],
   ["Residuals panel", () => C.panel("residuals")], ["Monitors panel", () => C.panel("monitors")], ["Checks panel", () => C.panel("checks")], ["Messages panel", () => C.panel("messages")],
   ["Save a picture of the view (PNG)", C.picture],
-  ["Getting started", H.gettingStarted], ["Glossary", H.glossary], ["Keyboard shortcuts", H.shortcuts, "F1"], ["What is this tool?", H.allHelp],
+  ["Open the guide (PDF)", H.guide], ["Tutorial: the guided example", H.tutorial], ["Tutorial notes on or off", H.tutorialNotes], ["Getting started", H.gettingStarted], ["Glossary", H.glossary], ["Keyboard shortcuts", H.shortcuts, "F1"], ["What is this tool?", H.allHelp],
   ["Datum Flow on GitHub", () => C.link()], ["Releases", () => C.link("/releases")], ["Report an issue", () => C.link("/issues/new")],
 ];
 export { openDialog, closeDialog, asHole };
