@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.14 — 2026-12-17
+
+More results: fields from formulas, the flow across any line, and particle paths.
+
+- **Fields from formulas.** Results › Formula: a new field worked out at every point from the solved ones, such as total pressure `p + 0.5*rho*speed^2` or a local Reynolds number `rho*speed*0.01/mu`. Formulas use x, y, u, v, speed, p, T, vort, the fluid's rho, mu, cp and k, and the model's parameters. Colour the view by it, read its range in the Results tree, and find it in the VTU export.
+- **The flow across any line.** Every plot line now gives the flow across it (left to right, walking from its first end), and with heat the heat carried across and the mean temperature of the flow crossing it. They show beside the line's chart and in the values table. A line may stick out of the fluid: only the part inside counts.
+- **Particle paths.** Results › Seed Line: draw a line, and particles start from points along it (20 to begin with, up to 200) and follow the flow. Dots on each path mark equal steps of time, so you see where the flow is slow. The values table gives how many particles leave through an inlet or outlet, and the shortest, mean and longest time they take. A particle caught in an eddy goes round a closed path and is counted as such.
+- **Checked.** New rows in the verification report: the flow across lines drawn anywhere in a channel and in a round pipe equals the exact flow to round-off; a particle a quarter of the way up a channel reaches the outlet in the exact time; a formula gives the exact profile; the flow across a line behind the cylinder equals the flow in to 7 × 10⁻⁶.
+
 ## 0.1.13 — 2026-12-17
 
 Adaptive mesh refinement and boundary layers.

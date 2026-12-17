@@ -1,5 +1,7 @@
 //! Fields at the mesh nodes, ready to draw: one number per node (corner and midside).
 
+use flow_core::model::{Fluid, FIELD_VARS};
+use flow_core::params::{Compiled, Param};
 use flow_mesh::Mesh;
 use flow_solve::fe::{geo, NODES_REF, QP};
 use flow_solve::{Csc, LinearSolver, State};
@@ -25,6 +27,22 @@ pub fn pressure(mesh: &Mesh, s: &State) -> Vec<f64> {
         }
     }
     p
+}
+
+/// A field worked out by a formula at every node, from the solved fields (SI) and the fluid's
+/// properties; see `FIELD_VARS` for the names it may use. NaN where the formula has no value.
+pub fn formula(mesh: &Mesh, s: &State, fluid: &Fluid, params: &[Param], expr: &str) -> Result<Vec<f64>, String> {
+    let names: Vec<&str> = FIELD_VARS.iter().map(|v| v.0).collect();
+    let c = Compiled::new(expr, params, &names)?;
+    let uses = |n: &str| expr.contains(n);
+    let p = if uses("p") { pressure(mesh, s) } else { vec![0.0; mesh.nodes.len()] };
+    let w = if uses("vort") { vorticity(mesh, s) } else { vec![0.0; mesh.nodes.len()] };
+    Ok((0..mesh.nodes.len()).map(|i| {
+        let (x, u) = (mesh.nodes[i], s.u[i]);
+        let t = s.t.get(i).copied().unwrap_or(f64::NAN);
+        let vars = [("x", x[0]), ("y", x[1]), ("u", u[0]), ("v", u[1]), ("speed", u[0].hypot(u[1])), ("p", p[i]), ("T", t), ("vort", w[i]), ("rho", fluid.rho), ("mu", fluid.mu), ("cp", fluid.cp), ("k", fluid.k)];
+        c.value(params, &vars)
+    }).collect())
 }
 
 /// Vorticity ∂v/∂x − ∂u/∂y at every node: each element's value at the node, averaged.

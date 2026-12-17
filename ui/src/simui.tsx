@@ -15,7 +15,7 @@ import { selectFor } from "./status";
 import { Hint } from "./hint";
 import { setTreeTab } from "./tree";
 import { setReportPages, setReportFlow, Block } from "./print";
-import { mesh, showQuality, setShowQuality, issues, runChecks, running, rows, monValues, monNames, summary, field, placing, lineStart, hoverSample, hoverAt, ui, exportProbes, exportLine, stop, Issue, Sample, ValueRow, Report, Check, Summary, ResRow } from "./sim";
+import { mesh, showQuality, setShowQuality, issues, runChecks, running, rows, monValues, monNames, summary, field, placing, lineStart, hoverSample, hoverAt, ui, exportProbes, exportLine, stop, Issue, Sample, ValueRow, Report, Check, Summary, ResRow, Across } from "./sim";
 import { lut, fieldRange, autoRange, QUALITY, meshPicture } from "./draw";
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, LogarithmicScale, Tooltip, Legend, Filler);
@@ -178,7 +178,7 @@ export const SimOverlay = () => (
   <div class="sover">
     <Show when={out()?.has_results && field() && !showQuality()}><Legend2 /></Show>
     <Show when={mesh() && showQuality()}><div class="sleg sq2"><b>Smallest angle</b><For each={QUALITY}>{([l, c, w]) => <span><i style={{ background: c }} />{l} ({w})</span>}</For></div></Show>
-    <Show when={placing()}><div class="shint">{placing() === "probe" ? "Click where you want to read the values. Esc when done." : lineStart() ? "Click the other end of the line. Esc cancels." : "Click the first end of the line to plot along. Esc cancels."}</div></Show>
+    <Show when={placing()}><div class="shint">{placing() === "probe" ? "Click where you want to read the values. Esc when done." : lineStart() ? "Click the other end of the line. Esc cancels." : placing() === "seed" ? "Click the first end of the seed line particles start from. Esc cancels." : "Click the first end of the line to plot along. Esc cancels."}</div></Show>
     <Show when={out()?.has_results && !running() && !placing()}>
       <Hint id="results-tip" cls="hint-tl" title="Reading the results"><span>The Results tab of the model tree lists each field with its range; click one to show it. Point at the view to read the values there, or add probes and lines (Results › Probe, Line Plot) and type them in the Tables tab below.</span>
         <div><button class="btn sm" onClick={() => setTreeTab("results")}>Show the Results tree</button></div></Hint>
@@ -212,9 +212,14 @@ export const valuesDialog = async () => {
 };
 
 export const QUANT: [keyof Sample, string, string][] = [["speed", "Speed", "speed"], ["u", "Velocity x", "speed"], ["v", "Velocity y", "speed"], ["pressure", "Pressure", "pressure"], ["temperature", "Temperature", "temp"], ["vorticity", "Vorticity", "vorticity"]];
+/** What crosses a line, in a sentence. */
+export const AcrossNote = (p: { a: Across | undefined | null }) => <Show when={p.a}>{a => <p class="muted" data-across>
+  Flow across: <b>{fmt("flow", a().flow, 4)}</b> (left to right, walking from its start){M().physics.heat && a().heat !== null ? <>; heat carried across <b>{fmt("power", a().heat!, 4)}</b>, mean temperature {fmt("temp", a().temperature ?? NaN, 4)}</> : null}. {num(toU("len", a().wet), 4)} {ulabel("len")} of it is in the fluid.</p>}</Show>;
+
 export const linePlot = async (index: number) => {
   const pts = await call<[number, Sample][]>("line", { index });
   if (!pts) return;
+  const cross = await call<Across>("across", { index });
   const [q, setQ] = createSignal<keyof Sample>(M().physics.heat && M().view.field === "temperature" ? "temperature" : M().view.field === "pressure" ? "pressure" : "speed");
   const l = () => M().lines[index];
   openDialog(() => {
@@ -223,6 +228,7 @@ export const linePlot = async (index: number) => {
     return <Dialog title={`Along ${l()?.name || `line ${index + 1}`}`} wide help="probes" extra={<><button class="btn" onClick={() => exportLine(index)}>Save as CSV</button></>}>
       <div class="slinehead"><label>Plot <select onChange={e => setQ(e.currentTarget.value as keyof Sample)}><For each={QUANT.filter(x => x[0] !== "temperature" || M().physics.heat)}>{x => <option value={x[0]} selected={x[0] === q()}>{x[1]}</option>}</For></select></label>
         <span class="muted">{pts.length} points from ({num(toU("len", l()?.a[0] ?? 0), 4)}, {num(toU("len", l()?.a[1] ?? 0), 4)}) to ({num(toU("len", l()?.b[0] ?? 0), 4)}, {num(toU("len", l()?.b[1] ?? 0), 4)}) {ulabel("len")}{pts.some(p => !p[1].inside) ? " · points outside the fluid are left out" : ""}</span></div>
+      <AcrossNote a={cross} />
       <LineChart cls="big" name={`${l()?.name || "line"} ${meta()[1]}`} legend={false} x={`Distance along the line (${ulabel("len")})`} y={`${meta()[1]}${ulabel(meta()[2]) ? ` (${ulabel(meta()[2])})` : ""}`} series={() => [{ label: meta()[1], data: data() }]} />
     </Dialog>;
   });

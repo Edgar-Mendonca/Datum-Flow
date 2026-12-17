@@ -5,7 +5,7 @@ import { createEffect } from "solid-js";
 import { Pt } from "./api";
 import { out, M, toU, ulabel, themeTick } from "./store";
 import { setLayer, removeLayer, setRegionFill, redraw, xf, viewSize, Env } from "./canvas";
-import { mesh, showQuality, field, stream, arrowData, probeData, placing, lineStart, lineEnd, NodalField, MeshView } from "./sim";
+import { mesh, showQuality, field, stream, arrowData, probeData, pathData, placing, lineStart, lineEnd, NodalField, MeshView } from "./sim";
 import { num } from "./api";
 
 // ---------- colour maps
@@ -101,7 +101,7 @@ const raster = (m: MeshView, f: NodalField, map: string, bands: number, t: { cx:
   ctx.putImageData(img, 0, 0);
   return cv;
 };
-const contourKey = (f: NodalField, m: MeshView) => `${f.id}|${f.min}|${f.max}|${f.values.length}|${m.tris.length}|${M().view.map}|${M().view.bands}|${fieldRange(f, M().view.map).join(",")}`;
+const contourKey = (f: NodalField, m: MeshView) => `${f.id}|${f.min}|${f.max}|${f.values.length}|${f.values[f.values.length >> 1]}|${m.tris.length}|${M().view.map}|${M().view.bands}|${fieldRange(f, M().view.map).join(",")}`;
 const drawContours = (ctx: CanvasRenderingContext2D, env: Env) => {
   const f = field(), m = mesh();
   if (!f || !m || f.values.length * 2 !== m.nodes.length) return;
@@ -284,6 +284,46 @@ const drawArrows = (ctx: CanvasRenderingContext2D, env: Env) => {
   ctx.stroke();
 };
 
+// ---------- particle paths
+const PATH = "#CC3D8F";
+/** The paths as lines from their seed, with a dot at every equal step of time (so close dots are
+ *  slow flow) and an arrowhead where a particle leaves. */
+const drawPaths = (ctx: CanvasRenderingContext2D, env: Env) => {
+  const ps = pathData(); if (!ps.length) return;
+  const times = ps.filter(p => p.end !== "outside" && p.end !== "stopped").map(p => p.time).sort((a, b) => a - b);
+  const typical = times.length ? times[Math.floor(times.length / 2)] : 0, step = typical > 0 ? typical / 12 : 0;
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const pass of [0, 1]) {
+    ctx.strokeStyle = pass ? PATH : "rgba(255,255,255,.6)"; ctx.lineWidth = pass ? 1.3 : 3;
+    ctx.beginPath();
+    for (const p of ps) p.points.forEach((q, i) => { const s = env.toScreen([q[0], q[1]]); if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); });
+    ctx.stroke();
+  }
+  ctx.fillStyle = PATH;
+  for (const p of ps) {
+    if (step > 0) {
+      // A dot every equal step of time; one closer than 7 px to the last is left out, so slow
+      // flow shows as close dots without the dots running together.
+      let next = step, last: Pt | null = null;
+      for (let i = 1; i < p.points.length && next <= p.time; i++) {
+        const a = p.points[i - 1], b = p.points[i];
+        while (next <= b[2] && b[2] > a[2]) {
+          const f = (next - a[2]) / (b[2] - a[2]), s = env.toScreen([a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]);
+          if (!last || Math.hypot(s[0] - last[0], s[1] - last[1]) >= 7) { ctx.beginPath(); ctx.arc(s[0], s[1], 1.8, 0, 2 * Math.PI); ctx.fill(); last = s; }
+          next += step;
+        }
+      }
+    }
+    const n = p.points.length;
+    if (p.end === "left" && n > 1) {
+      const a = env.toScreen([p.points[n - 2][0], p.points[n - 2][1]]), b = env.toScreen([p.points[n - 1][0], p.points[n - 1][1]]), l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (l > 0) { const ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l; ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.lineTo(b[0] - 7 * ux - 3.5 * uy, b[1] - 7 * uy + 3.5 * ux); ctx.lineTo(b[0] - 7 * ux + 3.5 * uy, b[1] - 7 * uy - 3.5 * ux); ctx.closePath(); ctx.fill(); }
+    }
+  }
+};
+/** How many particle paths are drawn now (for the tests). */
+export const pathCount = () => pathData().length;
+
 // ---------- probes and plot lines
 const tag = (ctx: CanvasRenderingContext2D, env: Env, x: number, y: number, lines: string[]) => {
   ctx.font = `500 10px ${env.css("--mono")}`; ctx.textBaseline = "middle"; ctx.textAlign = "left";
@@ -304,6 +344,15 @@ const drawMarks = (ctx: CanvasRenderingContext2D, env: Env) => {
     ctx.strokeStyle = "#D55E00"; ctx.lineWidth = 1.6; ctx.setLineDash([7, 4]); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = "#D55E00"; for (const s of [p, q]) ctx.fillRect(s[0] - 3, s[1] - 3, 6, 6);
     if (name) tag(ctx, env, p[0] + (q[0] - p[0]) * 0.62, p[1] + (q[1] - p[1]) * 0.62 - 14, [name]);
+  }
+  const seeds = (o.m.seeds ?? []).map(l => [l.a, l.b, l.name] as [Pt, Pt, string]);
+  if (placing() === "seed" && lineStart() && lineEnd()) seeds.push([lineStart()!, lineEnd()!, ""]);
+  for (const [a, b, name] of seeds) {
+    const p = env.toScreen(a), q = env.toScreen(b);
+    ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    ctx.strokeStyle = PATH; ctx.lineWidth = 1.6; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = PATH; for (const s of [p, q]) { ctx.beginPath(); ctx.arc(s[0], s[1], 3, 0, 2 * Math.PI); ctx.fill(); }
+    if (name) tag(ctx, env, p[0] + (q[0] - p[0]) * 0.38 + 8, p[1] + (q[1] - p[1]) * 0.38, [name]);
   }
   const data = probeData();
   o.m.probes.forEach((pr, i) => {
@@ -327,9 +376,10 @@ const drawMarks = (ctx: CanvasRenderingContext2D, env: Env) => {
 /** Keep the view's layers in step with what the engine has sent. Called once, inside the app. */
 export const initDraw = () => {
   (window as unknown as { __streamCount: () => number }).__streamCount = streamCount;
+  (window as unknown as { __pathCount: () => number }).__pathCount = pathCount;
   createEffect(() => {
     const o = out(), m = mesh(), f = field(), st = stream(), q = showQuality();
-    themeTick(); arrowData(); probeData(); placing();
+    themeTick(); arrowData(); probeData(); pathData(); placing();
     const results = !!o?.has_results && !!m;
     if (results && f && !q) setLayer({ id: "contours", z: -3, draw: drawContours }); else { removeLayer("contours"); pic = null; }
     if (m && q) setLayer({ id: "quality", z: -2, draw: drawQuality }); else removeLayer("quality");
@@ -337,7 +387,8 @@ export const initDraw = () => {
     if (m && (q || o?.m.view.mesh || !results)) setLayer({ id: "mesh", z: -1, draw: drawMesh }); else removeLayer("mesh");
     if (results && st && o!.m.view.streamlines && !q) setLayer({ id: "stream", z: 1, draw: drawStream }); else removeLayer("stream");
     if (results && o!.m.view.arrows && !q) setLayer({ id: "arrows", z: 2, draw: drawArrows }); else removeLayer("arrows");
-    if (o && (o.m.probes.length || o.m.lines.length || placing())) setLayer({ id: "marks", z: 5, draw: drawMarks }); else removeLayer("marks");
+    if (results && o!.m.view.paths !== false && pathData().length && !q) setLayer({ id: "paths", z: 3, draw: drawPaths }); else removeLayer("paths");
+    if (o && (o.m.probes.length || o.m.lines.length || o.m.seeds?.length || placing())) setLayer({ id: "marks", z: 5, draw: drawMarks }); else removeLayer("marks");
     setRegionFill(!(results && f && !q) && !(m && q));
     redraw();
   });

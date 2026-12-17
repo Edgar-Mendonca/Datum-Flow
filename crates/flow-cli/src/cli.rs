@@ -129,7 +129,7 @@ fn go(args: &[String]) -> Result<(i32, String), String> {
                 }
             }
             if let Some(path) = opt("--vtu") {
-                write(&path, &e.vtu()?)?;
+                write(&path, &e.vtu(&m)?)?;
                 let _ = writeln!(o, "Wrote {path}");
             }
             if let Some(path) = opt("--save") {

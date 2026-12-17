@@ -83,16 +83,17 @@ export const ResultsTree = () => {
       <Row icon="solve" label={s()!.converged ? "Converged" : s()!.stopped ? "Stopped" : "Did not converge"} note={`${s()!.history.length - 1} it. · ${num(s()!.stats.seconds, 2)} s`} head title={s()!.message} run={() => openView("solve")} />
       <div class="rtmsg">{s()!.message}</div>
       <Row icon="contour" label="Fields" head />
-      <For each={rangesNow() ?? []}>{r => <Row icon={r.id === "stream" ? "stream" : r.id === "temperature" ? "temp" : r.id === "pressure" ? "pressure" : r.id === "vorticity" ? "vort" : "speed"} label={r.name} level={1}
-        two on={M().view.field === r.id} note={SIGNED.includes(r.id) ? `${fmt(r.kind, r.min, 3)} to ${fmt(r.kind, r.max, 3)}` : `up to ${fmt(r.kind, r.max, 3)}`} run={() => show(r.id)} />}</For>
+      <For each={rangesNow() ?? []}>{r => <Row icon={r.id.startsWith("f:") ? "formula" : r.id === "stream" ? "stream" : r.id === "temperature" ? "temp" : r.id === "pressure" ? "pressure" : r.id === "vorticity" ? "vort" : "speed"} label={r.name} level={1}
+        two on={M().view.field === r.id} note={SIGNED.includes(r.id) || r.id.startsWith("f:") ? `${fmt(r.kind, r.min, 3)} to ${fmt(r.kind, r.max, 3)}` : `up to ${fmt(r.kind, r.max, 3)}`} run={() => show(r.id)} />}</For>
       <Show when={s()!.monitor_names.length}>
         <Row icon="monitor" label="Monitors" head run={() => { setTab("solve"); openView("solve"); }} />
         <For each={s()!.monitor_names}>{(n, i) => <Row icon="monitor" label={n} level={1} note={fmt(s()!.monitor_kinds[i()] ?? "ratio", monLast(i()), 4)} />}</For>
       </Show>
-      <Show when={M().probes.length || M().lines.length}>
+      <Show when={M().probes.length || M().lines.length || M().seeds?.length}>
         <Row icon="plots" label="Probes and lines" head run={() => openView("plots")} />
         <For each={probeData()}>{([n, smp]) => <Row icon="probe" label={n} level={1} note={smp.inside ? fmt("speed", smp.speed, 3) : "outside"} run={() => openView("plots")} />}</For>
-        <For each={M().lines}>{(l, i) => <Row icon="lineplot" label={l.name || `Line ${i() + 1}`} level={1} note={`${l.n} points`} run={() => openView("plots")} />}</For>
+        <For each={M().lines}>{(l, i) => <Row icon="lineplot" label={l.name || `Line ${i() + 1}`} level={1} note={(() => { const q = valuesNow()?.find(r => r.name === `${l.name || `Line ${i() + 1}`}: flow across`); return q ? fmt("flow", q.value, 3) : `${l.n} points`; })()} run={() => openView("plots")} />}</For>
+        <For each={M().seeds ?? []}>{(l, i) => <Row icon="paths" label={l.name || `Seed line ${i() + 1}`} level={1} note={`${l.n} particles`} run={() => openView("values")} />}</For>
       </Show>
       <Row icon="check" label="Checks" head run={() => openView("values")} />
       <Show when={balance()}>{b => <>

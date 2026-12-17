@@ -980,6 +980,59 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
   }
 
+  // ---------- 0.1.14: particle paths, flow across a line, fields from formulas
+  {
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  await p.click('.recent.examples tr:has-text("Flow past a cylinder")'); await p.waitForTimeout(350);
+  await run("Solve"); await solved();
+  await rb("Results", "Seed Line");
+  check("Seed Line says what to do", (await text(".shint")).includes("seed line"), await text(".shint"));
+  await clickAt(0.05, 0.05); await clickAt(0.05, 0.36); await p.waitForTimeout(700);
+  let ps = await state();
+  check("two clicks draw a seed line of 20 particles", (ps.m.seeds ?? []).length === 1 && ps.m.seeds[0].n === 20 && ps.m.seeds[0].name === "Seed line 1", JSON.stringify(ps.m.seeds));
+  check("the paths come from the engine and are drawn", (await calls("paths")).length >= 1 && (await p.evaluate(() => window.__pathCount())) === 20);
+  let vr = (await ask("values")).ok;
+  const leave = vr.find(r => r.name === "Seed line 1: particles that leave"), mean = vr.find(r => r.name === "Seed line 1: mean time to leave");
+  check("the values table says how many leave and how long they take", leave?.value === 20 && mean?.value > 2.1 / 0.3 && mean?.kind === "time", JSON.stringify([leave, mean]));
+  await shot("40-paths"); await hear();
+  await p.click('.side button:has-text("Results")').catch(() => {}); await p.click('.tree .ti[title="Results"]').catch(() => {}); await p.waitForTimeout(150);
+  await p.fill('[data-seed-row="0"] input', "7"); await p.keyboard.press("Enter"); await p.waitForTimeout(600);
+  check("the number of particles is set on the right", (await state()).m.seeds[0].n === 7 && (await p.evaluate(() => window.__pathCount())) === 7, String(await p.evaluate(() => window.__pathCount())));
+  await rb("Results", "Paths"); await p.waitForTimeout(300);
+  check("Results › Paths hides them", (await state()).m.view.paths === false && (await p.evaluate(() => window.__pathCount())) === 0);
+  await rb("Results", "Paths"); await p.waitForTimeout(500);
+  check("and shows them again", (await state()).m.view.paths === true && (await p.evaluate(() => window.__pathCount())) === 7);
+  // The flow across a line drawn behind the cylinder, sticking out of the channel.
+  await rb("Results", "Line Plot");
+  await clickAt(1.0, -0.03); await clickAt(1.0, 0.44); await p.waitForTimeout(700);
+  const ac = await text(".dlg [data-across]");
+  check("a line plot gives the flow across the line: the flow in, 0.082 m³/s", /Flow across: 0\.082 m³\/s/.test(ac) && ac.includes("0.41 m of it is in the fluid"), ac);
+  await shot("41-across"); await hear();
+  await p.keyboard.press("Escape"); await p.waitForTimeout(100);
+  vr = (await ask("values")).ok;
+  const lastLine = (await state()).m.lines.at(-1).name;
+  const fl = vr.find(r => r.group === "Plot lines" && r.name === `${lastLine}: flow across`);
+  check("the values table lists the flow across every plot line", !!fl && Math.abs(fl.value - 0.082) < 1e-4, JSON.stringify(fl));
+  // A field from a formula.
+  await rb("Results", "Formula"); await p.waitForTimeout(150);
+  await p.fill('.dlg [data-formula="name"]', "Total pressure");
+  await p.click(".dlg .btn.pri"); await p.waitForTimeout(800);
+  ps = await state();
+  check("Results › Formula adds a field and shows it", ps.m.formulas?.[0]?.name === "Total pressure" && ps.m.formulas[0].expr === "p + 0.5*rho*speed^2" && ps.m.view.field === "f:Total pressure", JSON.stringify([ps.m.formulas, ps.m.view.field]));
+  check("the view is coloured by it, from the engine", (await calls("field")).some(c => c.id === "f:Total pressure") && (await text(".sover")).toLowerCase().includes("total pressure"), await text(".sover"));
+  await p.click('[data-ttab="results"]'); await p.waitForTimeout(150);
+  check("the Results tree lists it with its range", (await p.locator('.tree .ti[title="Total pressure"]').count()) === 1 && /Total pressure\s+-?[\d.e−-]+ Pa to [\d.]+ Pa/.test(await text(".tree")), (await text(".tree")).slice(0, 400));
+  await p.click('[data-ttab="model"]'); await p.waitForTimeout(80);
+  await rb("Results", "Formula"); await p.waitForTimeout(150);
+  await p.fill('.dlg [data-formula="name"]', "Broken"); await p.fill('.dlg [data-formula="expr"]', "speed + W");
+  await p.click(".dlg .btn.pri"); await p.waitForTimeout(300);
+  check("a formula with an unknown name is refused, with the reason, and the dialog stays", (await toastText()).includes("W") && (await p.locator(".dlg [data-formula]").count()) === 2 && (await state()).m.formulas.length === 1, await toastText());
+  await shot("42-formula"); await hear();
+  await p.keyboard.press("Escape"); await p.waitForTimeout(100);
+  await p.click(".dlg .btn:has-text('Close')").catch(() => {});
+  await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
+  }
+
   // ---------- themes
   await p.click(".theme"); await p.waitForTimeout(100); // light → dark
   const dark = await p.evaluate(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor }));

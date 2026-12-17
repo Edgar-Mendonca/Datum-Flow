@@ -441,15 +441,31 @@ fn summary(st: State<St>) -> Option<flow_cli::engine::Summary> {
 
 #[tauri::command]
 async fn field(st: State<'_, St>, id: String, lines: Option<usize>) -> R<flow_cli::engine::NodalField> {
-    let mut a = st.lock();
-    guard(|| a.engine.field(&id, lines.unwrap_or(24)))
+    let mut g = st.lock();
+    let a = &mut *g;
+    guard(|| a.engine.field(&a.doc.m, &id, lines.unwrap_or(24)))
 }
 
 /// The smallest and largest value of every field (the results tree).
 #[tauri::command]
 async fn field_ranges(st: State<'_, St>) -> R<Vec<flow_cli::engine::FieldRange>> {
-    let mut a = st.lock();
-    guard(|| a.engine.field_ranges())
+    let mut g = st.lock();
+    let a = &mut *g;
+    guard(|| a.engine.field_ranges(&a.doc.m))
+}
+
+/// What crosses plot line `index`: flow, heat carried, mixing-cup temperature.
+#[tauri::command]
+fn across(st: State<St>, index: usize) -> R<flow_post::paths::Across> {
+    let a = st.lock();
+    guard(|| a.engine.across(&a.doc.m, index))
+}
+
+/// The particle paths from the model's seed lines.
+#[tauri::command]
+async fn paths(st: State<'_, St>) -> R<Vec<flow_post::paths::Path>> {
+    let a = st.lock();
+    guard(|| a.engine.paths(&a.doc.m))
 }
 
 #[tauri::command]
@@ -487,7 +503,7 @@ fn values(st: State<St>) -> R<Vec<flow_cli::engine::ValueRow>> {
 async fn export_text(st: State<'_, St>, what: String, index: Option<usize>) -> R<String> {
     let a = st.lock();
     guard(|| match what.as_str() {
-        "vtu" => a.engine.vtu(),
+        "vtu" => a.engine.vtu(&a.doc.m),
         "probes" => a.engine.probes_csv(&a.doc.m),
         "line" => a.engine.line_csv(&a.doc.m, index.unwrap_or(0)),
         "sweep" => a.sweep.as_ref().map(flow_cli::sweep::csv).ok_or_else(|| "Run a sweep first.".into()),
@@ -861,7 +877,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, targets, sweep_start, sweep_table, adapt_start, summary, field, field_ranges, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update
+            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, targets, sweep_start, sweep_table, adapt_start, summary, field, field_ranges,
+            paths, across, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update
         ])
         .run(tauri::generate_context!())
         .expect("Datum Flow failed to start");

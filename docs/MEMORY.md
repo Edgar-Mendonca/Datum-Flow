@@ -62,6 +62,7 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `crates/flow-mesh/src/size.rs` | The size field: finer at walls, sharp corners, wakes and asked-for places, growing away from them |
 | `crates/flow-mesh/src/layers.rs` | Boundary layers: offsets along walls, their triangles, the inner outline, fold and crossing checks |
 | `crates/flow-cli/src/adapt.rs` | Adaptive refinement: the mesh–solve–estimate–refine loop |
+| `crates/flow-post/src/paths.rs` | The flow across a line (exact piecewise Gauss between element sides) and particle paths (RK4, closed-loop and wall detection) |
 | `crates/flow-mesh/src/check.rs` | The checks before solving (the boundary wizard) |
 | `crates/flow-solve/src/fe.rs` | Shape functions, quadrature, element geometry |
 | `crates/flow-solve/src/setup.rs` | The discrete problem: fixed unknowns and boundary loads from a model, or by hand for verification |
@@ -192,6 +193,9 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.1.13 | **Thin elements with no angle over 100° are "stretched" (layer) elements**, counted apart from the angle figures | Right-angled thin triangles are good layer elements; slivers have a wide obtuse angle |
 | 0.1.13 | **Adaptive refinement: Kelly's edge-jump estimator (velocity over its largest value, temperature over its range when heat is on); the elements holding half the error² are halved, the rest keep their size, as points of the size field (`MeshSettings::adapted`)**; the loop stops on the watched monitor's relative change, the cycles allowed, or before the element limit; the last cycle's engine becomes the app's (no extra solve) | A published, simple, robust estimator; sizes in the model make the mesh reproducible and the file self-contained |
 | 0.1.13 | **Layers are off by default and described honestly**: on the report's laminar cases the quadratic elements resolve the layers without them, and layered solves are 5–7 times slower | Measured: cylinder Re 20 and heated cavity Ra 10⁶ gain nothing; Blasius plate not used as a benchmark (its leading-edge singularity made convergence uneven) |
+| 0.1.14 | **Formulas are worked out by the engine at the nodes** with `params::Compiled` (read once, values by name: x, y, u, v, speed, p, T, vort, rho, mu, cp, k, then the parameters); field id `f:<name>`; where a formula has no value the node is NaN and left uncoloured | The window never calculates; one expression language for inlets, parameters and fields |
+| 0.1.14 | **The flow across a line is integrated between the places it crosses element sides**, three Gauss points per piece, points outside the fluid counting nothing; normal to the right walking a→b; r-weighted and ×2π for round bodies | Exact for the quadratic velocity in straight elements; a line may stick out of the fluid |
+| 0.1.14 | **Particle paths: steady flow, RK4 with a fifth of the local element size per step**, halved at the boundary then bisected onto it; ends: left (nearest boundary an inlet, outlet, pressure inlet or periodic), wall, loop (passes within a quarter element of its start after ten elements), stopped (speed under 10⁻⁶ of the largest), outside, limit (6 000 steps); the values table gives count and shortest/mean/longest time of those that leave | Simple, accurate (exact in Poiseuille flow); 200 particles take under half a second; residence time is what engineers ask of paths |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -214,7 +218,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.11 | **Fluids:** temperature-dependent viscosity; power law and Carreau | ✅ |
 | 0.1.12 | **Pipes and nozzles:** axisymmetric flow | ✅ |
 | 0.1.13 | **Adaptive meshes and boundary layers** | ✅ |
-| 0.1.14 | **Results:** formulas over fields, flow across any line, particle paths | ⬜ |
+| 0.1.14 | **Results:** formulas over fields, flow across any line, particle paths | ✅ |
 | 0.1.15 | **Guide and tutorial** | ⬜ |
 | 0.2.0 | **Time-dependent flow:** time stepping, with the step size chosen for accuracy; verified against flows that start from rest and have an exact answer | ⬜ |
 | 0.2.1 | **Vortex shedding:** the cylinder in a channel at Re 100: the benchmark's largest drag and lift and its Strouhal number in the verification report | ⬜ |
@@ -261,6 +265,14 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.1. The brief's steps 2 to 6 shipped together (see Decisions).
 - **Cut or not done:** nothing from the brief's cut list was cut (DXF import, the heat-sink example, VTU export and vorticity contours are all in). Not done: the guide and Help › Tutorial (FAMILY §10, not in the brief); multi-document tabs; a drawn-arc tool (arcs are typed as a bulge); Windows/macOS test jobs in CI (the build budget asks for Linux only; Windows runs nightly and at release).
 - **2-minute demo:** File › Examples › Flow past a cylinder, Re 20 → Home › Solve (about 5 s: watch the residuals fall) → Results: speed contours with streamlines; Results › Values: "Drag on the cylinder" 0.01116 N (× 500 = drag coefficient 5.58) → Help › Verification: 36 of 36 checks pass, the cylinder row among them.
+
+### 2026-12-17: Session 3, continued (0.1.14: formulas, flow across lines, particle paths)
+- 0.1.13 released (run 50010256221).
+- Model: `FieldFormula`, `FIELD_VARS`, `FORMULA_KINDS`, `Model::formulas`, `Seed`, `Model::seeds`, `View::paths`; ops `SetFormulas` (checked by compiling against the field names and parameters) and `SetSeeds`; both keep the results. `params::Compiled` (an expression read once, worked out with values by name).
+- Post: `fields::formula`; `paths.rs` (`across`, `trace`, `paths`, `seed_points`); VTU takes extra fields. Engine: `field(m, id)` with `f:` ids, `field_ranges(m)` with formulas, `paths`, `across`, values table groups "Plot lines" and "Particle paths", `vtu(m)`. Shell and bridge: `paths`, `across`.
+- Window: Results › Seed Line, Paths (on/off), Formula; Properties › Fields from formulas (add, change, show, remove) and seed lines with their particle count; paths drawn with equal-time dots and arrowheads; the flow across a line beside its chart and in the Results tree; formulas in Colour by, the field menu and the tree; help cards `paths` and `formulas`, `probes` updated.
+- Verification: 6 new rows (flow across a straight and a slanting line in the channel 4e-16 and 2e-15, across a slanting line in a round pipe 1e-15, particle time 1.2e-8, formula 2e-14, cylinder line 6.5e-6).
+- 13 new UI checks (255 in all). Checked in the real app: the Cylinder example with two seed lines, a line behind it and a total-pressure formula opens solved and draws them.
 
 ### 2026-12-17: Session 3, continued (0.1.13: adaptive refinement, boundary layers)
 - New container: npm packages, cargo-deny, xdotool and the GTK/WebKit libraries reinstalled; `~/.cargo/config.toml` now only `incremental = false` (the shared target folder is gone).
@@ -360,6 +372,8 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.2. Still owed for 0.1.3: the reference values against the original papers, which needs the papers or network access to them.
 
 ## 5. Known limits
+
+- Particle paths are for steady flow only (they are also streamlines). A particle that reaches a periodic edge ends there instead of re-entering at its partner. The flow across a line inside the fluid matches the flow in only to the discretization (Taylor–Hood conserves mass weakly), about 10⁻⁵ on the examples.
 
 - Axisymmetric models have no swirl (flow round the axis) yet; a developed (parabolic) inlet that does not touch the axis (an annulus) uses the plane two-wall parabola, not the annulus profile.
 

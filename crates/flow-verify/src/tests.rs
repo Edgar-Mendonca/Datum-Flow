@@ -170,3 +170,10 @@ fn layers_and_adaptive_refinement_meet_the_references() {
         assert_pass(&rows);
     }
 }
+
+#[test]
+fn lines_paths_and_formulas_meet_their_exact_answers() {
+    let rows = cases::lines_and_paths();
+    for r in &rows { println!("LINES {} | ref {} result {} err {:.2e} | {}", r.quantity, r.reference, r.result, r.error, r.note); }
+    assert_pass(&rows);
+}

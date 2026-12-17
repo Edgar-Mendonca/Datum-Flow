@@ -99,7 +99,10 @@ const fitRibbon = (el: HTMLElement) => {
 const examplesMenu = (): Item[] => (out()?.examples ?? []).filter(e => e.id !== "empty").map(e => ({ label: e.title, run: () => C.newModel(e.id) }));
 const templatesMenu = (): Item[] => (out()?.templates ?? []).map(t => ({ label: t.title, icon: "template", run: () => C.template(t.id) }));
 const TPL_ICON: Record<string, string> = { channel: "inlet", "cavity-100": "lid", step: "poly", cylinder: "hcircle", "heated-1e4": "heat" };
-const fieldMenu = (): Item[] => [["speed", "Speed"], ["pressure", "Pressure"], ["temperature", "Temperature"], ["vorticity", "Vorticity"], ["u", "Velocity x"], ["v", "Velocity y"], ["stream", "Stream function"], ["none", "None (outlines only)"]].map(([k, l]) => ({ label: l, on: out()?.m.view.field === k, off: k === "temperature" && !out()?.m.physics.heat, run: () => cmd("field", k) }));
+const fieldMenu = (): Item[] => [
+  ...[["speed", "Speed"], ["pressure", "Pressure"], ["temperature", "Temperature"], ["vorticity", "Vorticity"], ["u", "Velocity x"], ["v", "Velocity y"], ["stream", "Stream function"], ...(out()?.m.formulas ?? []).map(f => [`f:${f.name}`, f.name]), ["none", "None (outlines only)"]].map(([k, l]) => ({ label: l, on: out()?.m.view.field === k, off: k === "temperature" && !out()?.m.physics.heat, run: () => cmd("field", k) })),
+  { label: "Add a field from a formula…", run: () => cmd("formula") },
+];
 
 const Draw = () => <>
   <G l="Sketch" h="sketch"><B big i="sketch" l="Sketch" run={() => C.sketch()} title="Draw the flow region with dimensions and constraints; change a size and the region follows" /></G>
@@ -149,8 +152,8 @@ export const Ribbon = () => (
     </Show>
     <Show when={tab() === "results"}>
       <G l="Colour by" h="resultsfield"><B big i="contour" l="Field" dd={e => openMenu(e, fieldMenu())} /><S><B i="speed" l="Speed" run={() => cmd("field", "speed")} /><B i="pressure" l="Pressure" run={() => cmd("field", "pressure")} /><B i="temp" l="Temperature" off={!out()?.m.physics.heat} run={() => cmd("field", "temperature")} /></S><S><B i="vort" l="Vorticity" run={() => cmd("field", "vorticity")} /><B i="cmap" l="Colours…" run={() => C.go("results")} /></S></G>
-      <G l="On top" h="resultsfield"><B big i="stream" l="Streamlines" on={!!out()?.m.view.streamlines && !!out()?.has_results} run={() => cmd("streamlines")} /><B big i="arrows" l="Arrows" on={!!out()?.m.view.arrows && !!out()?.has_results} run={() => cmd("arrows")} /></G>
-      <G l="Measure" h="probes"><B big i="probe" l="Probe" run={() => cmd("probe")} title="Read the values at a point" /><B big i="lineplot" l="Line Plot" run={() => cmd("lineplot")} title="Graph a value along a line you draw" /><B big i="values" l="Values" run={() => cmd("values")} title="Flow rate, pressure drop, drag and lift, heat flow, Nusselt number" /></G>
+      <G l="On top" h="resultsfield"><B big i="stream" l="Streamlines" on={!!out()?.m.view.streamlines && !!out()?.has_results} run={() => cmd("streamlines")} /><B big i="arrows" l="Arrows" on={!!out()?.m.view.arrows && !!out()?.has_results} run={() => cmd("arrows")} /><B big i="paths" l="Paths" on={out()?.m.view.paths !== false && !!out()?.m.seeds?.length && !!out()?.has_results} run={() => cmd("paths")} title="Particle paths from the seed lines on or off" /></G>
+      <G l="Measure" h="probes"><B big i="probe" l="Probe" run={() => cmd("probe")} title="Read the values at a point" /><B big i="lineplot" l="Line Plot" run={() => cmd("lineplot")} title="Graph a value along a line you draw, and the flow across it" /><B big i="paths" l="Seed Line" run={() => cmd("seedline")} title="Draw a line particles start from: their paths follow the flow" /><B big i="formula" l="Formula" run={() => cmd("formula")} title="A new field from a formula over the solved ones" /><B big i="values" l="Values" run={() => cmd("values")} title="Flow rate, pressure drop, drag and lift, heat flow, Nusselt number" /></G>
       <G l="Export" h="export"><B big i="report" l="PDF Report" run={() => cmd("report")} /><S><B i="image" l="Picture (PNG)" run={C.picture} /><B i="csv" l="CSV" run={() => cmd("export_csv")} /><B i="export" l="VTU" run={() => cmd("export_vtu")} /></S></G>
     </Show>
     <Show when={tab() === "check"}>

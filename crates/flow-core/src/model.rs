@@ -627,6 +627,8 @@ pub struct View {
     pub map: String,
     pub arrows: bool,
     pub streamlines: bool,
+    /// Particle paths from the seed lines.
+    pub paths: bool,
     pub mesh: bool,
     /// Number of colour bands (0 = smooth).
     pub bands: u32,
@@ -635,9 +637,54 @@ pub struct View {
 }
 impl Default for View {
     fn default() -> Self {
-        View { field: "speed".into(), map: "viridis".into(), arrows: false, streamlines: true, mesh: false, bands: 0, ranges: Default::default() }
+        View { field: "speed".into(), map: "viridis".into(), arrows: false, streamlines: true, paths: true, mesh: false, bands: 0, ranges: Default::default() }
     }
 }
+
+/// A field worked out from the others by a formula, such as total pressure p + 0.5*rho*speed^2.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FieldFormula {
+    pub name: String,
+    pub expr: String,
+    /// The kind of unit it is shown in ("pressure", "speed", …; empty for a plain number).
+    pub kind: String,
+}
+
+/// The values a formula over the fields can use (SI units), and what each is.
+pub const FIELD_VARS: [(&str, &str); 12] = [
+    ("x", "position x (m)"),
+    ("y", "position y (m; the radius of a round body)"),
+    ("u", "velocity x (m/s)"),
+    ("v", "velocity y (m/s)"),
+    ("speed", "speed (m/s)"),
+    ("p", "pressure (Pa)"),
+    ("T", "temperature (K; only with heat)"),
+    ("vort", "vorticity (1/s)"),
+    ("rho", "the fluid's density (kg/m³)"),
+    ("mu", "the fluid's viscosity (Pa·s)"),
+    ("cp", "the fluid's specific heat (J/kg·K)"),
+    ("k", "the fluid's conductivity (W/m·K)"),
+];
+/// The kinds of unit a formula's field can be shown in.
+pub const FORMULA_KINDS: [&str; 10] = ["", "speed", "pressure", "temp", "dtemp", "vorticity", "stream", "flux", "density", "viscosity"];
+pub const MAX_FORMULAS: usize = 20;
+
+/// A seed line: particles start from `n` points evenly along it and follow the flow.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Seed {
+    pub name: String,
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    pub n: u32,
+}
+impl Default for Seed {
+    fn default() -> Self {
+        Seed { name: String::new(), a: [0.0; 2], b: [0.0, 1.0], n: 10 }
+    }
+}
+pub const MAX_SEED_POINTS: u32 = 200;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -657,6 +704,12 @@ pub struct Model {
     pub monitors: Vec<Monitor>,
     pub probes: Vec<Probe>,
     pub lines: Vec<Line>,
+    /// Fields worked out by formulas (shown after solving, like the solved fields).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub formulas: Vec<FieldFormula>,
+    /// Seed lines for particle paths.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub seeds: Vec<Seed>,
     pub view: View,
     /// The sketch the shapes were drawn with (the sketcher's own form, mm), kept so it opens
     /// again with its constraints and dimensions; none when the shapes were drawn directly.
@@ -671,7 +724,7 @@ impl Default for Model {
     fn default() -> Self {
         Model {
             name: "Untitled".into(), notes: String::new(), units: Units::SI, grid: 0.01, shapes: vec![], fluid: Fluid::default(), physics: Physics::default(),
-            boundaries: vec![], mesh: MeshSettings::default(), solver: SolverSettings::default(), monitors: vec![], probes: vec![], lines: vec![], view: View::default(), sketch: None, params: vec![], uses: vec![], sweep: Default::default(),
+            boundaries: vec![], mesh: MeshSettings::default(), solver: SolverSettings::default(), monitors: vec![], probes: vec![], lines: vec![], formulas: vec![], seeds: vec![], view: View::default(), sketch: None, params: vec![], uses: vec![], sweep: Default::default(),
         }
     }
 }
@@ -859,6 +912,15 @@ impl Model {
         self.probes.retain(|p| p.x.is_finite() && p.y.is_finite());
         self.lines.retain(|l| l.a.iter().chain(l.b.iter()).all(|v| v.is_finite()));
         for l in &mut self.lines { l.n = l.n.clamp(2, 5000); }
+        self.seeds.retain(|l| l.a.iter().chain(l.b.iter()).all(|v| v.is_finite()));
+        for l in &mut self.seeds { l.n = l.n.clamp(1, MAX_SEED_POINTS); }
+        if self.formulas.len() > MAX_FORMULAS {
+            self.formulas.truncate(MAX_FORMULAS);
+            notes.push(format!("Only the first {MAX_FORMULAS} field formulas were kept."));
+        }
+        for f in &mut self.formulas {
+            if !FORMULA_KINDS.contains(&f.kind.as_str()) { f.kind.clear(); }
+        }
         self.view.bands = self.view.bands.min(64);
         let before = self.view.ranges.len();
         self.view.ranges.retain(|k, r| k.len() < 40 && r[0].is_finite() && r[1].is_finite() && r[1] > r[0]);

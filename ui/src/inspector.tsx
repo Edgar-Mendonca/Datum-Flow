@@ -3,14 +3,18 @@
 import { For, Show, Switch, Match, JSX, createSignal, createMemo } from "solid-js";
 import { Geom, Pt, Shape, Boundary, Fluid, MeshSettings, SolverSettings, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, Layers, Adapt, AdaptCycle, Out, num, invoke, listen } from "./api";
 import { out, M, sel, setSel, act, fmt, toU, fromU, ulabel, toast, setTool, tool, pickFor, setPickFor, boundaryOf, shapeOf, edgeInfo, KIND_NAME, sameEdge, snapOn, setSnapOn, opts, saveOpts, setupOpen, setRunning, setOut, say } from "./store";
-import { Icon, Num, Pick, Check, Text, Seg, askText } from "./ui";
+import { Icon, Num, Pick, Check, Text, Seg, askText, Dialog, Row } from "./ui";
+import type { FieldFormula } from "./api";
+import { openDialog } from "./store";
 import { Help } from "./help";
-import { C, cmd } from "./cmds";
+import { C, cmd, wire } from "./cmds";
 import { edgeCount } from "./canvas";
 import { running, summary, arrowCount, setArrowCount, reloadSolved } from "./sim";
 import { MeshQuality, linePlot, askRange } from "./simui";
 /** The kind of unit of each field, for showing a range set by hand. */
 const FKIND: Record<string, string> = { speed: "speed", u: "speed", v: "speed", pressure: "pressure", temperature: "temp", vorticity: "vorticity", stream: "stream" };
+/** The kind of unit of a field, the formulas' included. */
+const kindOf = (id: string) => (id.startsWith("f:") ? (M().formulas ?? []).find(f => `f:${f.name}` === id)?.kind ?? "" : FKIND[id] ?? "ratio");
 
 const Sec = (p: { t: string; h?: string; children: JSX.Element; tools?: JSX.Element }) => <section class="isec"><h3>{p.t}{p.h && <Help k={p.h} />}<span class="grow" />{p.tools}</h3>{p.children}</section>;
 /** A label on the left, a control on the right. */
@@ -437,6 +441,34 @@ const SolverCard = () => {
 const FIELDS: [string, string][] = [["speed", "Speed"], ["pressure", "Pressure"], ["temperature", "Temperature"], ["vorticity", "Vorticity"], ["u", "Velocity x"], ["v", "Velocity y"], ["stream", "Stream function"], ["none", "None"]];
 const MAPS: [string, string][] = [["viridis", "Viridis"], ["inferno", "Inferno"], ["cividis", "Cividis"], ["diverging", "Blue to red (signed values)"]];
 const MON: [MonitorKind["type"], string][] = [["drag", "Drag on"], ["lift", "Lift on"], ["flow_rate", "Flow rate through"], ["pressure_drop", "Pressure drop from"], ["mean_temperature", "Mean temperature at"], ["heat_flow", "Heat flow from"], ["nusselt", "Nusselt number on"]];
+/** The kinds of unit a formula's field can be shown in (crates/flow-core/src/model.rs FORMULA_KINDS). */
+const FORMULA_KINDS: [string, string][] = [["", "A plain number"], ["speed", "Speed"], ["pressure", "Pressure"], ["temp", "Temperature"], ["dtemp", "Temperature difference"], ["vorticity", "Vorticity"], ["stream", "Stream function"], ["flux", "Heat flux"], ["density", "Density"], ["viscosity", "Viscosity"]];
+const FORMULA_VARS = "x, y (m) · u, v, speed (m/s) · p (Pa) · T (K, with heat) · vort (1/s) · rho, mu, cp, k (the fluid) · the parameters. sqrt, abs, sin, cos, exp, ln, min, max, pow, pi; all in SI units.";
+/** Add or change a field formula; the engine checks it and says what is wrong. */
+export const askFormula = (index: number | null) => openDialog(() => {
+  const list = () => M().formulas ?? [];
+  const was: FieldFormula = index === null ? { name: `Formula ${list().length + 1}`, expr: "p + 0.5*rho*speed^2", kind: "pressure" } : list()[index];
+  const [f, setF] = createSignal<FieldFormula>({ ...was });
+  const save = async () => {
+    const next = index === null ? [...list(), f()] : list().map((x, j) => (j === index ? f() : x));
+    const ok = await act({ op: "set_formulas", formulas: next });
+    if (ok) put(f().name);
+    return ok;
+  };
+  const put = (name: string) => { if (out()!.has_results) act({ op: "set_view", view: { ...M().view, field: `f:${name}` } }); };
+  return <Dialog title={index === null ? "A field from a formula" : `Change ${was.name}`} okText={index === null ? "Add" : "OK"} ok={save} help="formulas">
+    <div class="form">
+      <Row label="Name"><input data-formula="name" value={f().name} onInput={e => setF({ ...f(), name: e.currentTarget.value })} /></Row>
+      <Row label="Formula"><input data-formula="expr" class="mono" value={f().expr} onInput={e => setF({ ...f(), expr: e.currentTarget.value })} /></Row>
+      <Row label="Shown as"><Pick value={f().kind} set={k => setF({ ...f(), kind: k })} options={FORMULA_KINDS} /></Row>
+    </div>
+    <p class="muted">{FORMULA_VARS}</p>
+    <p class="muted">For example total pressure p + 0.5*rho*speed^2, the pressure coefficient (p − p₀)/(0.5 ρ U²) with parameters, or a local Reynolds number rho*speed*0.01/mu.</p>
+  </Dialog>;
+});
+
+wire("formula", () => askFormula(null));
+
 const ResultsCard = () => {
   const v = () => M().view, put = (x: Partial<View>) => act({ op: "set_view", view: { ...v(), ...x } });
   const [kind, setKind] = createSignal<MonitorKind["type"]>("drag");
@@ -451,14 +483,21 @@ const ResultsCard = () => {
   return <>
     <Sec t="Results" h="resultsfield">
       <Show when={!out()!.has_results}><Note>Not solved yet: Solve › Solve meshes and solves. What you choose here is kept with the model.</Note></Show>
-      <F l="Colour by"><Pick value={v().field} set={x => put({ field: x })} options={FIELDS.filter(f => f[0] !== "temperature" || M().physics.heat)} /></F>
+      <F l="Colour by"><Pick value={v().field} set={x => put({ field: x })} options={[...FIELDS.filter(f => f[0] !== "temperature" || M().physics.heat).slice(0, -1), ...(M().formulas ?? []).map(f => [`f:${f.name}`, f.name] as [string, string]), FIELDS[FIELDS.length - 1]]} /></F>
       <F l="Colour map" hint="Viridis, Inferno and Cividis read evenly from low to high, also in grey print and for colour-blind readers."><Pick value={v().map} set={x => put({ map: x })} options={MAPS} /></F>
       <F l="Bands" hint="Steps of colour instead of a smooth shade; 0 is smooth."><Num value={v().bands} min={0} sig={3} set={x => put({ bands: Math.round(x) })} /></F>
-      <F l="Range" hint="Automatic follows the field; a range set by hand is kept with the model, so several models can be compared in the same colours."><div class="irange"><span>{v().ranges?.[v().field] ? `${fmt(FKIND[v().field] ?? "ratio", v().ranges![v().field][0], 4)} to ${fmt(FKIND[v().field] ?? "ratio", v().ranges![v().field][1], 4)}` : "Automatic"}</span>
+      <F l="Range" hint="Automatic follows the field; a range set by hand is kept with the model, so several models can be compared in the same colours."><div class="irange"><span>{v().ranges?.[v().field] ? `${fmt(kindOf(v().field), v().ranges![v().field][0], 4)} to ${fmt(kindOf(v().field), v().ranges![v().field][1], 4)}` : "Automatic"}</span>
         <button class="btn sm" disabled={!out()!.has_results} onClick={askRange}>Set…</button><Show when={v().ranges?.[v().field]}><button class="btn sm" onClick={() => { const r = { ...v().ranges }; delete r[v().field]; put({ ranges: r }); }}>Auto</button></Show></div></F>
-      <F l="Show"><div class="checks"><Check label="Streamlines" value={v().streamlines} set={x => put({ streamlines: x })} /><Check label="Arrows" value={v().arrows} set={x => put({ arrows: x })} /><Check label="Mesh" value={v().mesh} set={x => put({ mesh: x })} /></div></F>
+      <F l="Show"><div class="checks"><Check label="Streamlines" value={v().streamlines} set={x => put({ streamlines: x })} /><Check label="Arrows" value={v().arrows} set={x => put({ arrows: x })} /><Check label="Particle paths" value={v().paths !== false} set={x => put({ paths: x })} /><Check label="Mesh" value={v().mesh} set={x => put({ mesh: x })} /></div></F>
       <Show when={v().arrows}><F l="Arrows" hint="About how many arrows are drawn over the region."><div class="slider"><span>few</span><input type="range" min="100" max="3000" step="100" value={arrowCount()} onChange={e => setArrowCount(+e.currentTarget.value)} /><span>many</span></div></F></Show>
-      <Show when={out()!.has_results}><div class="ibtns"><button class="btn sm" onClick={() => cmd("values")}>Values…</button><button class="btn sm" onClick={() => cmd("probe")}>Probe</button><button class="btn sm" onClick={() => cmd("lineplot")}>Line plot</button></div></Show>
+      <Show when={out()!.has_results}><div class="ibtns"><button class="btn sm" onClick={() => cmd("values")}>Values…</button><button class="btn sm" onClick={() => cmd("probe")}>Probe</button><button class="btn sm" onClick={() => cmd("lineplot")}>Line plot</button><button class="btn sm" onClick={() => cmd("seedline")}>Seed line</button></div></Show>
+    </Sec>
+    <Sec t="Fields from formulas" h="formulas">
+      <For each={M().formulas ?? []} fallback={<p class="muted">None. A formula makes a new field from the solved ones, such as total pressure p + 0.5*rho*speed^2; colour by it like any field.</p>}>{(f, i) =>
+        <div class="irow" data-formula-row={f.name}><Icon n="formula" /><span title="Double-click to change" onDblClick={() => askFormula(i())}>{f.name}</span><small class="mono">{f.expr}</small>
+          <Show when={out()!.has_results}><button class="btn sm" onClick={() => put({ field: `f:${f.name}` })}>Show</button></Show>
+          <button class="x" title="Remove this formula" onClick={() => act({ op: "set_formulas", formulas: (M().formulas ?? []).filter((_, j) => j !== i()) })}>×</button></div>}</For>
+      <div class="ibtns"><button class="btn sm" data-addformula onClick={() => askFormula(null)}>Add a formula…</button></div>
     </Sec>
     <Sec t="Monitors" h="values">
       <For each={M().monitors} fallback={<p class="muted">None. A monitor is a number watched while solving and listed with the results.</p>}>{(m, i) =>
@@ -471,7 +510,13 @@ const ResultsCard = () => {
     <Sec t="Probes and lines" h="probes">
       <For each={M().probes}>{(pr, i) => <div class="irow"><Icon n="probe" /><span title="Double-click to rename" onDblClick={async () => { const n = await askText("Rename the probe", "Name", pr.name); if (n !== null) act({ op: "set_probes", probes: M().probes.map((q, j) => (j === i() ? { ...q, name: n } : q)) }); }}>{pr.name || `Probe ${i() + 1}`}</span><small>{num(toU("len", pr.x), 4)}, {num(toU("len", pr.y), 4)} {ulabel("len")}</small><button class="x" title="Remove this probe" onClick={() => act({ op: "set_probes", probes: M().probes.filter((_, j) => j !== i()) })}>×</button></div>}</For>
       <For each={M().lines}>{(l, i) => <div class="irow"><Icon n="lineplot" /><span title="Click to plot; double-click to rename" onClick={() => out()!.has_results && linePlot(i())} onDblClick={async () => { const n = await askText("Rename the line", "Name", l.name); if (n !== null) act({ op: "set_lines", lines: M().lines.map((q, j) => (j === i() ? { ...q, name: n } : q)) }); }}>{l.name || `Line ${i() + 1}`}</span><small>{l.n} points</small><Show when={out()!.has_results}><button class="btn sm" onClick={() => linePlot(i())}>Plot</button></Show><button class="x" title="Remove this line" onClick={() => act({ op: "set_lines", lines: M().lines.filter((_, j) => j !== i()) })}>×</button></div>}</For>
-      <Show when={!M().probes.length && !M().lines.length}><p class="muted">None yet. Results › Probe and Line Plot place them in the view.</p></Show>
+      <For each={M().seeds ?? []}>{(l, i) => {
+        const seeds = () => M().seeds ?? [];
+        return <div class="irow" data-seed-row={i()}><Icon n="paths" /><span title="Double-click to rename" onDblClick={async () => { const n = await askText("Rename the seed line", "Name", l.name); if (n !== null) act({ op: "set_seeds", seeds: seeds().map((q, j) => (j === i() ? { ...q, name: n } : q)) }); }}>{l.name || `Seed line ${i() + 1}`}</span>
+          <Num value={l.n} min={1} sig={3} width={44} title="How many particles start along it (1 to 200)" set={x => act({ op: "set_seeds", seeds: seeds().map((q, j) => (j === i() ? { ...q, n: Math.round(x) } : q)) })} /><small>particles</small>
+          <button class="x" title="Remove this seed line" onClick={() => act({ op: "set_seeds", seeds: seeds().filter((_, j) => j !== i()) })}>×</button></div>;
+      }}</For>
+      <Show when={!M().probes.length && !M().lines.length && !(M().seeds ?? []).length}><p class="muted">None yet. Results › Probe, Line Plot and Seed Line place them in the view.</p></Show>
     </Sec>
   </>;
 };

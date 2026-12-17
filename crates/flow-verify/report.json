@@ -1,5 +1,5 @@
 {
-  "version": "0.1.13",
+  "version": "0.1.14",
   "date": "2026-12-17",
   "checks": [
     {
@@ -345,6 +345,96 @@
       "source": "exact (u = 6 U (y/H)(1 − y/H))",
       "confirmed": "exact",
       "note": "The Channel example with 6 boundary layers on each plate (1200 of its 1706 elements are layer elements).",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Flow across lines, particle paths, formulas",
+      "quantity": "Flow across a line straight across the channel (m³/s per metre depth)",
+      "reference": 0.0005,
+      "result": 0.0005000000000000002,
+      "error": 4.3368086899420177e-16,
+      "tolerance": 1e-10,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (mass is conserved: Q = U H)",
+      "confirmed": "exact",
+      "note": "The Channel example (plane Poiseuille flow); the line is drawn anywhere, not along element sides.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Flow across lines, particle paths, formulas",
+      "quantity": "Flow across a slanting line that sticks out of both plates",
+      "reference": 0.0005,
+      "result": 0.0004999999999999993,
+      "error": 1.5178830414797062e-15,
+      "tolerance": 1e-10,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (mass is conserved: Q = U H)",
+      "confirmed": "exact",
+      "note": "Only the part inside the fluid counts.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Flow across lines, particle paths, formulas",
+      "quantity": "Time for a particle a quarter of the way up to reach the outlet (s)",
+      "reference": 1.5999999999999999,
+      "result": 1.6000000195181585,
+      "error": 1.219884915304448e-8,
+      "tolerance": 1e-7,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (it moves at u(y) = 6 U (y/H)(1 − y/H))",
+      "confirmed": "exact",
+      "note": "Fourth-order Runge–Kutta steps of a fifth of an element (exact here, the velocity being constant along the path); the outlet is found by halving the last step, to about a billionth of a metre. It ended by \"left\" and drifted 1.4e-17 m across the flow.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Flow across lines, particle paths, formulas",
+      "quantity": "Largest value of the formula u − 6U(y/H)(1 − y/H), over the mean speed",
+      "reference": 0.0,
+      "result": 1.7763568394002505e-14,
+      "error": 1.7763568394002505e-14,
+      "tolerance": 1e-8,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (the profile is exact)",
+      "confirmed": "exact",
+      "note": "A formula over the fields with a parameter U, worked out at every node.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Flow across lines, particle paths, formulas",
+      "quantity": "Flow across a slanting line in a round pipe (m³/s)",
+      "reference": 2.4494703199770715e-7,
+      "result": 2.449470319977074e-7,
+      "error": 1.080632795826024e-15,
+      "tolerance": 1e-8,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (Q = π R⁴ Δp / (8 μ L))",
+      "confirmed": "exact",
+      "note": "Axisymmetric: the line sweeps a cone; the flow through it is 2π ∫ u·n r ds.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Flow across lines, particle paths, formulas",
+      "quantity": "Flow across a line behind the cylinder, over the flow in",
+      "reference": 1.0,
+      "result": 1.0000064993740367,
+      "error": 6.4993740367391695e-6,
+      "tolerance": 0.0001,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (mass is conserved)",
+      "confirmed": "exact",
+      "note": "The Cylinder example. Taylor–Hood elements conserve mass only weakly (on average against the pressure's shape functions), so across a line inside the fluid the flow matches to the discretization, not to round-off.",
       "steps": []
     },
     {
@@ -1525,15 +1615,15 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.1.12",
+      "case": "Compared with 0.1.13",
       "quantity": "Values unchanged since the last release, of those compared",
-      "reference": 75.0,
-      "result": 75.0,
+      "reference": 78.0,
+      "result": 78.0,
       "error": 0.0,
-      "tolerance": 75.0,
+      "tolerance": 78.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.1.12",
+      "source": "Datum Flow 0.1.13",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
@@ -1546,6 +1636,6 @@
     "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 801.0,
+  "seconds": 733.0,
   "machine": "4 threads, linux x86_64"
 }

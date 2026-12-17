@@ -136,15 +136,17 @@ fn bridge() {
                 })
             }
             "summary" => Ok(json!(if eng.revision == doc.revision { eng.summary() } else { None })),
-            "field" => eng.field(args["id"].as_str().unwrap_or(""), args["lines"].as_u64().unwrap_or(24) as usize).map(|v| json!(v)),
-            "field_ranges" => eng.field_ranges().map(|v| json!(v)),
+            "field" => eng.field(&doc.m, args["id"].as_str().unwrap_or(""), args["lines"].as_u64().unwrap_or(24) as usize).map(|v| json!(v)),
+            "field_ranges" => eng.field_ranges(&doc.m).map(|v| json!(v)),
+            "paths" => eng.paths(&doc.m).map(|v| json!(v)),
+            "across" => eng.across(&doc.m, args["index"].as_u64().unwrap_or(0) as usize).map(|v| json!(v)),
             "arrows" => eng.arrows(&doc.m, args["count"].as_u64().unwrap_or(400) as usize).map(|v| json!(v)),
             "probe" => eng.probe(args["x"].as_f64().unwrap_or(f64::NAN), args["y"].as_f64().unwrap_or(f64::NAN)).map(|v| json!(v)),
             "probes" => eng.probes(&doc.m).map(|v| json!(v)),
             "line" => eng.line(&doc.m, args["index"].as_u64().unwrap_or(0) as usize).map(|v| json!(v)),
             "values" => eng.values(&doc.m).map(|v| json!(v)),
             "export_text" => match args["what"].as_str().unwrap_or("") {
-                "vtu" => eng.vtu(),
+                "vtu" => eng.vtu(&doc.m),
                 "sweep" => table.as_ref().map(flow_cli::sweep::csv).ok_or_else(|| "Run a sweep first.".to_string()),
                 "probes" => eng.probes_csv(&doc.m),
                 "line" => eng.line_csv(&doc.m, args["index"].as_u64().unwrap_or(0) as usize),

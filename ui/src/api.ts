@@ -36,10 +36,14 @@ export type MonitorKind =
 export interface Monitor { name: string; kind: MonitorKind }
 export interface Probe { name: string; x: number; y: number }
 export interface Line { name: string; a: Pt; b: Pt; n: number }
-export interface View { field: string; map: string; arrows: boolean; streamlines: boolean; mesh: boolean; bands: number; ranges?: Record<string, [number, number]> }
+/** A field worked out by a formula over the solved fields (`kind` a unit kind, "" a plain number). */
+export interface FieldFormula { name: string; expr: string; kind: string }
+/** A seed line: `n` particles start evenly along it and follow the flow. */
+export interface Seed { name: string; a: Pt; b: Pt; n: number }
+export interface View { field: string; map: string; arrows: boolean; streamlines: boolean; paths?: boolean; mesh: boolean; bands: number; ranges?: Record<string, [number, number]> }
 export interface Model {
   name: string; notes: string; units: "SI" | "US"; grid: number; shapes: Shape[]; fluid: Fluid; physics: Physics; boundaries: Boundary[];
-  mesh: MeshSettings; solver: SolverSettings; monitors: Monitor[]; probes: Probe[]; lines: Line[]; view: View;
+  mesh: MeshSettings; solver: SolverSettings; monitors: Monitor[]; probes: Probe[]; lines: Line[]; formulas?: FieldFormula[]; seeds?: Seed[]; view: View;
   sketch?: unknown; params: Param[]; uses: Use[]; sweep: Sweep;
 }
 /** A named value (SI) that drives the model; `kind` is a unit kind ("" a plain number, "angle" radians). */
@@ -70,7 +74,7 @@ export type Op =
   | { op: "move_shape"; id: number; dx: number; dy: number } | { op: "remove_shape"; id: number } | { op: "name_edge"; shape: number; edge: number; name: string }
   | { op: "set_fluid"; fluid: Fluid } | { op: "set_physics"; physics: Physics } | { op: "set_boundary"; boundary: Boundary } | { op: "remove_boundary"; id: number } | { op: "wall_the_rest" }
   | { op: "set_mesh"; mesh: MeshSettings } | { op: "set_solver"; solver: SolverSettings } | { op: "set_monitors"; monitors: Monitor[] } | { op: "set_probes"; probes: Probe[] }
-  | { op: "set_lines"; lines: Line[] } | { op: "set_view"; view: View } | { op: "replace"; model: Model }
+  | { op: "set_lines"; lines: Line[] } | { op: "set_formulas"; formulas: FieldFormula[] } | { op: "set_seeds"; seeds: Seed[] } | { op: "set_view"; view: View } | { op: "replace"; model: Model }
   | { op: "set_params"; params: Param[]; uses: Use[] } | { op: "set_sweep"; sweep: Sweep };
 export interface Options { autosave: number; beta: boolean; theme: string; openLast: boolean; units: "SI" | "US"; snap: boolean; grid: boolean; map: string; paper: string; landscape: boolean; company: string; keepResults: boolean }
 

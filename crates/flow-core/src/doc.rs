@@ -39,6 +39,10 @@ pub enum Op {
     SetMonitors { monitors: Vec<Monitor> },
     SetProbes { probes: Vec<Probe> },
     SetLines { lines: Vec<Line> },
+    /// The fields worked out by formulas.
+    SetFormulas { formulas: Vec<FieldFormula> },
+    /// The seed lines of particle paths.
+    SetSeeds { seeds: Vec<Seed> },
     SetView { view: View },
     /// Replace the whole model (templates and examples).
     Replace { model: Box<Model> },
@@ -65,7 +69,7 @@ pub struct Doc {
 /// Which part of the model an edit touches: results stay valid after edits that only change how
 /// they are shown.
 pub fn keeps_results(op: &Op) -> bool {
-    matches!(op, Op::SetName { .. } | Op::SetNotes { .. } | Op::SetUnits { .. } | Op::SetGrid { .. } | Op::SetMonitors { .. } | Op::SetProbes { .. } | Op::SetLines { .. } | Op::SetView { .. } | Op::NameEdge { .. } | Op::SetSweep { .. })
+    matches!(op, Op::SetName { .. } | Op::SetNotes { .. } | Op::SetUnits { .. } | Op::SetGrid { .. } | Op::SetMonitors { .. } | Op::SetProbes { .. } | Op::SetLines { .. } | Op::SetFormulas { .. } | Op::SetSeeds { .. } | Op::SetView { .. } | Op::NameEdge { .. } | Op::SetSweep { .. })
 }
 
 impl Doc {
@@ -403,6 +407,30 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
                 if l.a == l.b { return Err("A plot line needs two different ends.".into()); }
             }
             m.lines = lines.into_iter().map(|l| Line { name: name(&l.name), ..l }).collect();
+        }
+        Op::SetFormulas { formulas } => {
+            if formulas.len() > MAX_FORMULAS { return Err(format!("A model can have at most {MAX_FORMULAS} field formulas.")); }
+            let vars: Vec<&str> = FIELD_VARS.iter().map(|v| v.0).collect();
+            let mut seen = std::collections::BTreeSet::new();
+            let mut out = vec![];
+            for f in formulas {
+                let n = name(&f.name);
+                if n.is_empty() { return Err("A field formula needs a name.".into()); }
+                if !seen.insert(n.to_lowercase()) { return Err(format!("Two field formulas are called \"{n}\"; give each its own name.")); }
+                if !FORMULA_KINDS.contains(&f.kind.as_str()) { return Err(format!("\"{}\" is not a kind of unit a formula can use.", f.kind)); }
+                crate::params::Compiled::new(&f.expr, &m.params, &vars).map_err(|e| format!("{n}: {e}"))?;
+                out.push(FieldFormula { name: n, ..f });
+            }
+            m.formulas = out;
+        }
+        Op::SetSeeds { seeds } => {
+            if seeds.len() > 50 { return Err("A model can have at most 50 seed lines.".into()); }
+            for l in &seeds {
+                finite(&[l.a[0], l.a[1], l.b[0], l.b[1]], "A seed line's ends")?;
+                if l.n == 0 || l.n > MAX_SEED_POINTS { return Err(format!("A seed line starts 1 to {MAX_SEED_POINTS} particles.")); }
+                if l.a == l.b && l.n > 1 { return Err("A seed line with more than one particle needs two different ends.".into()); }
+            }
+            m.seeds = seeds.into_iter().map(|l| Seed { name: name(&l.name), ..l }).collect();
         }
         Op::SetView { view } => m.view = view,
         Op::Replace { model } => *m = *model,

@@ -9,8 +9,8 @@ use flow_solve::State;
 use std::fmt::Write;
 
 /// The mesh and the solution as a VTU document: quadratic triangles with velocity, pressure,
-/// speed and (with heat) temperature at the points. SI units.
-pub fn vtu(mesh: &Mesh, s: &State) -> String {
+/// speed, (with heat) temperature and any `extra` fields (the model's formulas) at the points. SI units.
+pub fn vtu(mesh: &Mesh, s: &State, extra: &[(String, Vec<f64>)]) -> String {
     let (nn, ne) = (mesh.nodes.len(), mesh.tris.len());
     let p = crate::fields::pressure(mesh, s);
     let mut o = String::with_capacity(nn * 120 + ne * 60);
@@ -50,6 +50,10 @@ pub fn vtu(mesh: &Mesh, s: &State) -> String {
     scalar("pressure", &mut p.iter().copied());
     if !s.t.is_empty() {
         scalar("temperature", &mut s.t.iter().copied());
+    }
+    for (name, v) in extra {
+        let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '_' || c == '-' { c } else { '_' }).collect();
+        scalar(&safe, &mut v.iter().copied());
     }
     o.push_str("</PointData>\n</Piece>\n</UnstructuredGrid>\n</VTKFile>\n");
     o

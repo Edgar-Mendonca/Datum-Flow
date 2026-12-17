@@ -9,8 +9,8 @@ import { Help } from "./help";
 import { num, Fluid, invoke } from "./api";
 import { SweepPage } from "./params";
 import { issues, runChecks, genMesh, solve, mesh, summary, probeData, exportLine, exportProbes } from "./sim";
-import type { ValueRow, Report, Sample } from "./sim";
-import { ValuesTable, valuesTsv, LineChart, QUANT, ChecksPanel, VerTable, verSummary, verificationFlow, checkCount, checkBad } from "./simui";
+import type { ValueRow, Report, Sample, Across } from "./sim";
+import { ValuesTable, valuesTsv, LineChart, QUANT, AcrossNote, ChecksPanel, VerTable, verSummary, verificationFlow, checkCount, checkBad } from "./simui";
 import { setReportFlow } from "./print";
 import { setBackstage } from "./store";
 
@@ -86,6 +86,7 @@ const LineCard = (p: { index: number }) => {
   const l = () => M().lines[p.index];
   const key = () => out()?.has_results ? `${out()!.revision}|${p.index}|${JSON.stringify(l())}` : null;
   const [pts] = createResource(key, () => call<[number, Sample][]>("line", { index: p.index }));
+  const [cross] = createResource(key, () => call<Across>("across", { index: p.index }));
   const [q, setQ] = createSignal<keyof Sample>(M().physics.heat && M().view.field === "temperature" ? "temperature" : "speed");
   const meta = () => QUANT.find(x => x[0] === q())!;
   const data = () => (pts() ?? []).filter(x => x[1].inside && x[1][q()] !== null).map(x => ({ x: toU("len", x[0]), y: toU(meta()[2], x[1][q()] as number) }));
@@ -93,6 +94,7 @@ const LineCard = (p: { index: number }) => {
     <h3>{l()?.name || `Line ${p.index + 1}`}<span class="muted">from ({num(toU("len", l()?.a[0] ?? 0), 4)}, {num(toU("len", l()?.a[1] ?? 0), 4)}) to ({num(toU("len", l()?.b[0] ?? 0), 4)}, {num(toU("len", l()?.b[1] ?? 0), 4)}) {ulabel("len")}</span>
       <span class="grow" /><select onChange={e => setQ(e.currentTarget.value as keyof Sample)}><For each={QUANT.filter(x => x[0] !== "temperature" || M().physics.heat)}>{x => <option value={x[0]} selected={x[0] === q()}>{x[1]}</option>}</For></select>
       <button class="btn sm" onClick={() => exportLine(p.index)}>CSV</button></h3>
+    <AcrossNote a={cross()} />
     <LineChart cls="big" legend={false} name={`${l()?.name || "line"} ${meta()[1]}`} x={`Distance along the line (${ulabel("len")})`} y={`${meta()[1]}${ulabel(meta()[2]) ? ` (${ulabel(meta()[2])})` : ""}`} series={() => [{ label: meta()[1], data: data() }]} />
   </section>;
 };

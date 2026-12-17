@@ -416,6 +416,7 @@ pub fn quick() -> Vec<Check> {
     c.extend(viscosity_follows_temperature());
     c.extend(hagen_poiseuille());
     c.extend(layered_channel());
+    c.extend(lines_and_paths());
     c.extend(kovasznay(&[4, 8, 16]));
     c.extend(manufactured(&[8, 16, 32]));
     c.extend(cylinder());
@@ -863,4 +864,67 @@ pub fn adaptive_cylinder() -> Vec<Check> {
     let cd = r.values().drag_lift(6)[0] * 500.0;
     vec![row(3, case, "Drag coefficient after four cycles", 5.57953523384, cd, 1e-5, false, "Schäfer & Turek, the authors' later reference computation (ten digits)", SECONDARY,
         &format!("Started from a mesh three times coarser than the example's ({} elements after the fourth cycle). Uniform refinement of the example's mesh stays near 1e-5 up to 24 000 elements; adaptive refinement goes well below.", r.mesh.tris.len()))]
+}
+
+// ---------------------------------------------------------------- 0.1.14: more results
+
+/// Lines drawn anywhere and particle paths, where the answer is known: the flow across any line
+/// spanning a channel or a pipe is the flow through it; a particle in plane Poiseuille flow moves
+/// at u(y) along a straight line; a formula over the fields gives what it says.
+pub fn lines_and_paths() -> Vec<Check> {
+    use flow_post::paths::{across, trace};
+    let case = "Flow across lines, particle paths, formulas";
+    let mut m = examples::channel();
+    m.solver = tight();
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(1, case, e) };
+    let loc = r.locator();
+    let (h, l, um) = (0.01, 0.1, 0.05);
+    let q = |a: [f64; 2], b: [f64; 2], run: &Run, loc: &flow_post::Locator| {
+        let v = run.values();
+        across(&run.mesh, &run.solved.state, loc, &Line { name: String::new(), a, b, n: 2 }, run.m.physics.axisymmetric, v.scale(), 1.0, 0.0).flow
+    };
+    let src = "exact (mass is conserved: Q = U H)";
+    let mut rows = vec![
+        row(1, case, "Flow across a line straight across the channel (m³/s per metre depth)", um * h, q([0.043, 0.0], [0.043, h], &r, &loc), 1e-10, false, src, "exact", "The Channel example (plane Poiseuille flow); the line is drawn anywhere, not along element sides."),
+        row(1, case, "Flow across a slanting line that sticks out of both plates", um * h, q([0.02, -0.004], [0.07, 0.013], &r, &loc), 1e-10, false, src, "exact", "Only the part inside the fluid counts."),
+    ];
+    // A particle a quarter of the way up: u = 6 U (1/4)(3/4) = 1.125 U; it covers L − 0.01 m.
+    let y = h / 4.0;
+    let u = 6.0 * um * 0.25 * 0.75;
+    let p = trace(&r.mesh, &r.solved.state, &loc, [0.01, y], 1.5 * um);
+    let drift = p.points.iter().map(|x| (x[1] - y).abs()).fold(0.0, f64::max);
+    rows.push(row(1, case, "Time for a particle a quarter of the way up to reach the outlet (s)", (l - 0.01) / u, p.time, 1e-7, false, "exact (it moves at u(y) = 6 U (y/H)(1 − y/H))", "exact", &format!("Fourth-order Runge–Kutta steps of a fifth of an element (exact here, the velocity being constant along the path); the outlet is found by halving the last step, to about a billionth of a metre. It ended by \"{}\" and drifted {drift:.1e} m across the flow.", p.end)));
+    let formula = flow_post::fields::formula(&r.mesh, &r.solved.state, &m.fluid, &[flow_core::params::Param { name: "U".into(), value: um, ..Default::default() }], "u - 6*U*(y/0.01)*(1 - y/0.01)");
+    match formula {
+        Ok(f) => rows.push(row(1, case, "Largest value of the formula u − 6U(y/H)(1 − y/H), over the mean speed", 0.0, f.iter().fold(0.0f64, |a, x| a.max(x.abs())) / um, 1e-8, true, "exact (the profile is exact)", "exact", "A formula over the fields with a parameter U, worked out at every node.")),
+        Err(e) => rows.extend(failed(1, case, e)),
+    }
+    // Hagen–Poiseuille: a line across the round pipe carries π R⁴ Δp / (8 μ L).
+    let (pl, pr, dp) = (0.05, 0.005, 0.05);
+    let mut pm = pipe_model(case, pl, pr);
+    pm.boundaries = vec![
+        bnd(2, "In", 1, &[3], BcKind::Periodic { partner: 3, pressure_drop: -dp }, HeatBc::Insulated),
+        bnd(3, "Out", 1, &[1], BcKind::Periodic { partner: 2, pressure_drop: dp }, HeatBc::Insulated),
+        bnd(4, "Wall", 1, &[2], BcKind::Wall { u: [0.0; 2] }, HeatBc::Insulated),
+        bnd(5, "Axis", 1, &[0], BcKind::Symmetry, HeatBc::Insulated),
+    ];
+    pm.mesh.size = pr / 6.0;
+    match solve_model(&pm) {
+        Ok(rr) => {
+            let want = PI * pr.powi(4) * dp / (8.0 * pm.fluid.mu * pl);
+            rows.push(row(1, case, "Flow across a slanting line in a round pipe (m³/s)", want, q([0.012, 0.0], [0.031, pr], &rr, &rr.locator()), 1e-8, false, "exact (Q = π R⁴ Δp / (8 μ L))", "exact", "Axisymmetric: the line sweeps a cone; the flow through it is 2π ∫ u·n r ds."));
+        }
+        Err(e) => rows.extend(failed(1, case, e)),
+    }
+    // Past the cylinder (Re 20): a line behind it carries the flow in, to the weak mass balance.
+    let mut cm = examples::cylinder();
+    cm.solver = tight();
+    match solve_model(&cm) {
+        Ok(rc) => {
+            let (_, inflow) = rc.values().balance();
+            rows.push(row(1, case, "Flow across a line behind the cylinder, over the flow in", 1.0, q([0.6, 0.0], [0.6, 0.41], &rc, &rc.locator()) / inflow, 1e-4, false, "exact (mass is conserved)", "exact", "The Cylinder example. Taylor–Hood elements conserve mass only weakly (on average against the pressure's shape functions), so across a line inside the fluid the flow matches to the discretization, not to round-off."));
+        }
+        Err(e) => rows.extend(failed(1, case, e)),
+    }
+    rows
 }

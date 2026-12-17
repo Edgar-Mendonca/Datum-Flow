@@ -2,6 +2,7 @@ use flow_core::model::*;
 use flow_core::numbers::numbers;
 use flow_mesh::{check, Issue, Mesh, Quality};
 use flow_post::values::{along, arrows, monitor, sample, Sample, Values};
+use flow_post::paths::{self, Across, Path};
 use flow_post::{fields, Locator};
 use flow_core::pack;
 use flow_solve::{solve, Dofs, Row, Setup, Solved, SparseLu, State, Stats, Step};
@@ -32,9 +33,9 @@ pub struct MeshView {
 #[derive(Clone, Debug, Serialize)]
 pub struct NodalField {
     pub id: String,
-    pub name: &'static str,
+    pub name: String,
     /// Kind of unit ("speed", "pressure", "temp", …).
-    pub kind: &'static str,
+    pub kind: String,
     pub values: Vec<f32>,
     pub min: f64,
     pub max: f64,
@@ -45,9 +46,9 @@ pub struct NodalField {
 /// The smallest and largest value of one field (SI), for the results tree.
 #[derive(Clone, Debug, Serialize)]
 pub struct FieldRange {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub kind: &'static str,
+    pub id: String,
+    pub name: String,
+    pub kind: String,
     pub min: f64,
     pub max: f64,
 }
@@ -326,24 +327,58 @@ impl Engine {
         self.results.as_mut().expect("checked").psi = Some(p.clone());
         Ok(p)
     }
-    /// A field at every node. "stream" also brings the levels for `lines` streamlines.
-    pub fn field(&mut self, id: &str, lines: usize) -> R<NodalField> {
+    /// A formula's field at every node, by the formula's name.
+    fn formula<'m>(&self, m: &'m Model, name: &str) -> R<(Vec<f64>, &'m FieldFormula)> {
+        let (mesh, r) = self.need()?;
+        let f = m.formulas.iter().find(|f| f.name == name).ok_or("That field formula no longer exists.")?;
+        let v = fields::formula(mesh, &r.solved.state, &m.fluid, &m.params, &f.expr).map_err(|e| format!("{}: {e}", f.name))?;
+        Ok((v, f))
+    }
+    /// A field at every node. "stream" also brings the levels for `lines` streamlines; "f:name"
+    /// is the model's field formula of that name.
+    pub fn field(&mut self, m: &Model, id: &str, lines: usize) -> R<NodalField> {
+        if let Some(name) = id.strip_prefix("f:") {
+            let (v, f) = self.formula(m, name)?;
+            let [min, max] = fields::range(&v);
+            return Ok(NodalField { id: id.into(), name: f.name.clone(), kind: f.kind.clone(), levels: vec![], values: v.iter().map(|x| *x as f32).collect(), min, max });
+        }
         let psi = if id == "stream" { Some(self.psi()?) } else { None };
         let (mesh, r) = self.need()?;
         let (_, name, kind) = fields::FIELDS.iter().find(|f| f.0 == id).ok_or("That field does not exist.")?;
         let v = fields::nodal(mesh, &r.solved.state, id, psi.as_deref()).ok_or("This model has no temperature: turn heat on in Physics and solve again.")?;
         let [min, max] = fields::range(&v);
-        Ok(NodalField { id: id.into(), name, kind, levels: if id == "stream" { fields::stream_levels(&v, lines.clamp(1, 200)) } else { vec![] }, values: v.iter().map(|x| *x as f32).collect(), min, max })
+        Ok(NodalField { id: id.into(), name: name.to_string(), kind: kind.to_string(), levels: if id == "stream" { fields::stream_levels(&v, lines.clamp(1, 200)) } else { vec![] }, values: v.iter().map(|x| *x as f32).collect(), min, max })
     }
-    /// The smallest and largest value of every field there is (temperature only with heat).
-    pub fn field_ranges(&mut self) -> R<Vec<FieldRange>> {
+    /// The smallest and largest value of every field there is (temperature only with heat), then
+    /// the formulas' (a formula that cannot be worked out is left out).
+    pub fn field_ranges(&mut self, m: &Model) -> R<Vec<FieldRange>> {
         let psi = self.psi()?;
         let (mesh, r) = self.need()?;
-        Ok(fields::FIELDS.iter().filter_map(|(id, name, kind)| {
+        let mut out: Vec<FieldRange> = fields::FIELDS.iter().filter_map(|(id, name, kind)| {
             let v = fields::nodal(mesh, &r.solved.state, id, Some(&psi))?;
             let [min, max] = fields::range(&v);
-            Some(FieldRange { id, name, kind, min, max })
-        }).collect())
+            Some(FieldRange { id: id.to_string(), name: name.to_string(), kind: kind.to_string(), min, max })
+        }).collect();
+        for f in &m.formulas {
+            if let Ok((v, _)) = self.formula(m, &f.name) {
+                let [min, max] = fields::range(&v);
+                out.push(FieldRange { id: format!("f:{}", f.name), name: f.name.clone(), kind: f.kind.clone(), min, max });
+            }
+        }
+        Ok(out)
+    }
+    /// The particle paths from the model's seed lines.
+    pub fn paths(&self, m: &Model) -> R<Vec<Path>> {
+        let (mesh, r) = self.need()?;
+        let open = |b: u32| m.boundary(b).is_some_and(|b| matches!(b.kind, BcKind::Inlet { .. } | BcKind::Outlet { .. } | BcKind::PressureInlet { .. } | BcKind::Periodic { .. }));
+        Ok(paths::paths(mesh, &r.solved.state, &r.locator, &m.seeds, &open))
+    }
+    /// What crosses one of the model's plot lines.
+    pub fn across(&self, m: &Model, index: usize) -> R<Across> {
+        let (mesh, r) = self.need()?;
+        let l = m.lines.get(index).ok_or("That plot line no longer exists.")?;
+        let v = Values::new(m, mesh, &r.solved.state, &r.solved.residual, r.solved.dofs);
+        Ok(paths::across(mesh, &r.solved.state, &r.locator, l, m.physics.axisymmetric, v.scale(), m.fluid.rho * m.fluid.cp, m.physics.t_ref))
     }
     /// Velocity arrows on a grid of about `count` points: x, y, u, v.
     pub fn arrows(&self, m: &Model, count: usize) -> R<Vec<[f32; 4]>> {
@@ -406,6 +441,31 @@ impl Engine {
             row("Balances", "Heat conducted in through boundaries".into(), conducted, "power", "");
             row("Balances", "Heat carried out by the flow".into(), carried, "power", "should match the heat conducted in");
         }
+        for (i, l) in m.lines.iter().enumerate() {
+            let x = self.across(m, i)?;
+            let name = if l.name.is_empty() { format!("Line {}", i + 1) } else { l.name.clone() };
+            row("Plot lines", format!("{name}: flow across"), x.flow, "flow", "left to right, walking from its start to its end");
+            if heat {
+                row("Plot lines", format!("{name}: heat carried across"), x.heat, "power", "");
+                row("Plot lines", format!("{name}: mean temperature across"), x.temperature, "temp", "weighted by the flow");
+            }
+        }
+        if !m.seeds.is_empty() {
+            let all = self.paths(m)?;
+            for (i, sd) in m.seeds.iter().enumerate() {
+                let name = if sd.name.is_empty() { format!("Seed line {}", i + 1) } else { sd.name.clone() };
+                let mine: Vec<&Path> = all.iter().filter(|p| p.seed == i).collect();
+                let left: Vec<f64> = mine.iter().filter(|p| p.end == "left").map(|p| p.time).collect();
+                row("Particle paths", format!("{name}: particles that leave"), left.len() as f64, "", "through an inlet or outlet");
+                if !left.is_empty() {
+                    row("Particle paths", format!("{name}: shortest time to leave"), left.iter().copied().fold(f64::INFINITY, f64::min), "time", "");
+                    row("Particle paths", format!("{name}: mean time to leave"), left.iter().sum::<f64>() / left.len() as f64, "time", "");
+                    row("Particle paths", format!("{name}: longest time to leave"), left.iter().copied().fold(0.0, f64::max), "time", "");
+                }
+                let loops = mine.iter().filter(|p| p.end == "loop").count();
+                if loops > 0 { row("Particle paths", format!("{name}: particles going round a closed path"), loops as f64, "", "caught in a recirculation"); }
+            }
+        }
         let s = &r.solved.state;
         row("Extremes", "Largest speed".into(), s.u.iter().map(|u| u[0].hypot(u[1])).fold(0.0, f64::max), "speed", "");
         let pr = fields::range(&s.p);
@@ -418,9 +478,11 @@ impl Engine {
         }
         Ok(out)
     }
-    pub fn vtu(&self) -> R<String> {
+    /// The results as a VTU file, the model's formulas included.
+    pub fn vtu(&self, m: &Model) -> R<String> {
+        let extra: Vec<(String, Vec<f64>)> = m.formulas.iter().filter_map(|f| self.formula(m, &f.name).ok().map(|(v, _)| (f.name.clone(), v))).collect();
         let (mesh, r) = self.need()?;
-        Ok(flow_post::export::vtu(mesh, &r.solved.state))
+        Ok(flow_post::export::vtu(mesh, &r.solved.state, &extra))
     }
     pub fn probes_csv(&self, m: &Model) -> R<String> {
         let heat = self.need()?.1.solved.dofs.heat;
@@ -441,7 +503,7 @@ mod tests {
     fn a_session_meshes_checks_solves_and_reads_the_cylinder() {
         let m = examples::example("cylinder").unwrap();
         let mut e = Engine::default();
-        assert!(e.field("speed", 0).unwrap_err().contains("no results yet") && !e.has_mesh());
+        assert!(e.field(&m, "speed", 0).unwrap_err().contains("no results yet") && !e.has_mesh());
         let view = e.mesh(&m, 7).unwrap();
         assert!(view.tris.len() == 6 * view.quality.elements && view.nodes.len() == 2 * view.quality.nodes && view.edges.len() % 4 == 0 && e.revision == 7);
         assert_eq!(e.check(&m)[0].text, "Ready to solve.");
@@ -462,26 +524,50 @@ mod tests {
         assert!((dp - 0.1175).abs() < 0.0005, "{dp}");
         assert!(!e.probe(0.2, 0.2).unwrap().inside);
         // Fields, streamlines, arrows, lines and files.
-        let f = e.field("speed", 0).unwrap();
+        let f = e.field(&m, "speed", 0).unwrap();
         assert!(f.values.len() == view.quality.nodes && f.min == 0.0 && f.max > 0.3 && f.max < 0.45 && f.kind == "speed" && f.levels.is_empty());
-        let psi = e.field("stream", 20).unwrap();
+        let psi = e.field(&m, "stream", 20).unwrap();
         assert!(psi.levels.len() == 20 && (psi.max - psi.min - 0.2 * 0.41).abs() < 1e-3);
-        assert!(e.field("temperature", 0).unwrap_err().contains("no temperature") && e.field("nope", 0).is_err());
+        assert!(e.field(&m, "temperature", 0).unwrap_err().contains("no temperature") && e.field(&m, "nope", 0).is_err());
         // Every field's range at once: the same as one by one, and no temperature without heat.
-        let ranges = e.field_ranges().unwrap();
+        let ranges = e.field_ranges(&m).unwrap();
         assert!(ranges.len() == 6 && !ranges.iter().any(|r| r.id == "temperature"));
         let speed = ranges.iter().find(|r| r.id == "speed").unwrap();
         assert!(speed.min == f.min && speed.max == f.max && speed.kind == "speed");
         assert!(e.arrows(&m, 300).unwrap().len() > 200);
         assert_eq!(e.line(&m, 0).unwrap().len(), 201);
         assert!(e.line(&m, 9).is_err() && e.probes(&m).unwrap().len() == 2);
-        assert!(e.vtu().unwrap().contains("UnstructuredGrid") && e.probes_csv(&m).unwrap().lines().count() == 3 && e.line_csv(&m, 0).unwrap().lines().count() == 202);
+        assert!(e.vtu(&m).unwrap().contains("UnstructuredGrid") && e.probes_csv(&m).unwrap().lines().count() == 3 && e.line_csv(&m, 0).unwrap().lines().count() == 202);
         // Solving again resumes from the answer: one iteration.
         let again = e.solve_now(&m, 7, &mut |_| true).unwrap();
         assert!(again.converged && again.history.len() == 1);
         // A new mesh drops the results.
         e.mesh(&m, 8).unwrap();
         assert!(!e.has_results() && e.has_mesh());
+    }
+
+    #[test]
+    fn formulas_lines_and_seed_lines_reach_the_values_table_and_the_files() {
+        let mut m = examples::example("cylinder").unwrap();
+        m.formulas = vec![FieldFormula { name: "Total pressure".into(), expr: "p + 0.5*rho*speed^2".into(), kind: "pressure".into() }];
+        m.lines = vec![Line { name: "Behind".into(), a: [1.0, 0.0], b: [1.0, 0.41], n: 11 }];
+        m.seeds = vec![Seed { name: "Upstream".into(), a: [0.05, 0.05], b: [0.05, 0.36], n: 7 }];
+        let mut e = Engine::default();
+        e.solve_now(&m, 1, &mut |_| true).unwrap();
+        let f = e.field(&m, "f:Total pressure", 0).unwrap();
+        assert!(f.kind == "pressure" && f.name == "Total pressure" && f.max > 0.0 && f.values.len() == e.field(&m, "speed", 0).unwrap().values.len());
+        assert!(e.field(&m, "f:Gone", 0).unwrap_err().contains("no longer exists"));
+        assert!(e.field_ranges(&m).unwrap().iter().any(|r| r.id == "f:Total pressure" && r.kind == "pressure"));
+        assert!(e.vtu(&m).unwrap().contains("Name=\"Total pressure\""));
+        let rows = e.values(&m).unwrap();
+        let get = |name: &str| rows.iter().find(|r| r.name == name).unwrap_or_else(|| panic!("{name}")).value;
+        // The flow across a line behind the cylinder is the flow in (to the weak mass balance).
+        assert!((get("Behind: flow across") / get("Flow in") - 1.0).abs() < 1e-3, "{}", get("Behind: flow across"));
+        // Seven particles; none starts on a wall, so all reach the outlet, the slowest near the walls.
+        assert_eq!(get("Upstream: particles that leave"), 7.0);
+        assert!(get("Upstream: shortest time to leave") > 2.2 / 0.3 && get("Upstream: longest time to leave") > get("Upstream: mean time to leave"));
+        let p = e.paths(&m).unwrap();
+        assert!(p.len() == 7 && p.iter().all(|p| p.end == "left" && p.points.last().unwrap()[0] > 2.2 - 1e-6), "{:?}", p.iter().map(|p| (p.end, *p.points.last().unwrap())).collect::<Vec<_>>());
     }
 
     #[test]
@@ -595,7 +681,7 @@ mod tests {
         // Every number reads back the same: values, fields, the history.
         let (a, b) = (e.values(&m).unwrap(), f.values(&m2).unwrap());
         assert!(a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| x.name == y.name && (x.value == y.value || (x.value.is_nan() && y.value.is_nan()))));
-        assert_eq!(e.field("temperature", 0).unwrap().values, f.field("temperature", 0).unwrap().values);
+        assert_eq!(e.field(&m, "temperature", 0).unwrap().values, f.field(&m, "temperature", 0).unwrap().values);
         let (sa, sb) = (e.summary().unwrap(), f.summary().unwrap());
         assert!(sa.history == sb.history && sa.monitors == sb.monitors && sa.monitor_kinds == sb.monitor_kinds && sa.message == sb.message && sb.converged);
         assert_eq!(e.mesh_view().unwrap().angle, f.mesh_view().unwrap().angle);

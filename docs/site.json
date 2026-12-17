@@ -20,7 +20,7 @@
     },
     {
       "title": "See and check the results",
-      "text": "Contours, arrows and streamlines; probes and line plots; flow rate, pressure drop, forces and heat flow. Help › Verification shows how the solver compares with known answers."
+      "text": "Contours, arrows, streamlines and particle paths; probes and line plots with the flow across each line; fields from your own formulas; flow rate, pressure drop, forces and heat flow. Help › Verification shows how the solver compares with known answers."
     }
   ],
   "highlights": [
@@ -36,6 +36,7 @@
     "Automatic meshing with refinement at walls, corners and wakes, boundary layers, adaptive refinement from an error estimate, and a mesh quality report",
     "A setup check that refuses to solve and says why: no outlet, an edge with no boundary, a flow that is probably turbulent",
     "Contours, arrows and streamlines; probes and line plots; flow rate, pressure drop, drag and lift, heat flow and Nusselt number",
+    "Fields from your own formulas, the flow across any line you draw, and particle paths with the time they take",
     "Models open solved: the mesh and results are kept in the file, exactly",
     "Residuals and monitors plotted while it solves; stop and resume; plain advice when it does not converge",
     "PDF report, VTU for free viewers, CSV, PNG; DXF outlines in; a command-line tool",
@@ -49,17 +50,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.1.14",
-      "title": "More results",
-      "when": "Next",
-      "items": [
-        "Formulas over fields; the flow across any line; particle paths from a seed line"
-      ]
-    },
-    {
       "v": "0.1.15",
       "title": "Guide and tutorial",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "Help › Guide: a printable user guide with pictures of the real window",
         "Help › Tutorial: one example that uses every view, with a note on each"

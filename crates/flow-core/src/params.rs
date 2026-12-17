@@ -192,7 +192,7 @@ pub fn eval_at(expr: &str, params: &[Param], s: f64, at: [f64; 2]) -> Result<f64
 /// The value of an expression, with the parameters' values.
 pub fn eval(expr: &str, params: &[Param]) -> Result<f64, String> {
     let toks = lex(expr)?;
-    let mut p = Parser { t: &toks, i: 0, params };
+    let mut p = Parser { t: &toks, i: 0, params, vars: &[] };
     let v = p.sum()?;
     if p.i != toks.len() {
         return Err(format!("\"{expr}\" could not be read after \"{}\".", toks[..p.i].iter().map(Tok::text).collect::<String>()));
@@ -201,6 +201,30 @@ pub fn eval(expr: &str, params: &[Param]) -> Result<f64, String> {
         return Err(format!("\"{expr}\" is not a number (a division by zero?)."));
     }
     Ok(v)
+}
+
+/// An expression read once and worked out many times, with values by name (a formula over the
+/// fields is worked out at every node of the mesh).
+pub struct Compiled {
+    toks: Vec<Tok>,
+}
+impl Compiled {
+    /// Reads `expr`; every name must be one of `vars`, a parameter, or a word of expressions.
+    pub fn new(expr: &str, params: &[Param], vars: &[&str]) -> Result<Compiled, String> {
+        let c = Compiled { toks: lex(expr)? };
+        let probe: Vec<(&str, f64)> = vars.iter().map(|v| (*v, 1.0)).collect();
+        let mut p = Parser { t: &c.toks, i: 0, params, vars: &probe };
+        p.sum()?;
+        if p.i != c.toks.len() {
+            return Err(format!("\"{expr}\" could not be read after \"{}\".", c.toks[..p.i].iter().map(Tok::text).collect::<String>()));
+        }
+        Ok(c)
+    }
+    /// The value with these values by name (NaN where it is not a number, such as 1/0).
+    pub fn value(&self, params: &[Param], vars: &[(&str, f64)]) -> f64 {
+        let mut p = Parser { t: &self.toks, i: 0, params, vars };
+        p.sum().ok().filter(|v| v.is_finite()).unwrap_or(f64::NAN)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -268,6 +292,8 @@ struct Parser<'a> {
     t: &'a [Tok],
     i: usize,
     params: &'a [Param],
+    /// Values by name that come before the parameters (a formula's field values).
+    vars: &'a [(&'a str, f64)],
 }
 impl Parser<'_> {
     fn peek(&self) -> Option<&Tok> { self.t.get(self.i) }
@@ -350,7 +376,10 @@ impl Parser<'_> {
                     "min" => { let a = self.args(&n)?; two(a, f64::min) }
                     "max" => { let a = self.args(&n)?; two(a, f64::max) }
                     "pow" => { let a = self.args(&n)?; two(a, f64::powf) }
-                    _ => self.params.iter().find(|p| p.name == n).map(|p| p.value).ok_or_else(|| format!("There is no parameter called {n}.")),
+                    _ => match self.vars.iter().find(|v| v.0 == n) {
+                        Some(v) => Ok(v.1),
+                        None => self.params.iter().find(|p| p.name == n).map(|p| p.value).ok_or_else(|| if self.vars.is_empty() { format!("There is no parameter called {n}.") } else { format!("There is no parameter or field value called {n}.") }),
+                    },
                 }
             }
             Some(t) => Err(format!("\"{}\" is out of place.", t.text())),

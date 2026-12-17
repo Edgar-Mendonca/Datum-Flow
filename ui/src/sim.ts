@@ -17,6 +17,10 @@ export interface Issue { level: "error" | "warning" | "ok"; text: string; fix: s
 export interface Sample { x: number; y: number; u: number; v: number; speed: number; pressure: number; temperature: number | null; vorticity: number; inside: boolean }
 export interface ValueRow { group: string; name: string; value: number; kind: string; note: string }
 export interface Check { tier: number; case: string; quantity: string; reference: number; result: number; error: number; tolerance: number; absolute: boolean; pass: boolean; source: string; confirmed: string; note: string; steps: [number, number][] }
+/** One particle's path: x, y and time (s) at about two points per element, and how it ended. */
+export interface Path { seed: number; points: [number, number, number][]; end: "left" | "wall" | "loop" | "stopped" | "outside" | "limit"; time: number; length: number }
+/** What crosses a plot line, left to right walking from its start (SI; NaN → null without heat). */
+export interface Across { flow: number; heat: number | null; temperature: number | null; wet: number }
 export interface Report { version: string; date: string; checks: Check[]; not_verified: string[]; seconds: number; machine: string }
 
 export const [mesh, setMesh] = createSignal<MeshView | null>(null);
@@ -29,6 +33,7 @@ export const [stream, setStream] = createSignal<NodalField | null>(null);
 export const [arrowData, setArrowData] = createSignal<number[][]>([]);
 export const [arrowCount, setArrowCount] = createSignal(500);
 export const [probeData, setProbeData] = createSignal<[string, Sample][]>([]);
+export const [pathData, setPathData] = createSignal<Path[]>([]);
 /** A solve is running; its residual rows and monitor values so far. */
 export const [rows, setRows] = createSignal<ResRow[]>([]);
 export const [monValues, setMonValues] = createSignal<number[][]>([]);
@@ -36,8 +41,8 @@ export const [monNames, setMonNames] = createSignal<string[]>([]);
 export const [summary, setSummary] = createSignal<Summary | null>(null);
 /** The values under the pointer, for the status bar. */
 export const [hoverSample, setHoverSample] = createSignal<Sample | null>(null);
-/** What the next clicks in the view place: a probe, or the two ends of a plot line. */
-export const [placing, setPlacing] = createSignal<"probe" | "line" | null>(null);
+/** What the next clicks in the view place: a probe, or the two ends of a plot line or a seed line. */
+export const [placing, setPlacing] = createSignal<"probe" | "line" | "seed" | null>(null);
 export const [lineStart, setLineStart] = createSignal<Pt | null>(null);
 export const [lineEnd, setLineEnd] = createSignal<Pt | null>(null);
 
@@ -112,29 +117,33 @@ let loaded = "";
 const loadResults = async (force = false) => {
   const o = out();
   if (!o?.has_results) return;
-  const v = o.m.view, key = `${o.revision}|${v.field}|${v.streamlines}|${v.arrows}|${arrowCount()}|${JSON.stringify(o.m.probes)}`;
+  const v = o.m.view, seeds = JSON.stringify(v.paths === false ? [] : o.m.seeds ?? []);
+  const key = [o.revision, v.field, v.streamlines, v.arrows, arrowCount(), JSON.stringify(o.m.probes), seeds, JSON.stringify(o.m.formulas ?? [])].join("\u0001");
   if (!force && key === loaded) return;
   const was = force ? "" : loaded;
   loaded = key;
-  const part = (i: number) => was.split("|")[i];
-  const id = v.field === "temperature" && !o.m.physics.heat ? "speed" : v.field;
+  const part = (i: number) => was.split("\u0001")[i];
+  const gone = v.field.startsWith("f:") && !(o.m.formulas ?? []).some(f => `f:${f.name}` === v.field);
+  const id = (v.field === "temperature" && !o.m.physics.heat) || gone ? "speed" : v.field;
   if (id === "none") setField(null);
-  else if (force || field()?.id !== id) { const f = await call<NodalField>("field", { id, lines: 28 }); setField(f ?? null); }
+  else if (force || field()?.id !== id || (id.startsWith("f:") && part(7) !== key.split("\u0001")[7])) { const f = await call<NodalField>("field", { id, lines: 28 }); setField(f ?? null); }
   if (!v.streamlines) setStream(null);
   else if (force || !stream()) { const f = await call<NodalField>("field", { id: "stream", lines: 28 }); setStream(f ?? null); }
   if (!v.arrows) setArrowData([]);
   else if (force || !arrowData().length || part(4) !== String(arrowCount())) setArrowData((await call<number[][]>("arrows", { count: arrowCount() })) ?? []);
   if (!o.m.probes.length) setProbeData([]);
   else if (force || part(5) !== JSON.stringify(o.m.probes)) setProbeData((await call<[string, Sample][]>("probes")) ?? []);
+  if (seeds === "[]") setPathData([]);
+  else if (force || part(6) !== seeds) setPathData((await call<Path[]>("paths")) ?? []);
   redraw();
 };
-const clearResults = () => { loaded = ""; setField(null); setStream(null); setArrowData([]); setProbeData([]); setHoverSample(null); };
+const clearResults = () => { loaded = ""; setField(null); setStream(null); setArrowData([]); setProbeData([]); setPathData([]); setHoverSample(null); };
 
 export const setView = (x: Partial<View>) => act({ op: "set_view", view: { ...M().view, ...x } });
-const pickField = (id: unknown) => { if (!needResults()) return; if (id === "temperature" && !M().physics.heat) return toast("This model has no temperature: turn heat on in Physics and solve again."); setView({ field: String(id) }); };
+const pickField = (id: unknown) => { if (!needResults()) return; if (String(id).startsWith("f:") && !(M().formulas ?? []).some(f => `f:${f.name}` === id)) return toast("That field formula no longer exists."); if (id === "temperature" && !M().physics.heat) return toast("This model has no temperature: turn heat on in Physics and solve again."); setView({ field: String(id) }); };
 
-// ---------- probes and plot lines
-export const place = (what: "probe" | "line") => {
+// ---------- probes, plot lines and seed lines
+export const place = (what: "probe" | "line" | "seed") => {
   if (!needResults()) return;
   setTool("select"); setPickFor(null); setLineStart(null); setLineEnd(null);
   setPlacing(placing() === what ? null : what);
@@ -142,13 +151,16 @@ export const place = (what: "probe" | "line") => {
 const hook = (w: Pt, _e: MouseEvent, phase: "down" | "move" | "up") => {
   const mode = placing();
   if (!mode) return false;
-  if (phase === "move") { if (mode === "line" && lineStart()) { setLineEnd(w); redraw(); } return false; }
+  if (phase === "move") { if (mode !== "probe" && lineStart()) { setLineEnd(w); redraw(); } return false; }
   if (phase !== "down") return true;
   if (mode === "probe") act({ op: "set_probes", probes: [...M().probes, { name: `Probe ${M().probes.length + 1}`, x: w[0], y: w[1] }] });
   else if (!lineStart()) { setLineStart(w); setLineEnd(w); }
   else {
     const a = lineStart()!; setLineStart(null); setLineEnd(null); setPlacing(null);
-    if (Math.hypot(w[0] - a[0], w[1] - a[1]) > 0) act({ op: "set_lines", lines: [...M().lines, { name: `Line ${M().lines.length + 1}`, a, b: w, n: 201 }] }).then(ok => { if (ok) ui.linePlot?.(M().lines.length - 1); });
+    if (!(Math.hypot(w[0] - a[0], w[1] - a[1]) > 0)) return true;
+    const seeds = M().seeds ?? [];
+    if (mode === "seed") act({ op: "set_seeds", seeds: [...seeds, { name: `Seed line ${seeds.length + 1}`, a, b: w, n: 20 }] }).then(ok => { if (ok) { if (M().view.paths === false) setView({ paths: true }); toast("Particles start from 20 points along the seed line; change how many in Properties.", true); } });
+    else act({ op: "set_lines", lines: [...M().lines, { name: `Line ${M().lines.length + 1}`, a, b: w, n: 201 }] }).then(ok => { if (ok) ui.linePlot?.(M().lines.length - 1); });
   }
   return true;
 };
@@ -168,7 +180,8 @@ export const initSim = () => {
   wire("field", pickField);
   wire("streamlines", () => { if (needResults()) setView({ streamlines: !M().view.streamlines }); });
   wire("arrows", () => { if (needResults()) setView({ arrows: !M().view.arrows }); });
-  wire("probe", () => place("probe")); wire("lineplot", () => place("line"));
+  wire("probe", () => place("probe")); wire("lineplot", () => place("line")); wire("seedline", () => place("seed"));
+  wire("paths", () => { if (needResults()) setView({ paths: M().view.paths === false }); });
   wire("export_vtu", exportVtu);
   addEventListener("keydown", e => { if (e.key === "Escape" && placing()) { setPlacing(null); setLineStart(null); setLineEnd(null); redraw(); } });
   createEffect(() => setClickHook(placing() ? hook : null));
@@ -193,7 +206,7 @@ export const initSim = () => {
     if (model !== lastModel) { lastModel = model; setIssues(null); }
     else if (untrack(issues) && !untrack(running)) runChecks(false);
   }, { defer: true }));
-  createEffect(() => { const o = out(); arrowCount(); if (o?.has_results) { JSON.stringify(o.m.view); JSON.stringify(o.m.probes); loadResults(); } });
+  createEffect(() => { const o = out(); arrowCount(); if (o?.has_results) { JSON.stringify(o.m.view); JSON.stringify(o.m.probes); JSON.stringify(o.m.seeds); JSON.stringify(o.m.formulas); loadResults(); } });
 };
 
 /** Fetch the mesh and the solve's summary again (after adaptive refinement put new ones in). */

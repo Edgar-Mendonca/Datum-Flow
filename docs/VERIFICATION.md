@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.1.13**, run on 2026-12-17 (4 threads, linux x86_64; 801 s). **79 of 79 checks pass**.
+Version **0.1.14**, run on 2026-12-17 (4 threads, linux x86_64; 733 s). **85 of 85 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -40,6 +40,12 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Hagen–Poiseuille flow in a round pipe | Flow through the pipe (m³/s) | 2.44947031998e-7 | 2.44947e-7 | 2.2e-16 | 1.0e-8 | **PASS** | exact (u = Δp (R² − r²) / (4 μ L), Q = π R⁴ Δp / (8 μ L)) |
 | Hagen–Poiseuille flow in a round pipe | Pressure drop inlet to outlet (Pa), developed inlet | 0.16032 | 0.16032 | 1.7e-16 | 1.0e-8 | **PASS** | exact (Δp = 8 μ U L / R²) |
 | Plane Poiseuille flow, boundary layers | Largest error of the velocity, over the mean speed | 0 | 4.083506e-14 | 4.1e-14 abs | 1.0e-8 abs | **PASS** | exact (u = 6 U (y/H)(1 − y/H)) |
+| Flow across lines, particle paths, formulas | Flow across a line straight across the channel (m³/s per metre depth) | 0.0005 | 0.0005 | 4.3e-16 | 1.0e-10 | **PASS** | exact (mass is conserved: Q = U H) |
+| Flow across lines, particle paths, formulas | Flow across a slanting line that sticks out of both plates | 0.0005 | 0.0005 | 1.5e-15 | 1.0e-10 | **PASS** | exact (mass is conserved: Q = U H) |
+| Flow across lines, particle paths, formulas | Time for a particle a quarter of the way up to reach the outlet (s) | 1.6 | 1.6 | 1.2e-8 | 1.0e-7 | **PASS** | exact (it moves at u(y) = 6 U (y/H)(1 − y/H)) |
+| Flow across lines, particle paths, formulas | Largest value of the formula u − 6U(y/H)(1 − y/H), over the mean speed | 0 | 1.776357e-14 | 1.8e-14 abs | 1.0e-8 abs | **PASS** | exact (the profile is exact) |
+| Flow across lines, particle paths, formulas | Flow across a slanting line in a round pipe (m³/s) | 2.44947031998e-7 | 2.44947e-7 | 1.1e-15 | 1.0e-8 | **PASS** | exact (Q = π R⁴ Δp / (8 μ L)) |
+| Flow across lines, particle paths, formulas | Flow across a line behind the cylinder, over the flow in | 1 | 1.000006 | 6.5e-6 | 1.0e-4 | **PASS** | exact (mass is conserved) |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
 
 Notes:
@@ -64,6 +70,12 @@ Notes:
 - **Hagen–Poiseuille flow in a round pipe: Flow through the pipe (m³/s).** Through the whole round section (2π ∫ u r dr).
 - **Hagen–Poiseuille flow in a round pipe: Pressure drop inlet to outlet (Pa), developed inlet.** The developed profile 2U (1 − (r/R)²) at the inlet, U = 1 cm/s.
 - **Plane Poiseuille flow, boundary layers: Largest error of the velocity, over the mean speed.** The Channel example with 6 boundary layers on each plate (1200 of its 1706 elements are layer elements).
+- **Flow across lines, particle paths, formulas: Flow across a line straight across the channel (m³/s per metre depth).** The Channel example (plane Poiseuille flow); the line is drawn anywhere, not along element sides.
+- **Flow across lines, particle paths, formulas: Flow across a slanting line that sticks out of both plates.** Only the part inside the fluid counts.
+- **Flow across lines, particle paths, formulas: Time for a particle a quarter of the way up to reach the outlet (s).** Fourth-order Runge–Kutta steps of a fifth of an element (exact here, the velocity being constant along the path); the outlet is found by halving the last step, to about a billionth of a metre. It ended by "left" and drifted 1.4e-17 m across the flow.
+- **Flow across lines, particle paths, formulas: Largest value of the formula u − 6U(y/H)(1 − y/H), over the mean speed.** A formula over the fields with a parameter U, worked out at every node.
+- **Flow across lines, particle paths, formulas: Flow across a slanting line in a round pipe (m³/s).** Axisymmetric: the line sweeps a cone; the flow through it is 2π ∫ u·n r ds.
+- **Flow across lines, particle paths, formulas: Flow across a line behind the cylinder, over the flow in.** The Cylinder example. Taylor–Hood elements conserve mass only weakly (on average against the pressure's shape functions), so across a line inside the fluid the flow matches to the discretization, not to round-off.
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
 
 ## 2. Order of accuracy
@@ -199,11 +211,11 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.1.12 | Values unchanged since the last release, of those compared | 75 | 75 | 0 abs | 7.5e1 abs | **PASS** | Datum Flow 0.1.12 |
+| Compared with 0.1.13 | Values unchanged since the last release, of those compared | 78 | 78 | 0 abs | 7.8e1 abs | **PASS** | Datum Flow 0.1.13 |
 
 Notes:
 
-- **Compared with 0.1.12: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.1.13: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 
