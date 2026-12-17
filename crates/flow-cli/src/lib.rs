@@ -6,4 +6,5 @@ pub mod cli;
 pub mod engine;
 pub mod sketch;
 pub mod sweep;
+pub mod adapt;
 pub use engine::{Engine, Job, Progress};

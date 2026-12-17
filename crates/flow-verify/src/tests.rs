@@ -156,3 +156,17 @@ fn pipes_meet_shah_and_london() {
         assert_pass(&rows);
     }
 }
+
+#[test]
+fn a_layered_mesh_keeps_poiseuille_flow_exact() {
+    assert_pass(&cases::layered_channel());
+}
+
+#[test]
+#[ignore = "a minute and a half in release mode: layers on the heated cavity, the adaptive cylinder"]
+fn layers_and_adaptive_refinement_meet_the_references() {
+    for rows in [cases::layered_heated(), cases::adaptive_cylinder()] {
+        for r in &rows { println!("NEW {} | ref {} result {} err {:.2e} | {}", r.quantity, r.reference, r.result, r.error, r.note); }
+        assert_pass(&rows);
+    }
+}

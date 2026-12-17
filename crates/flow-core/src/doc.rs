@@ -370,6 +370,15 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
             if mesh.size < 0.0 { return Err("The element size cannot be negative (0 means automatic).".into()); }
             if mesh.refine.iter().any(|r| !(r.size.is_finite() && r.size > 0.0)) { return Err("A local element size must be above zero.".into()); }
             if mesh.refine.len() > 500 { return Err("A model can have at most 500 local mesh sizes.".into()); }
+            finite(&[mesh.layers.first, mesh.layers.growth], "Every boundary-layer setting")?;
+            if mesh.layers.count > 30 { return Err("At most 30 boundary layers.".into()); }
+            if mesh.layers.first < 0.0 { return Err("The first layer's thickness cannot be negative (0 means automatic).".into()); }
+            if !(1.0..=3.0).contains(&mesh.layers.growth) { return Err("Each layer may grow by a factor from 1 to 3.".into()); }
+            finite(&[mesh.adapt.tol], "The adaptive refinement's tolerance")?;
+            if !(1e-6..=0.5).contains(&mesh.adapt.tol) { return Err("The tolerance must be from 0.000001 to 0.5 (a share: 0.002 is 0.2%).".into()); }
+            if !(1..=12).contains(&mesh.adapt.cycles) { return Err("Adaptive refinement runs from 1 to 12 cycles.".into()); }
+            if !(1000..=MAX_ADAPT_ELEMENTS).contains(&mesh.adapt.max_elements) { return Err(format!("The most elements must be from 1000 to {MAX_ADAPT_ELEMENTS}.")); }
+            if mesh.adapted.len() > 100_000 || !mesh.adapted.iter().all(|p| p.iter().all(|v| v.is_finite()) && p[2] > 0.0) { return Err("The adapted mesh sizes cannot be used.".into()); }
             m.mesh = mesh;
         }
         Op::SetSolver { solver } => {

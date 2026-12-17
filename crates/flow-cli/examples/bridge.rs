@@ -121,6 +121,20 @@ fn bridge() {
                 })
             }
             "sweep_table" => Ok(json!(table)),
+            // Adaptive refinement's worker thread and its events, in one answer (as "solve").
+            "adapt" => {
+                let mut progress = vec![];
+                let r = flow_cli::adapt::run(&doc.m, &mut |p| { if p.done.is_some() { progress.push(json!(p)); } true });
+                Ok(match r {
+                    Ok(o) => {
+                        doc.apply(Op::SetMesh { mesh: o.model.mesh.clone() })?;
+                        eng = o.engine;
+                        eng.revision = doc.revision;
+                        json!({ "progress": progress, "done": { "cycles": o.cycles, "message": o.message, "converged": o.converged, "out": state(&doc, &path, saved, &notes, &eng) } })
+                    }
+                    Err(e) => json!({ "progress": progress, "done": { "error": e, "out": state(&doc, &path, saved, &notes, &eng) } }),
+                })
+            }
             "summary" => Ok(json!(if eng.revision == doc.revision { eng.summary() } else { None })),
             "field" => eng.field(args["id"].as_str().unwrap_or(""), args["lines"].as_u64().unwrap_or(24) as usize).map(|v| json!(v)),
             "field_ranges" => eng.field_ranges().map(|v| json!(v)),

@@ -8,7 +8,7 @@ export { running };
 import { wire } from "./cmds";
 import { setClickHook, redraw } from "./canvas";
 
-export interface Quality { elements: number; nodes: number; unknowns: number; min_angle: number; good: number; angle_bands: number[]; max_ratio: number; edges: number[]; worst: { element: number; at: Pt; angle: number }[] }
+export interface Quality { elements: number; nodes: number; unknowns: number; min_angle: number; good: number; angle_bands: number[]; max_ratio: number; edges: number[]; worst: { element: number; at: Pt; angle: number }[]; stretched?: number }
 export interface MeshView { nodes: number[]; nv: number; tris: number[]; edges: number[]; angle: number[]; quality: Quality; size: number; seconds: number }
 export interface NodalField { id: string; name: string; kind: string; values: (number | null)[]; min: number; max: number; levels: number[] }
 export interface ResRow { iter: number; kind: string; load: number; momentum: number; continuity: number; energy: number }
@@ -194,6 +194,14 @@ export const initSim = () => {
     else if (untrack(issues) && !untrack(running)) runChecks(false);
   }, { defer: true }));
   createEffect(() => { const o = out(); arrowCount(); if (o?.has_results) { JSON.stringify(o.m.view); JSON.stringify(o.m.probes); loadResults(); } });
+};
+
+/** Fetch the mesh and the solve's summary again (after adaptive refinement put new ones in). */
+export const reloadSolved = async () => {
+  const v = await call<MeshView | null>("mesh_view");
+  if (v) setMesh(v);
+  const s = await call<Summary | null>("summary");
+  if (s) { setSummary(s); setRows(s.history); setMonValues(s.monitors); setMonNames(s.monitor_names); }
 };
 
 /** The value under the pointer, asked for at most ten times a second. */

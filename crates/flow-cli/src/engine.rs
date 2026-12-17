@@ -300,6 +300,17 @@ impl Engine {
         Ok(())
     }
 
+    /// The element sizes adaptive refinement asks for after this solve (see
+    /// `fields::adapted_sizes`): from the estimated error of the velocity, and of the temperature
+    /// when the temperature drives the flow.
+    pub fn adapted_sizes(&self, m: &Model, share: f64) -> R<Vec<[f64; 3]>> {
+        let (mesh, r) = self.need()?;
+        let s = &r.solved.state;
+        let umax = s.u.iter().map(|u| u[0].hypot(u[1])).fold(0.0, f64::max).max(1e-300);
+        let t_scale = (m.physics.heat && !s.t.is_empty()).then(|| { let [lo, hi] = fields::range(&s.t); (hi - lo).max(1e-9) });
+        let eta = fields::kelly(mesh, s, umax, t_scale);
+        Ok(fields::adapted_sizes(mesh, &eta, share))
+    }
     fn need(&self) -> R<(&Mesh, &Results)> {
         match (&self.mesh, &self.results) {
             (Some(m), Some(r)) => Ok((&m.0, r)),

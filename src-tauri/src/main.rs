@@ -348,6 +348,45 @@ fn targets(st: State<St>) -> Vec<flow_core::params::Target> {
     flow_cli::sweep::targets(&st.lock().doc.m)
 }
 
+/// Run adaptive refinement on a worker thread: "adapt-progress" after each iteration and cycle,
+/// "adapt-done" with the cycles and the new state. The model takes the last mesh's sizes (one
+/// undo step) and keeps its mesh and results. Solve › Stop (solve_stop) stops it.
+#[tauri::command]
+fn adapt_start(app: AppHandle, st: State<St>) -> R<()> {
+    let mut a = st.lock();
+    if a.stop.is_some() {
+        return Err("A solve is already running.".into());
+    }
+    let m = a.doc.m.clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    a.stop = Some(stop.clone());
+    std::thread::Builder::new().name("adapt".into()).spawn(move || {
+        let ran = guard(|| flow_cli::adapt::run(&m, &mut |p| {
+            let _ = app.emit("adapt-progress", p);
+            !stop.load(Ordering::Relaxed)
+        }));
+        let st = app.state::<St>();
+        let mut a = st.lock();
+        a.stop = None;
+        let done = match ran {
+            Ok(o) => {
+                let kept = a.doc.m == m && o.engine.has_results();
+                if kept {
+                    let mesh = o.model.mesh.clone();
+                    if a.doc.apply(Op::SetMesh { mesh }).is_ok() {
+                        a.engine = o.engine;
+                        a.engine.revision = a.doc.revision;
+                    }
+                }
+                serde_json::json!({ "cycles": o.cycles, "message": if kept { o.message } else { "The model changed while it was being refined, so the result was dropped.".into() }, "converged": o.converged, "out": out(&a) })
+            }
+            Err(e) => serde_json::json!({ "error": e, "out": out(&a) }),
+        };
+        let _ = app.emit("adapt-done", done);
+    }).map_err(|e| format!("Could not start adaptive refinement: {e}"))?;
+    Ok(())
+}
+
 /// Run the model's sweep on a worker thread: "sweep-progress" after each iteration and point,
 /// "sweep-done" with the table or an error. Solve › Stop (solve_stop) stops it.
 #[tauri::command]
@@ -822,7 +861,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, targets, sweep_start, sweep_table, summary, field, field_ranges, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update
+            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, targets, sweep_start, sweep_table, adapt_start, summary, field, field_ranges, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update
         ])
         .run(tauri::generate_context!())
         .expect("Datum Flow failed to start");

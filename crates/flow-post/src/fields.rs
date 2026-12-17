@@ -166,3 +166,91 @@ pub fn extremum(mesh: &Mesh, v: &[f64], lowest: bool) -> (f64, [f64; 2]) {
     }
     best
 }
+
+/// The estimated error of every element (Kelly, Gago, Zienkiewicz & Babuška 1983): the jump of
+/// the velocity's normal gradient across the element's edges, η_K² = Σ_e (h_e / 2) ∫_e |[∂u/∂n]|² ds,
+/// the velocity over `u_scale` and, with `t_scale` given, the temperature over it added. Edges on
+/// the boundary carry no jump. Larger means a finer mesh is wanted there.
+pub fn kelly(mesh: &Mesh, s: &State, u_scale: f64, t_scale: Option<f64>) -> Vec<f64> {
+    const CORNER: [[f64; 2]; 3] = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
+    // Three Gauss points on [0, 1].
+    const G: [(f64, f64); 3] = [(0.112_701_665_379_258_3, 5.0 / 18.0), (0.5, 8.0 / 18.0), (0.887_298_334_620_741_7, 5.0 / 18.0)];
+    let mut owner: std::collections::HashMap<(u32, u32), (usize, usize)> = std::collections::HashMap::with_capacity(mesh.tris.len() * 2);
+    let mut eta2 = vec![0.0; mesh.tris.len()];
+    let us = u_scale.max(1e-300);
+    // The scaled gradient of every quantity at a place of an element.
+    let grads = |k: usize, at: [f64; 2]| -> Vec<[f64; 2]> {
+        let t = &mesh.tris[k];
+        let xy = t.map(|n| mesh.nodes[n as usize]);
+        let g = geo(&xy, at[0], at[1]);
+        let mut out = vec![[0.0; 2]; if t_scale.is_some() { 3 } else { 2 }];
+        for a in 0..6 {
+            let n = t[a] as usize;
+            for c in 0..2 {
+                out[c][0] += g.dn[a][0] * s.u[n][c] / us;
+                out[c][1] += g.dn[a][1] * s.u[n][c] / us;
+            }
+            if let Some(ts) = t_scale {
+                out[2][0] += g.dn[a][0] * s.t[n] / ts.max(1e-300);
+                out[2][1] += g.dn[a][1] * s.t[n] / ts.max(1e-300);
+            }
+        }
+        out
+    };
+    for (k, t) in mesh.tris.iter().enumerate() {
+        for j in 0..3 {
+            let (a, b) = (t[j], t[(j + 1) % 3]);
+            if let Some((other, oj)) = owner.insert((a.min(b), a.max(b)), (k, j)) {
+                // The same edge seen from both elements: the jump at its Gauss points.
+                let (pa, pb) = (mesh.nodes[a as usize], mesh.nodes[b as usize]);
+                let len = (pb[0] - pa[0]).hypot(pb[1] - pa[1]);
+                let nrm = [(pb[1] - pa[1]) / len, -(pb[0] - pa[0]) / len];
+                let mut sum = 0.0;
+                for (sp, w) in G {
+                    // From this element the edge runs a → b; from the other, b → a.
+                    let (c0, c1) = (CORNER[j], CORNER[(j + 1) % 3]);
+                    let here = grads(k, [c0[0] + sp * (c1[0] - c0[0]), c0[1] + sp * (c1[1] - c0[1])]);
+                    let (d0, d1) = (CORNER[oj], CORNER[(oj + 1) % 3]);
+                    let there = grads(other, [d0[0] + (1.0 - sp) * (d1[0] - d0[0]), d0[1] + (1.0 - sp) * (d1[1] - d0[1])]);
+                    for (gh, gt) in here.iter().zip(&there) {
+                        let jump = (gh[0] - gt[0]) * nrm[0] + (gh[1] - gt[1]) * nrm[1];
+                        sum += w * jump * jump;
+                    }
+                }
+                let e = 0.5 * len * len * sum;
+                eta2[k] += e;
+                eta2[other] += e;
+            }
+        }
+    }
+    eta2.into_iter().map(f64::sqrt).collect()
+}
+
+/// The new element sizes adaptive refinement asks for: the elements with the largest estimated
+/// error (those that together hold `share` of the total error squared) are halved; the rest keep
+/// their size. Returned as (x, y, size) at each element's centre (m).
+pub fn adapted_sizes(mesh: &Mesh, eta: &[f64], share: f64) -> Vec<[f64; 3]> {
+    let mut order: Vec<usize> = (0..eta.len()).collect();
+    order.sort_by(|a, b| eta[*b].total_cmp(&eta[*a]));
+    let total: f64 = eta.iter().map(|e| e * e).sum();
+    let mut marked = vec![false; eta.len()];
+    let mut acc = 0.0;
+    for k in order {
+        if acc >= share * total {
+            break;
+        }
+        acc += eta[k] * eta[k];
+        marked[k] = true;
+    }
+    mesh.tris
+        .iter()
+        .enumerate()
+        .map(|(k, t)| {
+            let p = [mesh.nodes[t[0] as usize], mesh.nodes[t[1] as usize], mesh.nodes[t[2] as usize]];
+            let area = 0.5 * ((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])).abs();
+            // The side of an equilateral triangle of this area.
+            let h = (4.0 * area / 3f64.sqrt()).sqrt();
+            [(p[0][0] + p[1][0] + p[2][0]) / 3.0, (p[0][1] + p[1][1] + p[2][1]) / 3.0, if marked[k] { 0.5 * h } else { h }]
+        })
+        .collect()
+}

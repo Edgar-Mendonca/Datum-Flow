@@ -415,6 +415,7 @@ pub fn quick() -> Vec<Check> {
     c.extend(power_law_channel(1.5));
     c.extend(viscosity_follows_temperature());
     c.extend(hagen_poiseuille());
+    c.extend(layered_channel());
     c.extend(kovasznay(&[4, 8, 16]));
     c.extend(manufactured(&[8, 16, 32]));
     c.extend(cylinder());
@@ -435,6 +436,8 @@ pub fn full() -> Vec<Check> {
     c.extend(power_law_cavity());
     c.extend(pipe_heat_h());
     c.extend(pipe_heat_t());
+    c.extend(layered_heated());
+    c.extend(adaptive_cylinder());
     c.sort_by_key(|x| x.tier);
     c
 }
@@ -806,3 +809,58 @@ fn pipe_heat(flux: bool) -> Vec<Check> {
 }
 pub fn pipe_heat_h() -> Vec<Check> { pipe_heat(true) }
 pub fn pipe_heat_t() -> Vec<Check> { pipe_heat(false) }
+
+// ---------------------------------------------------------------- 0.1.13: boundary layers, adaptive refinement
+
+/// Plane Poiseuille flow on a mesh with boundary layers: still exact, so the layer elements join
+/// the rest soundly.
+pub fn layered_channel() -> Vec<Check> {
+    let case = "Plane Poiseuille flow, boundary layers";
+    let mut m = examples::channel();
+    m.solver = tight();
+    m.mesh.layers = Layers { count: 6, first: 0.0, growth: 1.25 };
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(1, case, e) };
+    let (h, um) = (0.01, 0.05);
+    let err = r.mesh.nodes.iter().zip(&r.solved.state.u).map(|(x, u)| (u[0] - 6.0 * um * (x[1] / h) * (1.0 - x[1] / h)).abs().max(u[1].abs())).fold(0.0, f64::max) / um;
+    let src = "exact (u = 6 U (y/H)(1 − y/H))";
+    vec![row(1, case, "Largest error of the velocity, over the mean speed", 0.0, err, 1e-8, true, src, "exact", &format!("The Channel example with 6 boundary layers on each plate ({} of its {} elements are layer elements).", r.mesh.quality.stretched, r.mesh.tris.len()))]
+}
+
+/// The heated cavity at Ra 10⁶ on a mesh three times coarser than the example's, with 8
+/// boundary layers on the walls.
+pub fn layered_heated() -> Vec<Check> {
+    let case = "Heated cavity, Ra 10⁶, boundary layers";
+    let mut m = examples::heated_cavity(1e6);
+    m.solver = tight();
+    m.mesh.size *= 3.0;
+    m.mesh.layers = Layers { count: 8, first: 0.002, growth: 1.3 };
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(3, case, e) };
+    let hot = m.boundaries.iter().find(|b| matches!(b.heat, HeatBc::Temperature { t } if t > m.physics.t_ref)).map(|b| b.id).unwrap_or(0);
+    let nu = r.values().nusselt(hot);
+    vec![row(3, case, "Average Nusselt number on the hot wall", 8.800, nu, 0.01, false, "de Vahl Davis (1983), Table V; its error, Table VII: 1%", ORIGINAL,
+        &format!("The heated cavity example meshed three times coarser, with 8 layers on the walls (first 0.002 of the side, growing 1.3 times): {} elements, {} of them in the layers. The quadratic elements resolve these laminar layers well without them too; the row checks the layered mesh.", r.mesh.tris.len(), r.mesh.quality.stretched))]
+}
+
+/// The cylinder benchmark meshed three times coarser, then refined adaptively: four cycles, each
+/// refining the elements that hold half the estimated error (Kelly et al. 1983), as
+/// `flow_cli::adapt` does.
+pub fn adaptive_cylinder() -> Vec<Check> {
+    let case = "Cylinder in a channel, Re 20, adaptive refinement";
+    let mut m = examples::cylinder();
+    m.solver = tight();
+    m.mesh.size *= 3.0;
+    for r in &mut m.mesh.refine { r.size *= 3.0; }
+    let mut last = None;
+    for _ in 0..4 {
+        let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(3, case, e) };
+        let s = &r.solved.state;
+        let umax = s.u.iter().map(|u| u[0].hypot(u[1])).fold(0.0, f64::max);
+        let eta = flow_post::fields::kelly(&r.mesh, s, umax, None);
+        m.mesh.adapted = flow_post::fields::adapted_sizes(&r.mesh, &eta, 0.5);
+        last = Some(r);
+    }
+    let r = last.expect("four cycles ran");
+    let cd = r.values().drag_lift(6)[0] * 500.0;
+    vec![row(3, case, "Drag coefficient after four cycles", 5.57953523384, cd, 1e-5, false, "Schäfer & Turek, the authors' later reference computation (ten digits)", SECONDARY,
+        &format!("Started from a mesh three times coarser than the example's ({} elements after the fourth cycle). Uniform refinement of the example's mesh stays near 1e-5 up to 24 000 elements; adaptive refinement goes well below.", r.mesh.tris.len()))]
+}

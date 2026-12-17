@@ -60,6 +60,13 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
           (async () => { for (const pr of r.ok.progress) { await new Promise(ok => setTimeout(ok, 15)); emit("sweep-progress", pr); } emit("sweep-done", r.ok.table ? { table: r.ok.table } : { error: r.ok.error }); })();
           return null;
         }
+        if (c === "adapt_start") {
+          const r = await window.__bridge("adapt", {});
+          if (r.err !== undefined) throw r.err;
+          const emit = (e, payload) => (window.__listeners[e] ?? []).forEach(f => f({ payload }));
+          (async () => { for (const pr of r.ok.progress) { await new Promise(ok => setTimeout(ok, 15)); emit("adapt-progress", pr); } emit("adapt-done", r.ok.done); })();
+          return null;
+        }
         if (c === "solve_stop") return null;
         if (c === "verification" && window.__verification) return window.__verification;
         // Files: the tests keep "saved" files in the page, by path.
@@ -936,6 +943,40 @@ const ask = (cmd, args) => new Promise(res => { const id = nextId++; waiting.set
   await p.click('.bottom [data-btab="checks"]'); await p.waitForTimeout(500);
   check("an axis that is not a symmetry line is an error the check names", (await text(".bottom")).includes("lies on the axis but is not a symmetry line"), (await text(".bottom")).slice(0, 300));
   await p.keyboard.press("Control+z"); await p.waitForTimeout(200);
+  await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
+  }
+
+  // ---------- 0.1.13: boundary layers and adaptive refinement
+  {
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  await p.click('.recent.examples tr:has-text("Channel flow")'); await p.waitForTimeout(350);
+  await p.click('.side button:has-text("Mesh")'); await p.waitForTimeout(150);
+  await p.click('.tree .ti[title="Mesh"]').catch(() => {}); await p.waitForTimeout(120);
+  const fm = l => `.insp .ifield:has(label:has-text('${l}'))`;
+  await p.fill(`.insp .isec:has(h3:has-text("Boundary layers")) ${fm("Layers").slice(6)} input`, "5"); await p.keyboard.press("Enter"); await p.waitForTimeout(250);
+  check("Mesh › Boundary layers sets the number of layers", (await state()).m.mesh.layers.count === 5, JSON.stringify((await state()).m.mesh.layers));
+  await p.click(`.insp .isec:has(h3:has-text("Mesh size")) button:has-text("Generate")`); await p.waitForTimeout(1500);
+  const mv = (await ask("mesh_view")).ok;
+  check("the mesh has its layer elements, counted apart from the angle figures", mv.quality.stretched >= 2 * 5 * 2 && mv.quality.min_angle > 20, JSON.stringify({ s: mv.quality.stretched, a: mv.quality.min_angle }));
+  check("the quality report shows them", (await text(".insp")).includes("thin layer elements") || (await text(".squal, .insp")).includes("layer"), "");
+  await run("Solve"); await solved();
+  const pd = (await ask("values")).ok.find(r => r.name === "Pressure drop");
+  check("the channel stays exact on the layered mesh (0.6012 Pa)", Math.abs(pd.value - 0.6012) < 1e-9, JSON.stringify(pd));
+  await shot("38-layers"); await hear();
+  // Adaptive refinement, watching the pressure drop.
+  await p.click('.side button:has-text("Mesh")'); await p.waitForTimeout(150);
+  await p.click('.tree .ti[title="Mesh"]').catch(() => {}); await p.waitForTimeout(120);
+  const el0 = (await state()).m.mesh.adapted;
+  await p.click("[data-adapt]");
+  await p.waitForFunction(() => !!document.querySelector("[data-adaptmsg]") && !document.querySelector("[data-adaptmsg]").innerText.startsWith("Cycle"), null, { timeout: 120000 });
+  await p.waitForTimeout(300);
+  const ar = await p.evaluate(() => [...document.querySelectorAll('[data-table="adapt"] tbody tr')].map(r => [...r.querySelectorAll("td")].map(c => c.innerText)));
+  const am = await state();
+  check("Refine runs cycles until the watched value settles, and lists them", ar.length >= 2 && Number(ar[1][1]) > Number(ar[0][1]) && (await text("[data-adaptmsg]")).includes("within"), JSON.stringify(ar) + (await text("[data-adaptmsg]")));
+  check("the model keeps the sizes found, and its mesh and results stay", !el0 && am.m.mesh.adapted.length > 0 && am.has_mesh && am.has_results, JSON.stringify({ n: am.m.mesh.adapted.length, m: am.has_mesh, r: am.has_results }));
+  await shot("39-adapt"); await hear();
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+  check("one Ctrl+Z takes the refinement back", !((await state()).m.mesh.adapted ?? []).length);
   await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
   }
 

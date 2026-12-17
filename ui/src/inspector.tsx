@@ -1,13 +1,13 @@
 // The inspector: the values of whatever is selected in the tree or the view. Every change is one
 // edit sent to the engine (`act`); the window never works a result out itself.
 import { For, Show, Switch, Match, JSX, createSignal, createMemo } from "solid-js";
-import { Geom, Pt, Shape, Boundary, Fluid, MeshSettings, SolverSettings, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, num, invoke } from "./api";
-import { out, M, sel, setSel, act, fmt, toU, fromU, ulabel, toast, setTool, tool, pickFor, setPickFor, boundaryOf, shapeOf, edgeInfo, KIND_NAME, sameEdge, snapOn, setSnapOn, opts, saveOpts, setupOpen } from "./store";
+import { Geom, Pt, Shape, Boundary, Fluid, MeshSettings, SolverSettings, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, Layers, Adapt, AdaptCycle, Out, num, invoke, listen } from "./api";
+import { out, M, sel, setSel, act, fmt, toU, fromU, ulabel, toast, setTool, tool, pickFor, setPickFor, boundaryOf, shapeOf, edgeInfo, KIND_NAME, sameEdge, snapOn, setSnapOn, opts, saveOpts, setupOpen, setRunning, setOut, say } from "./store";
 import { Icon, Num, Pick, Check, Text, Seg, askText } from "./ui";
 import { Help } from "./help";
 import { C, cmd } from "./cmds";
 import { edgeCount } from "./canvas";
-import { running, summary, arrowCount, setArrowCount } from "./sim";
+import { running, summary, arrowCount, setArrowCount, reloadSolved } from "./sim";
 import { MeshQuality, linePlot, askRange } from "./simui";
 /** The kind of unit of each field, for showing a range set by hand. */
 const FKIND: Record<string, string> = { speed: "speed", u: "speed", v: "speed", pressure: "pressure", temperature: "temp", vorticity: "vorticity", stream: "stream" };
@@ -324,6 +324,7 @@ const BoundaryCard = (p: { b: Boundary }) => {
 const Share = (p: { value: number; set: (v: number) => void }) => <span class="share"><input type="range" min="5" max="100" step="5" value={Math.round(p.value * 100)} onChange={e => p.set(+e.currentTarget.value / 100)} /><b>{p.value >= 1 ? "off" : `× ${num(p.value, 2)}`}</b></span>;
 const MeshCard = () => {
   const m = () => M().mesh, put = (x: Partial<MeshSettings>) => act({ op: "set_mesh", mesh: { ...m(), ...x } });
+  const ly = (): Layers => m().layers ?? { count: 0, first: 0, growth: 1.2 };
   // The slider runs from 1/200 to 1/5 of the region's larger side, on a log scale.
   const side = () => { const b = out()!.bounds; return b ? Math.max(b[2] - b[0], b[3] - b[1]) : 1; };
   const lo = () => side() / 200, hi = () => side() / 5;
@@ -361,8 +362,57 @@ const MeshCard = () => {
           <div class="lxy"><span>y</span><Num kind="len" value={a().y0} width={70} set={v => setR(i(), { ...a(), y0: v }, r.size)} /><span>to</span><Num kind="len" value={a().y1} width={70} set={v => setR(i(), { ...a(), y1: v }, r.size)} /></div></>}</Show>
       </div>}</For>
     </Sec>
+    <Sec t="Boundary layers" h="layers">
+      <F l="Layers" hint="Thin elements stacked along every wall, each thicker than the one before. 0: none."><Num value={ly().count} min={0} sig={2} set={v => put({ layers: { ...ly(), count: Math.max(0, Math.min(30, Math.round(v))) } })} /></F>
+      <Show when={ly().count > 0}>
+        <F l="First layer" hint="The thickness of the layer on the wall. 0: automatic, a tenth of the element size at the walls."><Num kind="len" value={ly().first} min={0} set={v => put({ layers: { ...ly(), first: v } })} /></F>
+        <F l="Growth" hint="Each layer this many times thicker than the one before (1 to 3)."><Num value={ly().growth} min={1} sig={3} set={v => put({ layers: { ...ly(), growth: v } })} /></F>
+        <p class="muted">Layers that would fold at a tight corner or meet across a narrow gap are made thinner until they fit.</p>
+      </Show>
+    </Sec>
+    <AdaptSec />
     <MeshQuality />
   </>;
+};
+
+/** Adaptive refinement: the monitor watched, its tolerance, and the run's cycles. */
+const AdaptSec = () => {
+  const m = () => M().mesh, ad = (): Adapt => m().adapt ?? { monitor: "", tol: 0.002, cycles: 5, max_elements: 60000 };
+  const put = (x: Partial<Adapt>) => act({ op: "set_mesh", mesh: { ...m(), adapt: { ...ad(), ...x } } });
+  return <Sec t="Adaptive refinement" h="adapt" tools={<button class="btn sm pri" data-adapt disabled={running() || !M().monitors.length} onClick={runAdapt}>Refine</button>}>
+    <Show when={M().monitors.length} fallback={<p class="muted">Adaptive refinement refines where the estimated error is largest until a monitor stops changing: add a monitor first (Results › Monitors).</p>}>
+      <F l="Watch" hint="The monitor whose value must settle."><select onChange={e => put({ monitor: e.currentTarget.value })}><For each={M().monitors}>{(x, i) => <option value={x.name} selected={x.name === ad().monitor || (!ad().monitor && i() === 0)}>{x.name}</option>}</For></select></F>
+      <F l="Tolerance" hint="It stops when the value changes by less than this between two cycles, as a share: 0.002 is 0.2%."><Num value={ad().tol} min={1e-6} sig={3} set={v => put({ tol: v })} /></F>
+      <F l="At most" hint="Cycles: each meshes, solves and refines once."><Num value={ad().cycles} min={1} sig={2} set={v => put({ cycles: Math.max(1, Math.min(12, Math.round(v))) })} /></F>
+      <F l="Most elements" hint="Refinement stops before a mesh would have more."><Num value={ad().max_elements} min={1000} sig={6} set={v => put({ max_elements: Math.round(v) })} /></F>
+      <Show when={adaptRun().length}>
+        <table class="tbl facts" data-table="adapt"><thead><tr><th>Cycle</th><th class="r">Elements</th><th class="r">{M().monitors.find(x => x.name === ad().monitor)?.name ?? M().monitors[0]?.name}</th><th class="r">Change</th></tr></thead>
+          <tbody><For each={adaptRun()}>{(c, i) => <tr><td>{i() + 1}</td><td class="r">{c.elements}</td><td class="r">{num(c.value, 6)}</td><td class="r">{c.change == null || !isFinite(c.change) ? "—" : `${num(c.change * 100, 2)}%`}</td></tr>}</For></tbody></table>
+      </Show>
+      <Show when={adaptMsg()}><p class="muted" data-adaptmsg>{adaptMsg()}</p></Show>
+      <Show when={(m().adapted ?? []).length}><p><button class="btn sm" onClick={() => act({ op: "set_mesh", mesh: { ...m(), adapted: [] } })}>Clear the refinement</button> <span class="muted small">The mesh is refined at {(m().adapted ?? []).length} places.</span></p></Show>
+    </Show>
+  </Sec>;
+};
+const [adaptRun, setAdaptRun] = createSignal<AdaptCycle[]>([]);
+const [adaptMsg, setAdaptMsg] = createSignal("");
+let adaptWired = false;
+const runAdapt = async () => {
+  if (!adaptWired) {
+    adaptWired = true;
+    listen("adapt-progress", (p: { done: AdaptCycle | null; cycle: number; cycles: number }) => { if (p.done) setAdaptRun(r => [...r, p.done!]); setAdaptMsg(`Cycle ${p.cycle + (p.done ? 0 : 1)} of ${p.cycles}…`); });
+    listen("adapt-done", (d: { cycles?: AdaptCycle[]; message?: string; error?: string; out: Out }) => {
+      setRunning(false);
+      if (d.out) setOut(d.out);
+      if (d.error) { setAdaptMsg(""); return toast(d.error); }
+      setAdaptRun(d.cycles ?? []);
+      setAdaptMsg(d.message ?? "");
+      say(`Adaptive refinement: ${d.message}`, "info");
+      reloadSolved();
+    });
+  }
+  setAdaptRun([]); setAdaptMsg("Cycle 1…"); setRunning(true);
+  try { await invoke("adapt_start"); } catch (e) { setRunning(false); setAdaptMsg(""); toast(String(e)); }
 };
 
 const SolverCard = () => {

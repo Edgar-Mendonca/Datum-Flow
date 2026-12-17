@@ -2,6 +2,7 @@
 //! triangulation with local refinement), its quality report, and the checks made before solving.
 
 pub mod check;
+pub mod layers;
 pub mod mesh;
 pub mod size;
 

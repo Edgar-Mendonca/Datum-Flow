@@ -124,6 +124,7 @@ export const MeshQuality = () => (
         <tr><th>Nodes</th><td>{q().nodes.toLocaleString()}</td></tr>
         <tr><th>Unknowns</th><td>{q().unknowns.toLocaleString()}{M().physics.heat ? ` + ${q().nodes.toLocaleString()} temperatures` : ""}</td></tr>
         <tr><th>Smallest angle</th><td classList={{ warn: q().min_angle < 20 }}>{num(q().min_angle, 3)}°</td></tr>
+        <Show when={q().stretched}><tr><th>Boundary layers</th><td title="Thin elements with no wide angle, as boundary layers are meant to be: left out of the angle figures">{q().stretched} thin layer elements</td></tr></Show>
         <tr><th>Size ratio</th><td title="The largest ratio of the sizes of two neighbouring elements">{num(q().max_ratio, 3)} at most</td></tr>
         <tr><th>Edge length</th><td>{fmt("len", q().edges[0], 3)} to {fmt("len", q().edges[2], 3)}, mean {fmt("len", q().edges[1], 3)}</td></tr>
         <tr><th>Made in</th><td>{num(m().seconds * 1000, 3)} ms</td></tr>

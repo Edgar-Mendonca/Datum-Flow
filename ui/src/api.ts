@@ -25,7 +25,10 @@ export type HeatBc = { type: "insulated" } | { type: "temperature"; t: number } 
 export interface Boundary { id: number; name: string; edges: EdgeRef[]; kind: BcKind; heat: HeatBc }
 export type Target = { type: "edge"; shape: number; edge: number } | { type: "point"; x: number; y: number } | { type: "box"; x0: number; y0: number; x1: number; y1: number };
 export interface Refine { at: Target; size: number }
-export interface MeshSettings { size: number; wall: number; corner: number; wake: number; growth: number; min_angle: number; refine: Refine[] }
+export interface Layers { count: number; first: number; growth: number }
+export interface Adapt { monitor: string; tol: number; cycles: number; max_elements: number }
+export interface MeshSettings { size: number; wall: number; corner: number; wake: number; growth: number; min_angle: number; refine: Refine[]; layers?: Layers; adapted?: [number, number, number][]; adapt?: Adapt }
+export interface AdaptCycle { elements: number; unknowns: number; value: number; change: number | null; seconds: number }
 export interface SolverSettings { max_iter: number; tol: number; picard: number; continuation: "auto" | "always" | "off"; grad_div: number; allow_turbulent: boolean }
 export type MonitorKind =
   | { type: "drag" | "lift" | "flow_rate" | "mean_temperature" | "heat_flow" | "nusselt"; boundary: number }

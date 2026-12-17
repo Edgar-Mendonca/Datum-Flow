@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.1.12**, run on 2026-12-10 (4 threads, linux x86_64; 537 s). **76 of 76 checks pass**.
+Version **0.1.13**, run on 2026-12-17 (4 threads, linux x86_64; 801 s). **79 of 79 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -39,6 +39,7 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Hagen–Poiseuille flow in a round pipe | Largest error of the velocity, over the speed on the axis (periodic section) | 0 | 3.519414e-14 | 3.5e-14 abs | 1.0e-8 abs | **PASS** | exact (u = Δp (R² − r²) / (4 μ L), Q = π R⁴ Δp / (8 μ L)) |
 | Hagen–Poiseuille flow in a round pipe | Flow through the pipe (m³/s) | 2.44947031998e-7 | 2.44947e-7 | 2.2e-16 | 1.0e-8 | **PASS** | exact (u = Δp (R² − r²) / (4 μ L), Q = π R⁴ Δp / (8 μ L)) |
 | Hagen–Poiseuille flow in a round pipe | Pressure drop inlet to outlet (Pa), developed inlet | 0.16032 | 0.16032 | 1.7e-16 | 1.0e-8 | **PASS** | exact (Δp = 8 μ U L / R²) |
+| Plane Poiseuille flow, boundary layers | Largest error of the velocity, over the mean speed | 0 | 4.083506e-14 | 4.1e-14 abs | 1.0e-8 abs | **PASS** | exact (u = 6 U (y/H)(1 − y/H)) |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
 
 Notes:
@@ -62,6 +63,7 @@ Notes:
 - **Hagen–Poiseuille flow in a round pipe: Largest error of the velocity, over the speed on the axis (periodic section).** Axisymmetric: a pipe of radius 5 mm, the section 50 mm long repeating with Δp = 0.05 Pa.
 - **Hagen–Poiseuille flow in a round pipe: Flow through the pipe (m³/s).** Through the whole round section (2π ∫ u r dr).
 - **Hagen–Poiseuille flow in a round pipe: Pressure drop inlet to outlet (Pa), developed inlet.** The developed profile 2U (1 − (r/R)²) at the inlet, U = 1 cm/s.
+- **Plane Poiseuille flow, boundary layers: Largest error of the velocity, over the mean speed.** The Channel example with 6 boundary layers on each plate (1200 of its 1706 elements are layer elements).
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
 
 ## 2. Order of accuracy
@@ -129,6 +131,8 @@ Notes:
 | Power-law lid-driven cavity, n = 0.5, Re 100 | Main eddy centre, y | 0.7826 | 0.7796181 | 3.0e-3 abs | 1.0e-2 abs | **PASS** | Li, Hong, Shi & Chai (2014), Table 4 (lattice Boltzmann) *(original paper)* |
 | Heat transfer in a round pipe | Nusselt number, uniform wall heat flux (H) | 4.36363636364 | 4.363953 | 7.3e-5 | 2.0e-3 | **PASS** | Shah & London (1978), Chapter V, eq. 183: Nu = 48/11 *(original paper)* |
 | Heat transfer in a round pipe | Nusselt number, wall at one temperature (T) | 3.6567935 | 3.65965 | 7.8e-4 | 2.0e-3 | **PASS** | Shah & London (1978), Chapter V, eq. 172: Nu = 3.6567935 *(original paper)* |
+| Heated cavity, Ra 10⁶, boundary layers | Average Nusselt number on the hot wall | 8.8 | 8.820962 | 2.4e-3 | 1.0e-2 | **PASS** | de Vahl Davis (1983), Table V; its error, Table VII: 1% *(original paper)* |
+| Cylinder in a channel, Re 20, adaptive refinement | Drag coefficient after four cycles | 5.57953523384 | 5.579536 | 1.2e-7 | 1.0e-5 | **PASS** | Schäfer & Turek, the authors' later reference computation (ten digits) *(secondary sources)* |
 
 Notes:
 
@@ -172,6 +176,8 @@ Notes:
 - **Power-law lid-driven cavity, n = 0.5, Re 100: Main eddy centre, y.** Neofytou (2005) finds 0.7804.
 - **Heat transfer in a round pipe: Nusselt number, uniform wall heat flux (H).** Axisymmetric pipe, water, Re 10 (on the diameter), Pe 70; the developed flow enters at 300 K; read 12 diameters from the inlet.
 - **Heat transfer in a round pipe: Nusselt number, wall at one temperature (T).** Axisymmetric pipe, water, Re 40, Pe 280: the developed flow enters at 310 K, the wall at 300 K; read from the decay of the mixed-mean temperature between 20 and 32 diameters.
+- **Heated cavity, Ra 10⁶, boundary layers: Average Nusselt number on the hot wall.** The heated cavity example meshed three times coarser, with 8 layers on the walls (first 0.002 of the side, growing 1.3 times): 3740 elements, 2241 of them in the layers. The quadratic elements resolve these laminar layers well without them too; the row checks the layered mesh.
+- **Cylinder in a channel, Re 20, adaptive refinement: Drag coefficient after four cycles.** Started from a mesh three times coarser than the example's (37723 elements after the fourth cycle). Uniform refinement of the example's mesh stays near 1e-5 up to 24 000 elements; adaptive refinement goes well below.
 
 ## 4. Validation against experiment
 
@@ -193,11 +199,11 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.1.11 | Values unchanged since the last release, of those compared | 70 | 70 | 0 abs | 7.0e1 abs | **PASS** | Datum Flow 0.1.11 |
+| Compared with 0.1.12 | Values unchanged since the last release, of those compared | 75 | 75 | 0 abs | 7.5e1 abs | **PASS** | Datum Flow 0.1.12 |
 
 Notes:
 
-- **Compared with 0.1.11: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.1.12: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 

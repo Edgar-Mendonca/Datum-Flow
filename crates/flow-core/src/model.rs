@@ -478,11 +478,60 @@ pub struct MeshSettings {
     /// Smallest angle the mesher aims for (degrees).
     pub min_angle: f64,
     pub refine: Vec<Refine>,
+    /// Boundary layers: thin elements along walls.
+    #[serde(skip_serializing_if = "Layers::is_off")]
+    pub layers: Layers,
+    /// Element sizes found by adaptive refinement: (x, y, size), m. Empty: none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub adapted: Vec<[f64; 3]>,
+    /// How adaptive refinement runs.
+    #[serde(skip_serializing_if = "Adapt::is_default")]
+    pub adapt: Adapt,
 }
 impl Default for MeshSettings {
     fn default() -> Self {
-        MeshSettings { size: 0.0, wall: 0.5, corner: 0.25, wake: 0.5, growth: 0.2, min_angle: 25.0, refine: vec![] }
+        MeshSettings { size: 0.0, wall: 0.5, corner: 0.25, wake: 0.5, growth: 0.2, min_angle: 25.0, refine: vec![], layers: Layers::default(), adapted: vec![], adapt: Adapt::default() }
     }
+}
+
+/// The most elements adaptive refinement may make (the mesher's own limit).
+pub const MAX_ADAPT_ELEMENTS: usize = 200_000;
+
+/// Layers of thin elements along the walls, growing away from them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layers {
+    /// How many layers (0 = none).
+    pub count: u32,
+    /// The first layer's thickness (m); 0 = automatic (a tenth of the element size at the wall).
+    pub first: f64,
+    /// Each layer this much thicker than the one before.
+    pub growth: f64,
+}
+impl Default for Layers {
+    fn default() -> Self { Layers { count: 0, first: 0.0, growth: 1.2 } }
+}
+impl Layers {
+    pub fn is_off(&self) -> bool { self.count == 0 }
+}
+
+/// How adaptive refinement runs: refine where the estimated error is largest, solve again, until
+/// the monitor watched changes by less than `tol` (relative) or `cycles` have run.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Adapt {
+    /// The monitor watched (its name); empty: the first monitor.
+    pub monitor: String,
+    pub tol: f64,
+    pub cycles: u32,
+    /// The most elements a refined mesh may have.
+    pub max_elements: usize,
+}
+impl Default for Adapt {
+    fn default() -> Self { Adapt { monitor: String::new(), tol: 0.002, cycles: 5, max_elements: 60_000 } }
+}
+impl Adapt {
+    pub fn is_default(&self) -> bool { *self == Adapt::default() }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -712,6 +761,16 @@ impl Model {
         fix(&mut m.wake, 0.01, 1.0, 0.5, "The wake refinement", &mut notes);
         fix(&mut m.growth, 0.02, 2.0, 0.2, "The mesh growth rate", &mut notes);
         fix(&mut m.min_angle, 5.0, 33.0, 25.0, "The smallest mesh angle", &mut notes);
+        if m.layers.count > 30 { m.layers.count = 30; notes.push("The number of boundary layers was cut to 30.".into()); }
+        fix(&mut m.layers.first, 0.0, 1e6, 0.0, "The first boundary layer's thickness", &mut notes);
+        fix(&mut m.layers.growth, 1.0, 3.0, 1.2, "The boundary layers' growth", &mut notes);
+        let before = m.adapted.len();
+        m.adapted.retain(|p| p.iter().all(|v| v.is_finite()) && p[2] > 0.0);
+        m.adapted.truncate(100_000);
+        if m.adapted.len() != before { notes.push("Adapted mesh sizes with impossible values were removed.".into()); }
+        fix(&mut m.adapt.tol, 1e-6, 0.5, 0.002, "The adaptive refinement's tolerance", &mut notes);
+        m.adapt.cycles = m.adapt.cycles.clamp(1, 12);
+        m.adapt.max_elements = m.adapt.max_elements.clamp(1000, crate::model::MAX_ADAPT_ELEMENTS);
         let before = m.refine.len();
         m.refine.retain(|r| r.size.is_finite() && r.size > 0.0 && match &r.at {
             Target::Edge { .. } => true,

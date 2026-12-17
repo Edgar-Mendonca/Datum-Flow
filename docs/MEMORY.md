@@ -60,6 +60,8 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `crates/flow-cli/src/engine.rs` | The session the window and the command line share: mesh, check, solve (as a job for a worker thread), fields, values, exports |
 | `crates/flow-mesh/src/mesh.rs` | The mesher: graded edge points, constrained Delaunay with refinement (spade), fluid triangles, boundary tagging, midside nodes on arcs, quality report |
 | `crates/flow-mesh/src/size.rs` | The size field: finer at walls, sharp corners, wakes and asked-for places, growing away from them |
+| `crates/flow-mesh/src/layers.rs` | Boundary layers: offsets along walls, their triangles, the inner outline, fold and crossing checks |
+| `crates/flow-cli/src/adapt.rs` | Adaptive refinement: the mesh–solve–estimate–refine loop |
 | `crates/flow-mesh/src/check.rs` | The checks before solving (the boundary wizard) |
 | `crates/flow-solve/src/fe.rs` | Shape functions, quadrature, element geometry |
 | `crates/flow-solve/src/setup.rs` | The discrete problem: fixed unknowns and boundary loads from a model, or by hand for verification |
@@ -186,6 +188,10 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.1.11 | **The power-law cavity at n = 1.5 is checked against Neofytou's own Table 2** (centre-line velocity peaks, 200 × 200 QUICK); n = 0.5 against Li et al. (2014), whose stream-function values run about 1% weak (their Newtonian value −0.1023 against −0.1034), band 2% | The papers' own grid-converged numbers where they exist; the honest band where they do not |
 | 0.1.12 | **Axisymmetric = weight r and hoop terms in the same assembly** (`Setup::axi`): every volume and boundary integral × r; ∇·u and ∇·v gain u_r/r, the viscous term μ u_r v_r/r² (2μ in the symmetric form), the shear rate the hoop strain; results integrate × r and total × 2π (`Values::scale`); Stokes's stream function for streamlines | One code path for plane and round; the plane results are bit-for-bit unchanged (all earlier checks pass) |
 | 0.1.12 | **The axis is the x-axis (y = radius ≥ 0); its edge must be Symmetry**; a developed inlet touching the axis gets the pipe profile; the Reynolds length is the inlet's diameter | The usual convention; the check refuses what would be meaningless |
+| 0.1.13 | **Boundary layers are built apart and stitched** (`flow_mesh::layers`): offsets of the wall points along averaged inward normals (lengthened at corners), quads split on the shorter diagonal; the triangulator fills inside the layers' top line, with constraint edges kept unsplit so nodes match; run ends slide along the next boundary, or stand free in the flow when it runs straight on; folds or crossings halve the thickness (up to 8 times) | Robust with spade's refinement (which would split thin triangles); exact node matching; no anisotropic Delaunay needed |
+| 0.1.13 | **Thin elements with no angle over 100° are "stretched" (layer) elements**, counted apart from the angle figures | Right-angled thin triangles are good layer elements; slivers have a wide obtuse angle |
+| 0.1.13 | **Adaptive refinement: Kelly's edge-jump estimator (velocity over its largest value, temperature over its range when heat is on); the elements holding half the error² are halved, the rest keep their size, as points of the size field (`MeshSettings::adapted`)**; the loop stops on the watched monitor's relative change, the cycles allowed, or before the element limit; the last cycle's engine becomes the app's (no extra solve) | A published, simple, robust estimator; sizes in the model make the mesh reproducible and the file self-contained |
+| 0.1.13 | **Layers are off by default and described honestly**: on the report's laminar cases the quadratic elements resolve the layers without them, and layered solves are 5–7 times slower | Measured: cylinder Re 20 and heated cavity Ra 10⁶ gain nothing; Blasius plate not used as a benchmark (its leading-edge singularity made convergence uneven) |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -207,7 +213,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.10 | **More boundaries:** flow-rate and pressure inlets, profiles by formula or table, convective walls, sloping symmetry and slip, periodic | ✅ |
 | 0.1.11 | **Fluids:** temperature-dependent viscosity; power law and Carreau | ✅ |
 | 0.1.12 | **Pipes and nozzles:** axisymmetric flow | ✅ |
-| 0.1.13 | **Adaptive meshes and boundary layers** | ⬜ |
+| 0.1.13 | **Adaptive meshes and boundary layers** | ✅ |
 | 0.1.14 | **Results:** formulas over fields, flow across any line, particle paths | ⬜ |
 | 0.1.15 | **Guide and tutorial** | ⬜ |
 | 0.2.0 | **Time-dependent flow:** time stepping, with the step size chosen for accuracy; verified against flows that start from rest and have an exact answer | ⬜ |
@@ -255,6 +261,14 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Released 0.1.1. The brief's steps 2 to 6 shipped together (see Decisions).
 - **Cut or not done:** nothing from the brief's cut list was cut (DXF import, the heat-sink example, VTU export and vorticity contours are all in). Not done: the guide and Help › Tutorial (FAMILY §10, not in the brief); multi-document tabs; a drawn-arc tool (arcs are typed as a bulge); Windows/macOS test jobs in CI (the build budget asks for Linux only; Windows runs nightly and at release).
 - **2-minute demo:** File › Examples › Flow past a cylinder, Re 20 → Home › Solve (about 5 s: watch the residuals fall) → Results: speed contours with streamlines; Results › Values: "Drag on the cylinder" 0.01116 N (× 500 = drag coefficient 5.58) → Help › Verification: 36 of 36 checks pass, the cylinder row among them.
+
+### 2026-12-17: Session 3, continued (0.1.13: adaptive refinement, boundary layers)
+- New container: npm packages, cargo-deny, xdotool and the GTK/WebKit libraries reinstalled; `~/.cargo/config.toml` now only `incremental = false` (the shared target folder is gone).
+- Mesher: `layers.rs` (build, fold and crossing checks, free run ends), stitched into `mesh()`; adapted sizes in the size field; `Quality::stretched`. Post: `fields::kelly`, `fields::adapted_sizes`. CLI: `adapt::run` (cycles, progress, stop), `Engine::adapted_sizes`. Shell: `adapt_start` (worker thread, `adapt-progress`, `adapt-done`; the model takes the sizes in one undo step and keeps the last mesh and results). Bridge: `adapt`.
+- Window: Mesh › Boundary layers, Mesh › Adaptive refinement (watch, tolerance, cycles, most elements, Refine, the cycles' table, Clear), layer elements in the quality panel, help cards.
+- Measured before deciding: cylinder drag, uniform 2 693/7 739/12 698/24 011 elements → errors 3.4e-5/6.1e-6/1.6e-5/7.8e-6; adaptive from 3× coarser 1 540/4 293/12 747/37 723 → 1.4e-4/1.1e-5/5.0e-6/1.2e-7. Layers gave no gain on the cylinder or the heated cavity.
+- Verification: 3 new rows (layered Poiseuille exact; layered heated cavity Ra 10⁶ Nu 8.821, 0.24%; adaptive cylinder drag 1.2e-7).
+- 7 new UI checks (242 in all).
 
 ### 2026-12-10: Session 3, continued (0.1.12: axisymmetric flow)
 - Model: `Physics::axisymmetric`; Reynolds length = the inlet's diameter. Solver: r-weighted integrals and hoop terms (Laplacian and symmetric forms, Newton terms, grad-div), r-weighted boundary loads; pipe inlet profile; flow-rate inlets by 2π ∫ r ds. Results: `Values::scale` (2π or depth), r-weighted boundary integrals and corner forces; `fields::stream_function_of(.., axi)`; the engine remembers whether results are of a round body. Check: the region above the axis, the axis a symmetry line.

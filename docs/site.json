@@ -33,7 +33,7 @@
     "Non-Newtonian fluids (power law, Carreau) and viscosity that follows the temperature",
     "Axisymmetric models for pipes, nozzles and expansions: the full round flow from half a section",
     "Its own finite-element solver, written in Rust, inside the app",
-    "Automatic meshing with refinement at walls, corners and wakes, and a mesh quality report",
+    "Automatic meshing with refinement at walls, corners and wakes, boundary layers, adaptive refinement from an error estimate, and a mesh quality report",
     "A setup check that refuses to solve and says why: no outlet, an edge with no boundary, a flow that is probably turbulent",
     "Contours, arrows and streamlines; probes and line plots; flow rate, pressure drop, drag and lift, heat flow and Nusselt number",
     "Models open solved: the mesh and results are kept in the file, exactly",
@@ -49,18 +49,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.1.13",
-      "title": "Adaptive meshes and boundary layers",
-      "when": "Next",
-      "items": [
-        "Refine where the error is largest until a chosen value stops changing",
-        "Thin layers of elements along walls"
-      ]
-    },
-    {
       "v": "0.1.14",
       "title": "More results",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "Formulas over fields; the flow across any line; particle paths from a seed line"
       ]

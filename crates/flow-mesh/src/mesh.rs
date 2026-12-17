@@ -47,6 +47,9 @@ pub struct Quality {
     pub edges: [f64; 3],
     /// The five worst elements by angle, with where they are.
     pub worst: Vec<Worst>,
+    /// Thin elements with no wide angle (boundary layers): meant to be thin, so left out of the
+    /// angle figures above.
+    pub stretched: usize,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -225,8 +228,12 @@ fn periodic_copies(m: &Model, f: &SizeField) -> Vec<(EdgeRef, Vec<[f64; 2]>)> {
 /// corners that stick into the flow, corners where a moving wall meets a fixed one, and wakes.
 fn size_field(m: &Model, h: f64, bounds: [f64; 4]) -> SizeField {
     let ms = &m.mesh;
-    let finest = ms.refine.iter().map(|r| r.size).fold(h * ms.wall.min(ms.corner).min(ms.wake).min(1.0), f64::min).max(h * 1e-3);
+    let finest = ms.refine.iter().map(|r| r.size).chain(ms.adapted.iter().map(|p| p[2])).fold(h * ms.wall.min(ms.corner).min(ms.wake).min(1.0), f64::min).max(h * 1e-3);
     let mut f = SizeField::new(bounds, h, finest);
+    // Sizes found by adaptive refinement.
+    for p in &ms.adapted {
+        f.point([p[0], p[1]], p[2].max(h * 1e-3));
+    }
     let along = |f: &mut SizeField, g: &Geom, e: usize, size: f64| {
         let n = if g.straight(e) { 1 } else { 64 };
         for k in 0..n {
@@ -307,22 +314,47 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
     let mut segs: Vec<Seg> = vec![];
     let ins = |cdt: &mut ConstrainedDelaunayTriangulation<Point2<f64>>, p: [f64; 2]| cdt.insert(Point2::new(p[0], p[1])).map_err(|_| "A point of the outline could not be meshed: check the drawing for values that are not numbers.".to_string());
     let copies = periodic_copies(m, &field);
+    // Each shape's outline as points, with which pieces lie on walls (for boundary layers).
+    let is_wall = |e: EdgeRef| m.boundary_of(e).is_some_and(|b| matches!(b.kind, BcKind::Wall { .. }));
+    let mut outlines: Vec<crate::layers::Outline> = vec![];
     for s in &m.shapes {
+        let (mut lp, mut wall) = (vec![], vec![]);
         for e in 0..s.geom.edges() {
             let pts = copies.iter().find(|c| c.0 == EdgeRef { shape: s.id, edge: e as u32 }).map(|c| c.1.clone()).unwrap_or_else(|| edge_points(&s.geom, e, &field));
             let arc = edge_arc(&s.geom, e).map(|a| (a.0, a.1));
-            let mut prev = ins(&mut cdt, pts[0])?;
-            for w in pts.windows(2) {
-                let next = ins(&mut cdt, w[1])?;
-                if prev != next {
-                    cdt.add_constraint_and_split(prev, next, |p| p);
-                }
-                segs.push(Seg { shape: s.id, edge: e as u32, a: w[0], b: w[1], arc });
-                prev = next;
+            let w = is_wall(EdgeRef { shape: s.id, edge: e as u32 });
+            for win in pts.windows(2) {
+                segs.push(Seg { shape: s.id, edge: e as u32, a: win[0], b: win[1], arc });
+                lp.push(win[0]);
+                wall.push(w);
             }
             if segs.len() > 4 * MAX_ELEMENTS {
                 return Err("The outline needs too many points at this element size. Use a larger size.".into());
             }
+        }
+        // The fluid is inside a shape that adds and outside one that cuts out; the outline turns
+        // anticlockwise when its area is positive.
+        let side = s.geom.area().signum() * if s.hole { -1.0 } else { 1.0 };
+        outlines.push(crate::layers::Outline { pts: lp, wall, side });
+    }
+    let ly = &m.mesh.layers;
+    let layered = if ly.count > 0 && outlines.iter().any(|o| o.wall.iter().any(|w| *w)) {
+        let first = if ly.first > 0.0 { ly.first } else { 0.1 * h * m.mesh.wall.min(1.0) };
+        Some(crate::layers::build(&outlines, first, ly.growth, ly.count, (h / 2.0).max(diag * 1e-6))?)
+    } else {
+        None
+    };
+    // The outlines the triangulator fills: the walls' layers stand in for the walls.
+    let fill: Vec<Vec<[f64; 2]>> = outlines.iter().enumerate().map(|(i, o)| layered.as_ref().and_then(|b| b.inner[i].clone()).unwrap_or_else(|| o.pts.clone())).collect();
+    for lp in &fill {
+        let first = ins(&mut cdt, lp[0])?;
+        let mut prev = first;
+        for k in 1..=lp.len() {
+            let next = if k == lp.len() { first } else { ins(&mut cdt, lp[k])? };
+            if prev != next {
+                cdt.add_constraint_and_split(prev, next, |p| p);
+            }
+            prev = next;
         }
     }
     // A frame round everything, so the hull is not made of near-collinear points of a sloping
@@ -339,12 +371,16 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
         .with_min_required_area(hmin * hmin * 1e-4)
         .with_max_additional_vertices(2 * MAX_ELEMENTS)
         .exclude_outer_faces(false);
-    // Periodic edges keep exactly the points placed on them, so the two of a pair match.
-    let params = || if copies.is_empty() { params() } else { params().keep_constraint_edges() };
+    // Periodic edges keep exactly the points placed on them, so the two of a pair match; the
+    // layers' top lines keep theirs, so the layers join the rest without hanging nodes.
+    let params = || if copies.is_empty() && layered.is_none() { params() } else { params().keep_constraint_edges() };
     let mut res = cdt.refine(params());
     let fine = (hmin / 4.0).min(diag / 400.0).max(diag * 1e-6);
-    let solid_out: Vec<Vec<[f64; 2]>> = m.shapes.iter().filter(|s| !s.hole).map(|s| s.geom.outline(fine, 64).0).collect();
-    let holes_out: Vec<Vec<[f64; 2]>> = m.shapes.iter().filter(|s| s.hole).map(|s| s.geom.outline(fine, 64).0).collect();
+    // Where the triangulator's triangles are fluid: inside the outlines it filled (the layers'
+    // top lines where there are layers, so the layers themselves are left to the layer triangles).
+    let region = |i: usize, s: &flow_core::model::Shape| -> Vec<[f64; 2]> { if layered.as_ref().is_some_and(|b| b.inner[i].is_some()) { fill[i].clone() } else { s.geom.outline(fine, 64).0 } };
+    let solid_out: Vec<Vec<[f64; 2]>> = m.shapes.iter().enumerate().filter(|(_, s)| !s.hole).map(|(i, s)| region(i, s)).collect();
+    let holes_out: Vec<Vec<[f64; 2]>> = m.shapes.iter().enumerate().filter(|(_, s)| s.hole).map(|(i, s)| region(i, s)).collect();
     let fluid = |c: [f64; 2]| solid_out.iter().any(|o| inside(o, c)) && !holes_out.iter().any(|o| inside(o, c));
     // Triangles too large for the size wanted at their centre get a point there, and the mesh is
     // refined again for shape, until all fit.
@@ -403,6 +439,20 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
         }
         if a2 < 0.0 { t.swap(1, 2); }
         corners.push(t);
+    }
+    // The layer triangles join the rest at the same points.
+    if let Some(b) = &layered {
+        let bits = |p: [f64; 2]| (p[0].to_bits(), p[1].to_bits());
+        let mut at: HashMap<(u64, u64), u32> = nodes.iter().enumerate().map(|(i, p)| (bits(*p), i as u32)).collect();
+        for tri in &b.tris {
+            let mut t = [0u32; 3];
+            for k in 0..3 {
+                t[k] = *at.entry(bits(tri[k])).or_insert_with(|| { nodes.push(tri[k]); (nodes.len() - 1) as u32 });
+            }
+            let p = [nodes[t[0] as usize], nodes[t[1] as usize], nodes[t[2] as usize]];
+            if (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]) < 0.0 { t.swap(1, 2); }
+            corners.push(t);
+        }
     }
     if corners.is_empty() {
         return Err("The mesh has no triangles: check that the bodies cut out do not cover the whole flow region.".into());
@@ -571,6 +621,15 @@ fn quality(nodes: &[[f64; 2]], nv: usize, tris: &[[u32; 6]], pairs: &[(usize, us
         let a = (2.0 * area / (mid * hi).max(1e-300)).clamp(0.0, 1.0).asin().to_degrees();
         angles.push(a as f32);
         areas.push(area);
+        // The largest angle faces the longest side (law of cosines).
+        let big = ((lo * lo + mid * mid - hi * hi) / (2.0 * lo * mid).max(1e-300)).clamp(-1.0, 1.0).acos().to_degrees();
+        if a < 20.0 && big <= 100.0 {
+            q.stretched += 1;
+            sum += l[0] + l[1] + l[2];
+            q.edges[0] = q.edges[0].min(lo);
+            q.edges[2] = q.edges[2].max(hi);
+            continue;
+        }
         q.min_angle = q.min_angle.min(a);
         good += (a > 30.0) as usize;
         q.angle_bands[if a > 30.0 { 0 } else if a > 20.0 { 1 } else if a > 10.0 { 2 } else { 3 }] += 1;
@@ -588,7 +647,10 @@ fn quality(nodes: &[[f64; 2]], nv: usize, tris: &[[u32; 6]], pairs: &[(usize, us
         let r = (areas[a] / areas[b].max(1e-300)).sqrt();
         q.max_ratio = q.max_ratio.max(r.max(1.0 / r.max(1e-300)));
     }
-    q.good = good as f64 / tris.len().max(1) as f64;
+    q.good = good as f64 / (tris.len() - q.stretched).max(1) as f64;
+    if q.stretched == tris.len() {
+        q.min_angle = angles.iter().fold(180.0f32, |m, a| m.min(*a)) as f64;
+    }
     q.edges[1] = sum / (3 * tris.len()).max(1) as f64;
     (q, angles)
 }
@@ -821,7 +883,8 @@ mod tests {
                 m.shapes.push(Shape { id: i as u32 + 1, name: format!("S{i}"), hole: i > 0 && f() < 0.4, geom, edges: vec![] });
             }
             m.mesh = MeshSettings { size: if f() < 0.3 { 10f64.powf(f() * 4.0 - 3.0) } else { 0.0 }, wall: 0.01 + f(), corner: 0.01 + f(), wake: 0.01 + f(), growth: 0.02 + f(), min_angle: 5.0 + f() * 28.0,
-                refine: if f() < 0.3 { vec![Refine { at: Target::Point { x: f() * 2.0, y: f() * 2.0 }, size: 10f64.powf(f() * 3.0 - 3.0) }, Refine { at: Target::Edge { shape: 1, edge: 77 }, size: 0.01 }, Refine { at: Target::Box { x0: 5.0, y0: 5.0, x1: -5.0, y1: -5.0 }, size: 0.05 }] } else { vec![] } };
+                refine: if f() < 0.3 { vec![Refine { at: Target::Point { x: f() * 2.0, y: f() * 2.0 }, size: 10f64.powf(f() * 3.0 - 3.0) }, Refine { at: Target::Edge { shape: 1, edge: 77 }, size: 0.01 }, Refine { at: Target::Box { x0: 5.0, y0: 5.0, x1: -5.0, y1: -5.0 }, size: 0.05 }] } else { vec![] },
+                layers: flow_core::model::Layers { count: if f() < 0.4 { (f() * 6.0) as u32 } else { 0 }, first: if f() < 0.5 { 0.0 } else { 10f64.powf(f() * 3.0 - 4.0) }, growth: 1.0 + f() }, adapted: vec![], adapt: Default::default() };
             m.normalize();
             // Make it a through-flow now and then, so walls and wakes are refined too.
             if round % 3 == 0 {

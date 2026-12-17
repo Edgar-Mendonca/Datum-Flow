@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.13 — 2026-12-17
+
+Adaptive mesh refinement and boundary layers.
+
+- **Adaptive refinement.** Mesh › Adaptive refinement › Refine. Datum Flow meshes, solves and estimates the error of every element from the jump in the velocity's gradient across its edges (Kelly et al. 1983). It then refines where the error is largest and solves again, until the monitor you watch (a drag, a pressure drop, a heat flow) changes by less than your tolerance. The cycles are listed with their element counts and values. The sizes found stay with the model (Clear the refinement removes them), and one Ctrl+Z undoes the whole run.
+- **Boundary layers.** Mesh › Boundary layers: layers of thin elements along every wall, each a little thicker than the last. They end on an inlet or outlet where a wall meets one, or in a column standing in the flow ahead of a plate. Layers that would fold at a tight corner or meet across a narrow gap are thinned until they fit.
+- **Mesh quality.** Thin layer elements (no wide angle) are counted apart and left out of the angle figures and the thin-triangle warning.
+- **Checked.** From a mesh three times coarser than the example's, four cycles of adaptive refinement bring the cylinder benchmark's drag within 1.2 × 10⁻⁷ of the reference. Uniform refinement of the example's mesh stays near 10⁻⁵ up to 24 000 elements. Poiseuille flow stays exact on a layered mesh, and the heated cavity at Ra 10⁶ on a coarse layered mesh is within de Vahl Davis's error band.
+- **Good to know.** Datum Flow's quadratic elements already resolve laminar boundary layers well, so layers mainly help on coarse meshes at high Reynolds numbers. They also make each solve slower. Adaptive refinement is the better first step.
+
 ## 0.1.12 — 2026-12-10
 
 Round pipes and nozzles: axisymmetric flow.
