@@ -124,6 +124,11 @@ impl Setup {
 
     /// The problem a model poses on its mesh.
     pub fn from_model(m: &Model, mesh: &Mesh) -> Result<Setup, String> {
+        Self::from_model_at(m, mesh, 0.0)
+    }
+
+    /// The problem a model poses at time `time` (s): inlet formulas in t are worked out then.
+    pub fn from_model_at(m: &Model, mesh: &Mesh, time: f64) -> Result<Setup, String> {
         let nn = mesh.nodes.len();
         let f = &m.fluid;
         let mut s = Setup {
@@ -214,7 +219,7 @@ impl Setup {
                                     mean * 2.0 * (1.0 - (x[1] / rr).powi(2)).max(0.0)
                                 }
                                 (Profile::Parabolic, Some(t)) => mean * 6.0 * t * (1.0 - t),
-                                (Profile::Formula, Some(t)) => flow_core::params::eval_at(formula, &m.params, t, x).map_err(|e| format!("The formula of {} cannot be used: {e}", b.name))?,
+                                (Profile::Formula, Some(t)) => flow_core::params::eval_at(formula, &m.params, t, x, time).map_err(|e| format!("The formula of {} cannot be used: {e}", b.name))?,
                                 (Profile::Table, Some(t)) => table_at(table, t),
                                 _ => mean,
                             };

@@ -219,11 +219,14 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.2.3 | **Frames are interpolated linearly between the accepted steps to evenly spaced times (state and residual), kept in memory (at most 400 MB) and not in the file**; showing one swaps it into the results, so every fetch reads that moment; one colour range over all frames (the stream function per frame) | Smooth playback whatever the steps; forces at a frame from the reactions; small files |
 | 0.2.3 | **Save Frames: the shell asks once where the first frame goes and writes the others numbered beside it (`frames_target`, `save_frame`)** | One dialog for any number of frames; the window can only write PNGs there |
 | 0.2.4 | **Heat in time: a start temperature, a heating ramp (fixed temperatures from the start temperature, fluxes scaled; convective walls unchanged), and the balance "conducted = carried + rate stored" with the rate from the stored heat per step (second-order three-point derivative)** | The energy equation already had its time derivative (0.2.0); the balance must not warn while a box warms |
+| 0.2.5 | **Releases count up one by one from 0.2.5 (0.2.5, 0.2.6, …), the roadmap renumbered to match** | The user's choice (2026-12-26) |
+| 0.2.5 | **2D-2's lift is compared with the FEATFLOW 2014 data, not the 1996 interval; band 0.5 % (the spread of the group's own drag maxima)**; references from the user's research summary marked secondary | The 1996 interval excludes the group's own later values |
+| 0.2.5 | **Inlet formulas take t; a march re-works such inlets every step (`Setup::from_model_at` in the step hook) and sizes "converged" from the strongest inflow over the run; a march may be driven by its starting state alone** | sin(πt/8) is zero at the start; cooling from a hot start drives nothing at rest |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
 
-Every release is one small three-number version (FAMILY §9); each line below is one release.
+Every release is one small three-number version (FAMILY §9); each line below is one release. From 0.2.5 the releases count up one by one (0.2.5, 0.2.6, 0.2.7, …), at the user's choice (2026-12-26); themes are named in the lines, not the numbers.
 
 | Version | Scope | State |
 | --- | --- | --- |
@@ -248,24 +251,25 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.2.2 | **Faster flows:** stabilisation for flows where convection dominates, so coarser meshes stay smooth | ✅ |
 | 0.2.3 | **Animations:** play the flow through time; monitors plotted over time; save frames as pictures | ✅ |
 | 0.2.4 | **Transient heat:** heating and cooling over time, with natural convection | ✅ |
-| 0.3.0 | **Heat through solids:** solid parts beside the fluid, heat passing through both | ⬜ |
-| 0.3.1 | **Heat-sink cases:** fins with their own conduction, and their benchmarks | ⬜ |
-| 0.4.0 | **Iterative solvers:** iterative linear solvers with preconditioners, for models too big for the direct one | ⬜ |
-| 0.4.1 | **Bigger models:** assembly on every core; meshes of a million unknowns | ⬜ |
-| 0.5.0 | **The 3D decision:** 3D finite elements or finite volumes, chosen with measurements and written up | ⬜ |
-| 0.5.1 | **3D meshing:** tetrahedral meshes of 3D regions | ⬜ |
-| 0.5.2 | **First 3D cases:** 3D cavity and 3D cylinder benchmarks | ⬜ |
-| 0.6.0 | **External solver: SU2:** write SU2 cases, run SU2 as a separate program you install, read the results back | ⬜ |
-| 0.6.1 | **External solver: OpenFOAM:** the same for OpenFOAM | ⬜ |
-| 0.7.0 | **Turbulence: one equation:** wall distance and the Spalart–Allmaras model, verified on published cases | ⬜ |
-| 0.7.1 | **Turbulence: two equations:** the k-ω SST model, verified on published cases | ⬜ |
-| 0.7.2 | **Turbulence checks:** flat plate, bump and step cases in the verification report | ⬜ |
-| 0.7.3 | **Large eddy simulation:** 3D, time-dependent; Smagorinsky and dynamic sub-grid models; turbulent channel flow against published direct simulations (added at the user's request, 2026-11-28) | ⬜ |
-| 0.8.0 | **STEP import:** 3D and 2D outlines from STEP files | ⬜ |
-| 0.8.1 | **Family links in:** geometry from Datum Layout; line data from Datum Schema | ⬜ |
-| 0.8.2 | **Family links out:** pressures and temperatures into Datum Mesh | ⬜ |
-| 0.9.0 | **Teaching pack:** guided lessons on the classic cases, each with its theory and reference data | ⬜ |
-| 0.9.1 | **What went wrong:** a mode that shows the common mistakes in a setup and what they do to the answer | ⬜ |
+| 0.2.5 | **Checks from the reference research, and inflow that changes in time:** the cylinder at Re 100 against the benchmark's 2014 data; John (2004) case 2D-3; a slab cooled by a fluid; the references keyed in | ✅ |
+| 0.2.6 | **Heat through solids:** solid parts beside the fluid, heat passing through both | ⬜ |
+| 0.2.7 | **Heat-sink cases:** fins with their own conduction, and their benchmarks | ⬜ |
+| 0.2.8 | **Iterative solvers:** iterative linear solvers with preconditioners, for models too big for the direct one | ⬜ |
+| 0.2.9 | **Bigger models:** assembly on every core; meshes of a million unknowns | ⬜ |
+| 0.2.10 | **The 3D decision:** 3D finite elements or finite volumes, chosen with measurements and written up | ⬜ |
+| 0.2.11 | **3D meshing:** tetrahedral meshes of 3D regions | ⬜ |
+| 0.2.12 | **First 3D cases:** 3D cavity and 3D cylinder benchmarks | ⬜ |
+| 0.2.13 | **External solver: SU2:** write SU2 cases, run SU2 as a separate program you install, read the results back | ⬜ |
+| 0.2.14 | **External solver: OpenFOAM:** the same for OpenFOAM | ⬜ |
+| 0.2.15 | **Turbulence: one equation:** wall distance and the Spalart–Allmaras model, verified on published cases | ⬜ |
+| 0.2.16 | **Turbulence: two equations:** the k-ω SST model, verified on published cases | ⬜ |
+| 0.2.17 | **Turbulence checks:** flat plate, bump and step cases in the verification report | ⬜ |
+| 0.2.18 | **Large eddy simulation:** 3D, time-dependent; Smagorinsky and dynamic sub-grid models; turbulent channel flow against published direct simulations (added at the user's request, 2026-11-28) | ⬜ |
+| 0.2.19 | **STEP import:** 3D and 2D outlines from STEP files | ⬜ |
+| 0.2.20 | **Family links in:** geometry from Datum Layout; line data from Datum Schema | ⬜ |
+| 0.2.21 | **Family links out:** pressures and temperatures into Datum Mesh | ⬜ |
+| 0.2.22 | **Teaching pack:** guided lessons on the classic cases, each with its theory and reference data | ⬜ |
+| 0.2.23 | **What went wrong:** a mode that shows the common mistakes in a setup and what they do to the answer | ⬜ |
 | 1.0.0 | **Version 1:** full verification and validation report, user guide, signed installer | ⬜ |
 
 ## 4. Session log
@@ -433,9 +437,15 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Verification: conduction from a wall heated at once (order 2.04, error 8.75e-5, wall heat flow 1e-3), the warming box (heat stored against heat in: 5.4e-4).
 - Ended the 0.2.x batch here; next on the roadmap: 0.3.0 heat through solids.
 
+### 2026-12-26: Session 4, continued (0.2.5: checks from the research, inflow in time)
+- 0.2.4 released (run 51923393265). The user ran a deep-research pass on the reference values asked for; its summary is keyed into docs/REFERENCES.md (secondary). Version numbering switched to a plain sequence; roadmap renumbered.
+- Params: `eval_at` takes t, `uses`. Setup: `from_model_at`. Engine: time-dependent inlets re-worked each step; scale from the strongest inflow. Time: `prepare_with` (idle cold start allowed), the starting state sets the scale.
+- Verification: 2D-2 against the 2014 data (4 rows) and ΔP at t₀ + 1/(2f); 2D-3 (5 rows, steps ≤ 0.0025 s: drag 2.95103, lift 0.4705 converging with the step: 0.4654 at 0.005 s); convective layer (order 2.007, error 7.5e-6). Trials: the cylinder mesh at 0.0015 changed the 2D-3 lift by 0.0005; a trial at 0.00125 s steps stopped at the 5000-step limit.
+- Christon et al. (2002) 8:1 cavity not attempted.
+
 ## 5. Known limits
 
-- In time (0.2.0–0.2.4): the accuracy is per step, so the error at the end is a few times it; boundary values do not change in time (only the ramp); adaptive refinement is for steady flow; frames are not saved in the file; the 2D-2 largest lift is reported, not counted, until the benchmark's later reference values are checked.
+- In time (0.2.0–0.2.4): the accuracy is per step, so the error at the end is a few times it; boundary values do not change in time (only the ramp); adaptive refinement is for steady flow; frames are not saved in the file; reference values from the research summary (2D-2, 2D-3 and later) are secondary until checked against the originals.
 
 - Particle paths are for steady flow only (they are also streamlines). A particle that reaches a periodic edge ends there instead of re-entering at its partner. The flow across a line inside the fluid matches the flow in only to the discretization (Taylor–Hood conserves mass weakly), about 10⁻⁵ on the examples.
 

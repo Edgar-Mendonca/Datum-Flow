@@ -170,8 +170,9 @@ pub fn cylinder_shedding() -> Vec<Check> {
     m.solver.time.ramp = 0.0;
     let mesh = match flow_mesh::mesh(&m) { Ok(g) => g, Err(e) => return failed(3, case, e) };
     let setup = match Setup::from_model(&m, &mesh) { Ok(s) => s, Err(e) => return failed(3, case, e) };
-    let (mut t, mut cd, mut cl) = (vec![], vec![], vec![]);
+    let (mut t, mut cd, mut cl, mut dp) = (vec![], vec![], vec![], vec![]);
     let mut balance = (0.0, 1.0);
+    let loc = flow_post::Locator::new(&mesh);
     let marched = march(&mesh, &setup, &m.solver, None, &mut SparseLu::default(), Hooks {
         iter: &mut |_| true,
         step: &mut |s| {
@@ -182,6 +183,8 @@ pub fn cylinder_shedding() -> Vec<Check> {
             t.push(s.row.t);
             cd.push(20.0 * f[0]);
             cl.push(20.0 * f[1]);
+            let p = |x: [f64; 2]| flow_post::values::sample(&mesh, &st, &loc, x).pressure;
+            dp.push(p([0.15, 0.2]) - p([0.25, 0.2]));
             balance = v.balance();
             true
         },
@@ -191,14 +194,38 @@ pub fn cylinder_shedding() -> Vec<Check> {
     let (Some(lift), Some(drag)) = (flow_post::series::oscillation(&t, &cl, 1e-6), flow_post::series::oscillation(&t, &cd, 1e-6)) else {
         return failed(3, case, "the flow did not settle into shedding by t = 7 s".into());
     };
-    let paper = "Schäfer & Turek (1996), case 2D-2: the interval the authors estimated from all the groups' results";
-    let note = format!("From rest to t = 7 s; {} elements at the cylinder {} m, steps chosen for an accuracy of 10⁻³ and at most {step} s ({} steps). Read over the last full period of the lift (period {:.5} s; the period before differed by {:.1e}). The interval as quoted from the paper by later work; not yet checked against the paper's own table here.",
+    let paper = "Schäfer & Turek (1996), case 2D-2, Table 4: the interval the authors estimated from all the groups' results";
+    let feat = "FEATFLOW benchmark results for 2D-2 (TU Dortmund), 2014 reference data (level 6, k = 1/1600 s), file bdforces_q2_lv6_dt4";
+    let research = "Keyed in from a research summary of the sources (2026-12-26); not yet checked against them here.";
+    // The pressure difference half a period after the lift's largest value (the paper's t₀ + 1/(2f)):
+    // the last largest lift that has half a period after it.
+    let half = 0.5 * lift.period;
+    let t_end = *t.last().unwrap_or(&0.0);
+    let mut t0 = f64::NAN;
+    for i in 1..t.len().saturating_sub(1) {
+        if cl[i] >= cl[i - 1] && cl[i] >= cl[i + 1] && cl[i] > lift.mean && t[i] + half <= t_end - 1e-9 {
+            t0 = peak(&t[i - 1..=i + 1], &cl[i - 1..=i + 1]).1;
+        }
+    }
+    let at = t0 + half;
+    let k = t.partition_point(|x| *x < at).clamp(1, t.len() - 1);
+    let dp_half = dp[k - 1] + (dp[k] - dp[k - 1]) * (at - t[k - 1]) / (t[k] - t[k - 1]);
+    let note = format!("From rest to t = 7 s; {} elements, {} m at the cylinder; steps chosen for an accuracy of 10⁻³ and at most {step} s ({} steps). Read over the last full period of the lift (period {:.5} s; the period before differed by {:.1e}). {research}",
         mesh.tris.len(), cyl, marched.times.len(), lift.period, lift.spread);
     let within = |q: &str, lo: f64, hi: f64, v: f64, n: &str| row(3, case, &format!("{q}, within the paper's interval"), 0.5 * (lo + hi), v, 0.5 * (hi - lo), true, paper, SECONDARY, n);
+    // Against the 2014 data: within 0.5 %, the spread of the group's own published drag maxima
+    // (3.2122, 3.2200 and 3.2274 from three of their computations).
+    let band = "Within 0.5 %: the group's own published largest drag coefficients (3.2122, 3.2200, 3.2274) differ by that much.";
+    let featrow = |q: &str, reference: f64, v: f64, n: &str| row(3, case, &format!("{q}, against the benchmark's 2014 data"), reference, v, 5e-3, false, feat, SECONDARY, n);
     let (net, inflow) = balance;
     vec![
         within("Strouhal number f D / U, from the lift", 0.295, 0.305, 0.1 / lift.period, &note),
-        within("Largest drag coefficient", 3.22, 3.24, drag.max, &format!("Over the last full period of the lift. Not counted as a check: the largest lift coefficient, {:.4} (lowest {:.4}, mean {:.4}), against the paper's interval 0.99 to 1.01; see the notes on what is not verified.", lift.max, lift.min, lift.mean)),
+        within("Largest drag coefficient", 3.22, 3.24, drag.max, "Over the last full period of the lift."),
+        within("Pressure difference front to back, half a period after the largest lift (Pa)", 2.46, 2.50, dp_half, "P(0.15, 0.2) − P(0.25, 0.2) at t₀ + 1/(2f), t₀ the time of the largest lift (the paper's phase)."),
+        featrow("Strouhal number", 16.0 / 53.0, 0.1 / lift.period, &format!("{band} The reference period, 0.33125 s, is from successive lift minima in the data file (St = 16/53); the group's printed level-6 value is 0.30188.")),
+        featrow("Largest drag coefficient", 3.2273923346, drag.max, "Sampled extremum of the data file, not an extrapolated constant."),
+        featrow("Largest lift coefficient", 0.98656549629, lift.max, &format!("The paper's interval, 0.99 to 1.01, lies above this and above the group's own later values (0.9860, 0.9859, 0.98657), so it is not used for the lift. Datum Flow: {:.4}.", lift.max)),
+        featrow("Lowest lift coefficient", -1.0212876662, lift.min, ""),
         row(3, case, "Net flow through all boundaries at t = 7 s, over the flow in", 0.0, (net / inflow).abs(), 1e-8, true, "exact (mass is conserved)", "exact", ""),
     ]
 }
@@ -313,4 +340,113 @@ pub fn heating_box() -> Vec<Check> {
         row(2, case, "Heat stored in the fluid against the heat that came in through the walls, over the heat that crossed them", 0.0, (gained - came).abs() / total, 2e-3, true, "exact (energy is conserved)", "exact", &note),
         row(2, case, "At the end: heat conducted in against the rate the fluid stores it, over the heat conducted in", 0.0, (q.last().unwrap() - rate).abs() / q.last().unwrap().abs().max(1e-300), 1e-2, true, "exact (energy is conserved)", "exact", "The rate from the heat stored at the last three steps (second order)."),
     ]
+}
+
+// ---------------------------------------------------------------- 0.2.5: inflow that changes in time
+
+/// The largest value of a sampled series and when it happens, from the parabola through the
+/// largest sample and its neighbours.
+fn peak(t: &[f64], y: &[f64]) -> (f64, f64) {
+    let i = (1..y.len().saturating_sub(1)).max_by(|a, b| y[*a].total_cmp(&y[*b])).unwrap_or(0);
+    if i == 0 { return (y.first().copied().unwrap_or(f64::NAN), t.first().copied().unwrap_or(f64::NAN)); }
+    let (a, b) = (t[i - 1] - t[i], t[i + 1] - t[i]);
+    let (fa, fb) = (y[i - 1] - y[i], y[i + 1] - y[i]);
+    let den = a * b * (a - b);
+    let c2 = (fa * b - fb * a) / den;
+    let c1 = (fb * a * a - fa * b * b) / den;
+    let s = if c2 < 0.0 { (-c1 / (2.0 * c2)).clamp(a, b) } else { 0.0 };
+    (y[i] + c1 * s + c2 * s * s, t[i] + s)
+}
+
+/// John (2004), the time-dependent cylinder 2D-3: the channel and cylinder of 2D-1 and 2D-2 with
+/// u(t; 0, y) = u(t; 2.2, y) = sin(π t / 8) · 6 y (0.41 − y) / 0.41² (m/s) at both ends, from rest,
+/// 0 ≤ t ≤ 8 s. Coefficients use the constant speed 1 m/s: c = 2 F / (ρ · 1² · 0.1).
+pub fn cylinder_unsteady_inflow() -> Vec<Check> {
+    let case = "Cylinder with an inflow that rises and falls (John 2004, case 2D-3)";
+    let src = "John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10)";
+    let profile = "sin(pi*t/8)*6*y*(0.41-y)/0.41^2";
+    let mut m = flow_core::examples::cylinder();
+    m.boundaries[0].kind = BcKind::Inlet { speed: 0.0, profile: Profile::Formula, rate: None, formula: profile.into(), table: vec![] };
+    // The same profile leaves through the right end (the inlet speed is along the inward normal).
+    m.boundaries[1].kind = BcKind::Inlet { speed: 0.0, profile: Profile::Formula, rate: None, formula: format!("-({profile})"), table: vec![] };
+    // The lift peak needs shorter steps than the shedding of 2D-2: 0.4654 at 0.005 s, 0.4705 at 0.0025 s.
+    let (size, cyl, step) = (SHEDDING.0, SHEDDING.1, 0.0025);
+    m.mesh.size = size;
+    m.mesh.refine[0].size = cyl;
+    m.solver.time = TimeSettings { on: true, end: 8.0, max_step: step, ..Default::default() };
+    let mesh = match flow_mesh::mesh(&m) { Ok(g) => g, Err(e) => return failed(3, case, e) };
+    // The scale of "converged" from the strongest inflow (t = 4 s).
+    let setup = match Setup::from_model_at(&m, &mesh, 4.0) { Ok(s) => s, Err(e) => return failed(3, case, e) };
+    let loc = flow_post::Locator::new(&mesh);
+    let (mut t, mut cd, mut cl, mut dp) = (vec![], vec![], vec![], vec![]);
+    let mut bc = |time: f64, s: &mut Setup| {
+        if let Ok(n) = Setup::from_model_at(&m, &mesh, time) { s.vel = n.vel; }
+    };
+    let marched = march(&mesh, &setup, &m.solver, None, &mut SparseLu::default(), Hooks {
+        iter: &mut |_| true,
+        step: &mut |s| {
+            let st = State::from_vec(s.dofs, s.x);
+            let v = flow_post::Values::new(&m, &mesh, &st, s.residual, s.dofs);
+            let f = v.drag_lift(6);
+            t.push(s.row.t);
+            cd.push(20.0 * f[0]);
+            cl.push(20.0 * f[1]);
+            let p = |x: [f64; 2]| flow_post::values::sample(&mesh, &st, &loc, x).pressure;
+            dp.push(p([0.15, 0.2]) - p([0.25, 0.2]));
+            true
+        },
+        bc: Some(&mut bc),
+    });
+    let marched = match marched { Ok(r) if r.solved.converged => r, Ok(r) => return failed(3, case, r.solved.message), Err(e) => return failed(3, case, e) };
+    let (dmax, dt_at) = peak(&t, &cd);
+    let (lmax, lt_at) = peak(&t, &cl);
+    let note = format!("{} elements, {} at the cylinder, steps chosen for an accuracy of 10⁻³ and at most {step} s ({} steps). The reference values were keyed in from a research summary of the paper; not yet checked against the paper here.", mesh.tris.len(), cyl, marched.times.len());
+    let r = |q: &str, reference: f64, v: f64, tol: f64, abs: bool, n: &str| row(3, case, q, reference, v, tol, abs, src, crate::cases::SECONDARY, n);
+    vec![
+        r("Largest drag coefficient", 2.950921575, dmax, 5e-3, false, &note),
+        r("Time of the largest drag (s)", 3.93625, dt_at, 0.02, true, ""),
+        r("Largest lift coefficient", 0.47795, lmax, 0.03, false, "The lift is small and changes fast, and its peak converges slowly with the step: 0.4654 with steps of at most 0.005 s, 0.4705 with 0.0025 s, approaching the reference. The reference is the centre of an interval extrapolated from the finest computations."),
+        r("Time of the largest lift (s)", 5.693125, lt_at, 0.02, true, ""),
+        r("Pressure difference front to back at t = 8 s (Pa)", -0.1116, *dp.last().unwrap_or(&f64::NAN), 0.01, true, "P(0.15, 0.2) − P(0.25, 0.2)."),
+    ]
+}
+
+/// A still fluid layer 0 ≤ y ≤ L at temperature Tᵢ, insulated at y = 0 and losing heat at y = L to
+/// surroundings at T∞ through h: θ = (T − T∞)/(Tᵢ − T∞) = Σ Cₙ cos(λₙ y/L) exp(−λₙ² Fo),
+/// Cₙ = 2 sin λₙ / (λₙ + sin λₙ cos λₙ), λₙ tan λₙ = Bi = h L / k, Fo = α t / L².
+pub fn convective_slab() -> Vec<Check> {
+    let case = "A layer cooled through a surface (Biot number 2)";
+    let src = "exact (series; Lienhard & Lienhard, A Heat Transfer Textbook, 6th ed., eqs. (5.34)–(5.36))";
+    let (bi, end) = (2.0, 0.2);
+    // The roots of λ tan λ = Bi, one in each ((n − 1)π, (n − 1)π + π/2), by bisection.
+    let roots: Vec<f64> = (0..200).map(|n| {
+        let (mut a, mut b) = (n as f64 * PI + 1e-12, n as f64 * PI + PI / 2.0 - 1e-12);
+        for _ in 0..200 { let c = 0.5 * (a + b); if c * c.tan() < bi { a = c } else { b = c } }
+        0.5 * (a + b)
+    }).collect();
+    let exact = |y: f64| roots.iter().map(|l| 2.0 * l.sin() / (l + l.sin() * l.cos()) * (l * y).cos() * (-l * l * end).exp()).sum::<f64>();
+    let run = |dt: f64| -> Result<f64, String> {
+        let mesh = Mesh::grid(0.0, 0.0, 0.25, 1.0, 1, 32, [1, 2, 3, 4]);
+        let mut s = Setup::new(&mesh, 1.0, 1.0);
+        s.heat = true;
+        s.k = 1.0;
+        s.cp = 1.0;
+        s.enclose(&mesh, |_| [0.0, 0.0]);
+        for (i, e) in mesh.edges.iter().enumerate() {
+            if e.edge == 2 { s.convect.push((i, bi, 0.0)); }
+        }
+        let mut opt = timed(end, dt, false, 1e-3);
+        opt.time.start_temperature = 1.0;
+        let m = march(&mesh, &s, &opt, None, &mut SparseLu::default(), Hooks { iter: &mut |_| true, step: &mut |_| true, bc: None })?;
+        if !m.solved.converged { return Err(m.solved.message); }
+        Ok(mesh.nodes.iter().zip(&m.solved.state.t).map(|(x, t)| (t - exact(x[1])).abs()).fold(0.0, f64::max))
+    };
+    let mut errors = vec![];
+    for dt in [0.01, 0.005, 0.0025] {
+        match run(dt) { Ok(e) => errors.push((dt, [e, 0.0, 0.0])), Err(e) => return failed(2, case, e) }
+    }
+    let mut rows = order_rows(case, ["temperature, in time (fixed steps)", "", ""], &errors, [2.0, 0.0, 0.0], src,
+        "A still fluid layer at 1, insulated below, losing heat above to surroundings at 0 (h L / k = 2); 32 elements across; steps of 0.01, 0.005 and 0.0025 L²/α to t = 0.2 L²/α. The reference was keyed in from a research summary of the book; the series itself is standard.");
+    rows.push(row(1, case, "Largest error of the temperature at t = 0.2 L²/α, over the starting difference (steps of 0.0025 L²/α)", 0.0, errors[2].1[0], 2e-4, true, src, crate::cases::SECONDARY, "Checks walls that pass heat to their surroundings, in time."));
+    rows
 }

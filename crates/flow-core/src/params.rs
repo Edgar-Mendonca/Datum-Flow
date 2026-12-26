@@ -181,12 +181,17 @@ pub fn bad_name(name: &str) -> Option<String> {
     RESERVED.contains(&name).then(|| format!("\"{name}\" is a word of expressions; choose another name."))
 }
 
-/// The value of an inlet formula at `s` (0 to 1 along the edge) and the point `x`, `y` (m),
-/// with the parameters' values.
-pub fn eval_at(expr: &str, params: &[Param], s: f64, at: [f64; 2]) -> Result<f64, String> {
-    let mut all = vec![Param { name: "s".into(), value: s, ..Default::default() }, Param { name: "x".into(), value: at[0], ..Default::default() }, Param { name: "y".into(), value: at[1], ..Default::default() }];
+/// The value of an inlet formula at `s` (0 to 1 along the edge), the point `x`, `y` (m) and the
+/// time `t` (s; 0 for a steady solve), with the parameters' values.
+pub fn eval_at(expr: &str, params: &[Param], s: f64, at: [f64; 2], t: f64) -> Result<f64, String> {
+    let mut all = vec![Param { name: "s".into(), value: s, ..Default::default() }, Param { name: "x".into(), value: at[0], ..Default::default() }, Param { name: "y".into(), value: at[1], ..Default::default() }, Param { name: "t".into(), value: t, ..Default::default() }];
     all.extend(params.iter().cloned());
     eval(expr, &all)
+}
+
+/// Whether an expression uses the name `name` (an inlet formula that changes in time uses t).
+pub fn uses(expr: &str, name: &str) -> bool {
+    lex(expr).map(|toks| toks.iter().any(|t| t.text() == name)).unwrap_or(false)
 }
 
 /// The value of an expression, with the parameters' values.

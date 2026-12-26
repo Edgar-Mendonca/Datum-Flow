@@ -209,7 +209,17 @@ impl Job {
                     rows.push(row);
                     (on.borrow_mut())(&Progress { row, monitors, time: Some(s.row), inner: false })
                 };
-                march(&self.mesh, &self.setup, &self.model.solver, start, &mut SparseLu::default(), Hooks { iter: &mut iter, step: &mut step, bc: None })?
+                // Inlets whose speed is a formula in t are worked out again at every step.
+                let in_time = self.model.boundaries.iter().any(|b| matches!(&b.kind, BcKind::Inlet { profile: Profile::Formula, formula, .. } if flow_core::params::uses(formula, "t")));
+                let (model, mesh) = (&self.model, &self.mesh);
+                let mut at_time = |t: f64, s: &mut Setup| {
+                    if let Ok(new) = Setup::from_model_at(model, mesh, t) {
+                        s.vel = new.vel;
+                        s.ties = new.ties;
+                    }
+                };
+                let bc: Option<flow_solve::time::BoundaryHook> = if in_time { Some(&mut at_time) } else { None };
+                march(&self.mesh, &self.setup, &self.model.solver, start, &mut SparseLu::default(), Hooks { iter: &mut iter, step: &mut step, bc })?
             };
             let mut solved = marched.solved;
             solved.history = rows;
@@ -275,7 +285,16 @@ impl Engine {
         if let Some(e) = issues.iter().find(|i| i.level == "error") {
             return Err(format!("{} {}", e.text, e.fix));
         }
-        let setup = Setup::from_model(m, &mesh)?;
+        let mut setup = Setup::from_model(m, &mesh)?;
+        // Inlets that change in time: the scale of "converged" is set by the strongest inflow over
+        // the run (a speed of sin(π t / 8) is zero at the start).
+        if m.solver.time.on && m.boundaries.iter().any(|b| matches!(&b.kind, BcKind::Inlet { profile: Profile::Formula, formula, .. } if flow_core::params::uses(formula, "t"))) {
+            let size = |s: &Setup| s.vel.iter().flatten().map(|v| v.abs()).sum::<f64>();
+            for k in 1..=40 {
+                let s = Setup::from_model_at(m, &mesh, m.solver.time.end * k as f64 / 40.0)?;
+                if size(&s) > size(&setup) { setup = s; }
+            }
+        }
         // Carry on from the last answer on this mesh, if there is one (resume). In time, only a
         // march that stopped before the end carries on; one that reached it starts again from rest.
         // (The last time, even while a frame of a march is shown.)
@@ -1063,5 +1082,21 @@ mod tests {
         let sr = er.solve_now(&ramped, 1, &mut |_| true).unwrap();
         let heat = |s: &Summary| s.monitors[0][s.monitor_names.iter().position(|x| x.starts_with("Heat into")).unwrap()];
         assert!(heat(&sr).abs() < 0.2 * heat(&s).abs(), "{} {}", heat(&sr), heat(&s));
+    }
+
+    #[test]
+    fn an_inlet_formula_in_t_is_worked_out_at_every_step() {
+        let mut m = examples::channel();
+        m.mesh.size = 0.004;
+        // The mean speed rises from 0 to 0.05 m/s over the first second, then holds.
+        m.boundaries[0].kind = BcKind::Inlet { speed: 0.0, profile: Profile::Formula, rate: None, formula: "6*0.05*s*(1-s)*min(1, t)".into(), table: vec![] };
+        m.monitors = vec![Monitor { name: "In".into(), kind: MonitorKind::FlowRate { boundary: 2 } }];
+        m.solver.time = TimeSettings { on: true, end: 1.5, max_step: 0.05, ..Default::default() };
+        let s = Engine::default().solve_now(&m, 1, &mut |_| true).unwrap();
+        assert!(s.converged, "{}", s.message);
+        for (row, mon) in s.times.iter().zip(&s.monitors) {
+            let want = -0.05 * row.t.min(1.0) * 0.01;
+            assert!((mon[0] - want).abs() < 1e-9 * 0.05 * 0.01, "t {}: {} against {want}", row.t, mon[0]);
+        }
     }
 }

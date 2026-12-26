@@ -103,7 +103,7 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
                 if *profile == Profile::Formula {
                     if let (Some(e), Some(Some(s))) = (b.edges.first(), shapes.first()) {
                         let (p, _) = s.geom.edge_ends(e.edge as usize);
-                        if let Err(err) = flow_core::params::eval_at(formula, &m.params, 0.5, p) {
+                        if let Err(err) = flow_core::params::eval_at(formula, &m.params, 0.5, p, 0.0) {
                             out.push(issue("error", format!("The formula of inlet \"{}\" cannot be used: {err}", b.name), "Write it with s (0 to 1 along the edge), x, y, numbers and the model's parameters.", b.id));
                         }
                     }

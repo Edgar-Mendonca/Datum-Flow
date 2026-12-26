@@ -1,5 +1,5 @@
 {
-  "version": "0.2.4",
+  "version": "0.2.5",
   "date": "2026-12-26",
   "checks": [
     {
@@ -559,6 +559,21 @@
     },
     {
       "tier": 1,
+      "case": "A layer cooled through a surface (Biot number 2)",
+      "quantity": "Largest error of the temperature at t = 0.2 L²/α, over the starting difference (steps of 0.0025 L²/α)",
+      "reference": 0.0,
+      "result": 7.501007573518237e-6,
+      "error": 7.501007573518237e-6,
+      "tolerance": 0.0002,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (series; Lienhard & Lienhard, A Heat Transfer Textbook, 6th ed., eqs. (5.34)–(5.36))",
+      "confirmed": "secondary sources",
+      "note": "Checks walls that pass heat to their surroundings, in time.",
+      "steps": []
+    },
+    {
+      "tier": 1,
       "case": "Kovasznay flow, Re 40",
       "quantity": "Velocity error (L2 norm) on the finest mesh",
       "reference": 0.0,
@@ -700,6 +715,34 @@
         [
           0.0025,
           0.00008750342297775271
+        ]
+      ]
+    },
+    {
+      "tier": 2,
+      "case": "A layer cooled through a surface (Biot number 2)",
+      "quantity": "Observed order of accuracy: temperature, in time (fixed steps)",
+      "reference": 2.0,
+      "result": 2.0065960097983293,
+      "error": 0.006596009798329305,
+      "tolerance": 0.1,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (series; Lienhard & Lienhard, A Heat Transfer Textbook, 6th ed., eqs. (5.34)–(5.36))",
+      "confirmed": "exact",
+      "note": "A still fluid layer at 1, insulated below, losing heat above to surroundings at 0 (h L / k = 2); 32 elements across; steps of 0.01, 0.005 and 0.0025 L²/α to t = 0.2 L²/α. The reference was keyed in from a research summary of the book; the series itself is standard.",
+      "steps": [
+        [
+          0.01,
+          0.00012177186213024882
+        ],
+        [
+          0.005,
+          0.000030141522957549682
+        ],
+        [
+          0.0025,
+          7.501007573518237e-6
         ]
       ]
     },
@@ -1928,9 +1971,9 @@
       "tolerance": 0.0050000000000000044,
       "absolute": true,
       "pass": true,
-      "source": "Schäfer & Turek (1996), case 2D-2: the interval the authors estimated from all the groups' results",
+      "source": "Schäfer & Turek (1996), case 2D-2, Table 4: the interval the authors estimated from all the groups' results",
       "confirmed": "secondary sources",
-      "note": "From rest to t = 7 s; 14882 elements at the cylinder 0.0025 m, steps chosen for an accuracy of 10⁻³ and at most 0.005 s (1409 steps). Read over the last full period of the lift (period 0.33254 s; the period before differed by 3.7e-7). The interval as quoted from the paper by later work; not yet checked against the paper's own table here.",
+      "note": "From rest to t = 7 s; 14882 elements, 0.0025 m at the cylinder; steps chosen for an accuracy of 10⁻³ and at most 0.005 s (1409 steps). Read over the last full period of the lift (period 0.33254 s; the period before differed by 3.7e-7). Keyed in from a research summary of the sources (2026-12-26); not yet checked against them here.",
       "steps": []
     },
     {
@@ -1943,9 +1986,84 @@
       "tolerance": 0.010000000000000009,
       "absolute": true,
       "pass": true,
-      "source": "Schäfer & Turek (1996), case 2D-2: the interval the authors estimated from all the groups' results",
+      "source": "Schäfer & Turek (1996), case 2D-2, Table 4: the interval the authors estimated from all the groups' results",
       "confirmed": "secondary sources",
-      "note": "Over the last full period of the lift. Not counted as a check: the largest lift coefficient, 0.9824 (lowest -1.0175, mean -0.0181), against the paper's interval 0.99 to 1.01; see the notes on what is not verified.",
+      "note": "Over the last full period of the lift.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 100 (vortex shedding)",
+      "quantity": "Pressure difference front to back, half a period after the largest lift (Pa), within the paper's interval",
+      "reference": 2.48,
+      "result": 2.48234969854021,
+      "error": 0.0023496985402098325,
+      "tolerance": 0.020000000000000018,
+      "absolute": true,
+      "pass": true,
+      "source": "Schäfer & Turek (1996), case 2D-2, Table 4: the interval the authors estimated from all the groups' results",
+      "confirmed": "secondary sources",
+      "note": "P(0.15, 0.2) − P(0.25, 0.2) at t₀ + 1/(2f), t₀ the time of the largest lift (the paper's phase).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 100 (vortex shedding)",
+      "quantity": "Strouhal number, against the benchmark's 2014 data",
+      "reference": 0.3018867924528302,
+      "result": 0.30071661454565857,
+      "error": 0.0038762143175059584,
+      "tolerance": 0.005,
+      "absolute": false,
+      "pass": true,
+      "source": "FEATFLOW benchmark results for 2D-2 (TU Dortmund), 2014 reference data (level 6, k = 1/1600 s), file bdforces_q2_lv6_dt4",
+      "confirmed": "secondary sources",
+      "note": "Within 0.5 %: the group's own published largest drag coefficients (3.2122, 3.2200, 3.2274) differ by that much. The reference period, 0.33125 s, is from successive lift minima in the data file (St = 16/53); the group's printed level-6 value is 0.30188.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 100 (vortex shedding)",
+      "quantity": "Largest drag coefficient, against the benchmark's 2014 data",
+      "reference": 3.2273923346,
+      "result": 3.226577303571448,
+      "error": 0.00025253546642429466,
+      "tolerance": 0.005,
+      "absolute": false,
+      "pass": true,
+      "source": "FEATFLOW benchmark results for 2D-2 (TU Dortmund), 2014 reference data (level 6, k = 1/1600 s), file bdforces_q2_lv6_dt4",
+      "confirmed": "secondary sources",
+      "note": "Sampled extremum of the data file, not an extrapolated constant.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 100 (vortex shedding)",
+      "quantity": "Largest lift coefficient, against the benchmark's 2014 data",
+      "reference": 0.98656549629,
+      "result": 0.9824260641740615,
+      "error": 0.0041958006148653075,
+      "tolerance": 0.005,
+      "absolute": false,
+      "pass": true,
+      "source": "FEATFLOW benchmark results for 2D-2 (TU Dortmund), 2014 reference data (level 6, k = 1/1600 s), file bdforces_q2_lv6_dt4",
+      "confirmed": "secondary sources",
+      "note": "The paper's interval, 0.99 to 1.01, lies above this and above the group's own later values (0.9860, 0.9859, 0.98657), so it is not used for the lift. Datum Flow: 0.9824.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 100 (vortex shedding)",
+      "quantity": "Lowest lift coefficient, against the benchmark's 2014 data",
+      "reference": -1.0212876662,
+      "result": -1.017464071024388,
+      "error": 0.00374389635962103,
+      "tolerance": 0.005,
+      "absolute": false,
+      "pass": true,
+      "source": "FEATFLOW benchmark results for 2D-2 (TU Dortmund), 2014 reference data (level 6, k = 1/1600 s), file bdforces_q2_lv6_dt4",
+      "confirmed": "secondary sources",
+      "note": "",
       "steps": []
     },
     {
@@ -1961,6 +2079,81 @@
       "source": "exact (mass is conserved)",
       "confirmed": "exact",
       "note": "",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder with an inflow that rises and falls (John 2004, case 2D-3)",
+      "quantity": "Largest drag coefficient",
+      "reference": 2.950921575,
+      "result": 2.9510299939735805,
+      "error": 0.00003674071669636661,
+      "tolerance": 0.005,
+      "absolute": false,
+      "pass": true,
+      "source": "John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10)",
+      "confirmed": "secondary sources",
+      "note": "12436 elements, 0.0025 at the cylinder, steps chosen for an accuracy of 10⁻³ and at most 0.0025 s (3202 steps). The reference values were keyed in from a research summary of the paper; not yet checked against the paper here.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder with an inflow that rises and falls (John 2004, case 2D-3)",
+      "quantity": "Time of the largest drag (s)",
+      "reference": 3.93625,
+      "result": 3.935645465721368,
+      "error": 0.0006045342786316077,
+      "tolerance": 0.02,
+      "absolute": true,
+      "pass": true,
+      "source": "John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10)",
+      "confirmed": "secondary sources",
+      "note": "",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder with an inflow that rises and falls (John 2004, case 2D-3)",
+      "quantity": "Largest lift coefficient",
+      "reference": 0.47795,
+      "result": 0.4705096861371443,
+      "error": 0.015567138535109756,
+      "tolerance": 0.03,
+      "absolute": false,
+      "pass": true,
+      "source": "John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10)",
+      "confirmed": "secondary sources",
+      "note": "The lift is small and changes fast, and its peak converges slowly with the step: 0.4654 with steps of at most 0.005 s, 0.4705 with 0.0025 s, approaching the reference. The reference is the centre of an interval extrapolated from the finest computations.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder with an inflow that rises and falls (John 2004, case 2D-3)",
+      "quantity": "Time of the largest lift (s)",
+      "reference": 5.693125,
+      "result": 5.707804920625074,
+      "error": 0.014679920625074061,
+      "tolerance": 0.02,
+      "absolute": true,
+      "pass": true,
+      "source": "John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10)",
+      "confirmed": "secondary sources",
+      "note": "",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder with an inflow that rises and falls (John 2004, case 2D-3)",
+      "quantity": "Pressure difference front to back at t = 8 s (Pa)",
+      "reference": -0.1116,
+      "result": -0.11199823400436934,
+      "error": 0.00039823400436933554,
+      "tolerance": 0.01,
+      "absolute": true,
+      "pass": true,
+      "source": "John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10)",
+      "confirmed": "secondary sources",
+      "note": "P(0.15, 0.2) − P(0.25, 0.2).",
       "steps": []
     },
     {
@@ -2025,15 +2218,15 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.2.3",
+      "case": "Compared with 0.2.4",
       "quantity": "Values unchanged since the last release, of those compared",
-      "reference": 101.0,
-      "result": 101.0,
+      "reference": 107.0,
+      "result": 107.0,
       "error": 0.0,
-      "tolerance": 101.0,
+      "tolerance": 107.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.3",
+      "source": "Datum Flow 0.2.4",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
@@ -2044,11 +2237,11 @@
     "The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.",
     "Flows that are turbulent, compressible or three-dimensional: this version does not solve them.",
     "Time-dependent flow is checked on flows started from rest with exact histories, a decaying vortex, and vortex shedding behind a cylinder (Schäfer & Turek's case 2D-2: the Strouhal number and largest drag against the paper's intervals). Heating in time is checked on conduction from a wall heated at once (exact) and on a closed box warming with natural convection (the heat stored against the heat that came in). Not checked against a published case: the ramp (its effect is tested, not its accuracy).",
-    "Case 2D-2, the largest lift coefficient: Datum Flow gives 0.982 to 0.985, converged in mesh and step, against the paper's interval of 0.99 to 1.01. The interval was keyed in from later work quoting the paper, and the benchmark's later reference values (its results pages) could not be checked from here. It is given in the note of the largest-drag row and is not counted as a check until they are.",
+    "Case 2D-2: the paper's interval for the largest lift coefficient (0.99 to 1.01) lies above the benchmark group's own later values (about 0.986); the lift is compared with their 2014 data instead. All 2D-2 and 2D-3 reference values were keyed in from a research summary of the sources (2026-12-26), not yet checked against the originals here.",
     "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.",
     "Streamline stabilisation (SUPG) is checked on a convected temperature with an exact answer and on exact flows (Poiseuille, Kovasznay). Not checked separately: its use with fluids whose viscosity varies (the strong residual then takes the local viscosity times the Laplacian), on curved elements (the Laplacian from the corners), and in time.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 1083.0,
+  "seconds": 1565.0,
   "machine": "4 threads, linux x86_64"
 }

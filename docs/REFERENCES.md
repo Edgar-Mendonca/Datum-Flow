@@ -49,7 +49,25 @@ Shah & London (1978), *Laminar Flow Forced Convection in Ducts*. The definitions
 
 Example rows to use: n = 1.5, Re 100, ψ_c = −0.11522 at (0.5628, 0.7282); n = 0.5, Re 100, ψ_c = −0.0648 at (0.7168, 0.7826) (Li et al., Tables 3 and 4). Neofytou gives the centre at Re_PL 100 as (0.5647, 0.7240) for n = 1.5 and (0.7166, 0.7804) for n = 0.5. The two papers agree to about 0.5%, which sets the band.
 
-## Still missing
+## Keyed in 2026-12-26 from the user's research summary (secondary until checked here)
+
+The user supplied a research summary that names each source, its table or equation, and whether it read the original. The values below are used as it gives them. The report marks them "secondary sources" until the originals are checked here (this session's network cannot reach them).
+
+| Source | Values | Used by |
+| --- | --- | --- |
+| Schäfer & Turek (1996), *Notes on Numerical Fluid Mechanics* 52, 547–566, Table 4 (case 2D-2) | c_D,max 3.22–3.24; c_L,max 0.99–1.01; St 0.295–0.305; ΔP 2.46–2.50 Pa at t₀ + 1/(2f), t₀ at the largest lift | 2D-2 rows (0.2.1, 0.2.5) |
+| FEATFLOW benchmark pages, TU Dortmund, 2D-2; 2014 data `20141124_dfg_bench2_official.zip`, file `bdforces_q2_lv6_dt4` (level 6, k = 1/1600 s) | c_D min/max 3.1642640280 / 3.2273923346; c_L min/max −1.0212876662 / 0.98656549629; period 0.33125 s from lift minima (St = 16/53). Printed tables: level 5 c_L,max 0.9860, c_D,max 3.2122, St 0.30303; level 6 0.9859, 3.2200, 0.30188 | 2D-2 rows (0.2.5) |
+| John (2004), *Int. J. Numer. Meth. Fluids* 44, 777–788, eqs. (8)–(10) (case 2D-3) | Inflow and outflow u = sin(πt/8)·6y(0.41 − y)/0.41²; c_D,max 2.950921575 at 3.93625 s; c_L,max 0.47795 at 5.693125 s; Δp(8 s) −0.1116; coefficients with the constant speed 1 m/s | 2D-3 rows (0.2.5) |
+| Lienhard & Lienhard, *A Heat Transfer Textbook*, 6th ed. (2024), eqs. (5.34)–(5.36) | Slab with a convective surface: θ = Σ 2 sin λₙ/(λₙ + sin λₙ cos λₙ) cos(λₙ x/L) exp(−λₙ² Fo), λ tan λ = Bi; fin efficiency tanh(mL)/(mL), eq. (4.53) | Convective layer rows (0.2.5); fins (0.2.7) |
+| Bergman, Lavine, Incropera & DeWitt, *Fundamentals of Heat and Mass Transfer*, 7th ed. (2011), eqs. (3.15), (3.77), (3.92)–(3.94) | Composite wall with convection; fin with a convective tip; corrected length L + t/2 | 0.2.6, 0.2.7 |
+| Kaminski & Prakash (1986), *Int. J. Heat Mass Transfer* 29, 1979–1988, Table 1, eq. (14) | Cavity with a conducting right wall, Pr 0.7, C = k_w L/(k_f t); Nu for Gr 10³ to 10⁷ and C = 5, 25, 50, ∞ at t/L = 0.2 and 0.4 (e.g. Gr 10⁵, t/L 0.2: 2.08, 3.42, 3.72, 4.08). Their grid was 40 × 30 | 0.2.6 |
+| Quintero & Vera (2017), *Int. J. Heat Mass Transfer* 104, 1229–1245, Table 2 | Counterflow parallel-plate exchanger, exact outlet bulk temperatures (e.g. Δ_w 10⁻³: 0.4614, 0.5915, 0.8561, 0.9327 for (ξ_L, κ_w) = (1/2, 2), (1/2, 50), (2, 2), (2, 50)) | 0.2.6 |
+| Christon, Gresho & Sutton (2002), *Int. J. Numer. Meth. Fluids* 40, 953–980, Table III (Le Quéré's contribution) | 8:1 cavity, Ra 3.4 × 10⁵ on the width, Pr 0.71: mean Nu 4.57946, Nu swing 0.007100, period 3.41150 (time scale W/√(gβΔT W)) | Not used yet (not attempted in 0.2.5) |
+| Salari & Knupp (2000), SAND2000-1444, doi 10.2172/759450 | Bibliography of the manufactured-solution method | Citation |
+
+Still missing: Barozzi & Pagliarini (1985) tables; a published 2D heat sink with flow (Sebben & Baliga 1996, ASME HTD 331, 81–93, is the lead).
+
+## Still missing (before 2026-12-26)
 
 - Schäfer & Turek (1996), case 2D-2: the intervals used in 0.2.1 (c_D,max 3.22–3.24, c_L,max 0.99–1.01, St 0.295–0.305) were keyed in from later work quoting the paper, not from the paper's own table; to be checked against it. The benchmark's later reference values for 2D-2 (its results pages) are wanted too: Datum Flow's largest lift, 0.982–0.985, lies under the paper's interval.
 - John (2004), *Int. J. Numer. Meth. Fluids* 44, 777–788: tighter reference values for the time-dependent cylinder (2D-3).

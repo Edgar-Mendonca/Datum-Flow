@@ -300,7 +300,7 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
                     }
                     if *profile == Profile::Formula {
                         if formula.chars().count() > 400 { return Err("The inlet formula is too long.".into()); }
-                        crate::params::eval_at(formula, &m.params, 0.5, [0.0, 0.0]).map_err(|e| format!("The inlet formula cannot be used: {e}"))?;
+                        crate::params::eval_at(formula, &m.params, 0.5, [0.0, 0.0], 0.0).map_err(|e| format!("The inlet formula cannot be used: {e}"))?;
                     }
                     if *profile == Profile::Table {
                         if table.len() < 2 || table.len() > 1000 { return Err("An inlet table needs from 2 to 1000 rows of position (0 to 1 along the edge) and speed.".into()); }

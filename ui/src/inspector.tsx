@@ -279,7 +279,7 @@ const BoundaryCard = (p: { b: Boundary }) => {
             </Show>
           </Show>
           <Show when={x().profile === "formula"}>
-            <F l="Speed (SI)" hint="The speed into the region in m/s, written with s (0 to 1 along the edge, from its start), x and y (m), numbers and the model's parameters, e.g. 6 * U * s * (1 - s)."><Text value={x().formula ?? ""} set={v => put({ kind: { ...x(), formula: v } })} /></F>
+            <F l="Speed (SI)" hint="The speed into the region in m/s, written with s (0 to 1 along the edge, from its start), x and y (m), t (s: the time, when solving in time; 0 when steady), numbers and the model's parameters, e.g. 6 * U * s * (1 - s), or 6 * s * (1 - s) * sin(pi * t / 8) for an inflow that rises and falls."><Text value={x().formula ?? ""} set={v => put({ kind: { ...x(), formula: v } })} /></F>
           </Show>
           <Show when={x().profile === "table"}>
             <F l={`Table (s, ${ulabel("speed")})`} hint="One row per line: the place along the edge (0 to 1 from its start) and the speed there. Paste from a spreadsheet; the speed is straight between rows.">

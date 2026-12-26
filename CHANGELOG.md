@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.5 — 2026-12-26
+
+Checks against newer reference values, and inflow that changes in time.
+
+- **Inlets that change in time.** An inlet's speed formula can now use t, the time in seconds (0 when steady). For example, `6*s*(1-s)*sin(pi*t/8)` gives an inflow that rises and falls. Solving in time works such inlets out again at every step.
+- **Cooling from a hot start.** A model in time may now be driven by its starting state alone, such as a warm fluid cooling with nothing else driving it. Before, the solver refused it as "nothing drives the flow".
+- **Vortex shedding, Re 100: the peak lift is now checked.** The paper's 1996 interval for the largest lift (0.99 to 1.01) lies above the benchmark group's own later results (about 0.986). The report now compares the largest and lowest lift, the largest drag and the Strouhal number with the group's 2014 reference data, within 0.5%. That is how much their own published drag values differ.
+- **Checked.** New rows in the verification report:
+  - The 1996 pressure difference, half a period after the largest lift.
+  - The time-dependent cylinder of John (2004), with an inflow that rises and falls over 8 s:
+    - largest drag 2.95103 (reference 2.950922);
+    - largest lift 0.4705 (reference 0.47795; it comes closer as the steps shrink);
+    - the times of both;
+    - the pressure difference at 8 s, −0.1120 (reference −0.1116).
+  - A layer cooled through a surface (Biot number 2) follows its exact series. It is second order in time, with error 7.5 × 10⁻⁶.
+- **References.** Every new value is listed in docs/REFERENCES.md with its source, table and equation. The values were keyed in from a research summary and are marked as secondary until checked against the originals.
+
 ## 0.2.4 — 2026-12-26
 
 Heating and cooling in time.

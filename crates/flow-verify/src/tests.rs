@@ -199,3 +199,8 @@ fn conduction_in_time_meets_its_exact_answer() {
     // The warming box (energy kept in time) is in the full suite.
     assert_pass(&crate::transient::conduction_started());
 }
+
+#[test]
+fn a_layer_cooled_through_its_surface_meets_its_exact_answer() {
+    assert_pass(&crate::transient::convective_slab());
+}

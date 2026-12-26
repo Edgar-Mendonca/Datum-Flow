@@ -421,6 +421,7 @@ pub fn quick() -> Vec<Check> {
     c.extend(crate::transient::channel_started());
     c.extend(crate::stabilised::convection_layer());
     c.extend(crate::transient::conduction_started());
+    c.extend(crate::transient::convective_slab());
     c.extend(kovasznay(&[4, 8, 16]));
     c.extend(manufactured(&[8, 16, 32]));
     c.extend(cylinder());
@@ -447,6 +448,7 @@ pub fn full() -> Vec<Check> {
     c.extend(crate::transient::cylinder_shedding());
     c.extend(crate::stabilised::stabilised_exact());
     c.extend(crate::transient::heating_box());
+    c.extend(crate::transient::cylinder_unsteady_inflow());
     c.sort_by_key(|x| x.tier);
     c
 }

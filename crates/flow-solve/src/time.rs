@@ -16,7 +16,7 @@
 
 use crate::assemble::{assemble, Dofs, Load};
 use crate::setup::{Inertia, Setup};
-use crate::solve::{prepare, End, Row, Run, Solved, State, Stats, Step};
+use crate::solve::{prepare_with, End, Row, Run, Solved, State, Stats, Step};
 use crate::sparse::LinearSolver;
 use flow_core::model::SolverSettings;
 use flow_mesh::Mesh;
@@ -95,8 +95,7 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
         return Err(e.into());
     }
     let Hooks { iter: on_iter, step: on_step, mut bc } = hooks;
-    let (mut run, cold) = prepare(mesh, s)?;
-    run.freeze = true;
+    let (mut run, cold) = prepare_with(mesh, s, true)?;
     let d = run.d;
     let mut stats = Stats { unknowns: run.fr.n, nonzeros: run.jac.nnz(), linear_solver: solver.name(), ..Default::default() };
     let (mut x, t0) = match start {
@@ -119,6 +118,15 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
             run.fix(&mut x, ramp(t0, ts.ramp));
         }
     }
+    // Nothing drives the cold start (a hot body cooling): the starting state sets the scale.
+    if run.scale.iter().all(|v| *v == 0.0) {
+        let r0 = assemble(mesh, &run.s, d, &x, Load(1.0), false, None);
+        run.scaled(&r0, &x, true);
+        if run.scale.iter().all(|v| *v == 0.0) {
+            return Err("Nothing drives the flow: the fluid at rest already satisfies every equation, and the starting state too.".into());
+        }
+    }
+    run.freeze = true;
     let end = ts.end;
     if t0 >= end * (1.0 - 1e-12) {
         return Err("The flow has already reached the end time: set a later end time to carry on.".into());

@@ -131,7 +131,7 @@ Every edge needs a boundary. Edges without one are drawn dashed in red.
 
 | Kind | What it sets |
 |---|---|
-| Inlet | The mean speed (or a flow rate), uniform or fully developed (a parabola between two walls). The speed can also come from a formula in s (0 to 1 along the edge), x, y and the parameters, or from a table pasted from a sheet. |
+| Inlet | The mean speed (or a flow rate), uniform or fully developed (a parabola between two walls). The speed can also come from a formula in s (0 to 1 along the edge), x, y, the time t (when solving in time) and the parameters, or from a table pasted from a sheet. |
 | Outlet | The pressure there, usually 0: pressures are relative to it. |
 | Pressure Inlet | Flow comes in, driven by a pressure held on the edge. |
 | Wall | The fluid sticks to it. A moving wall has its own velocity (the lid of a cavity). |

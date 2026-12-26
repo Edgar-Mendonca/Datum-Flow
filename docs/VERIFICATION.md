@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.2.4**, run on 2026-12-26 (4 threads, linux x86_64; 1083 s). **108 of 108 checks pass**.
+Version **0.2.5**, run on 2026-12-26 (4 threads, linux x86_64; 1565 s). **120 of 120 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -55,6 +55,7 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Conduction from a wall heated at once | Largest error of the temperature at t = 0.1 h²/α, over the step in wall temperature (steps of 0.0025 h²/α) | 0 | 8.750342e-5 | 8.8e-5 abs | 2.0e-4 abs | **PASS** | exact (Fourier series of the heat equation) |
 | Conduction from a wall heated at once | Heat into the fluid through the heated wall at t = 0.1 h²/α (W per metre depth) | 0.446071528593 | 0.4460531 | 4.1e-5 | 1.0e-3 | **PASS** | exact (Fourier series of the heat equation) |
 | Conduction from a wall heated at once | Largest error of the temperature at t = 0.1 h²/α with steps chosen for an accuracy of 10⁻⁴ | 0 | 1.760717e-5 | 1.8e-5 abs | 1.0e-3 abs | **PASS** | exact (Fourier series of the heat equation) |
+| A layer cooled through a surface (Biot number 2) | Largest error of the temperature at t = 0.2 L²/α, over the starting difference (steps of 0.0025 L²/α) | 0 | 7.501008e-6 | 7.5e-6 abs | 2.0e-4 abs | **PASS** | exact (series; Lienhard & Lienhard, A Heat Transfer Textbook, 6th ed., eqs. (5.34)–(5.36)) *(secondary sources)* |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
 | Taylor–Green vortex decaying | L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125) | 0 | 6.628971e-5 | 6.6e-5 abs | 1.0e-4 abs | **PASS** | exact (Taylor & Green 1937) |
 | Exact solutions with stabilisation | Plane Poiseuille flow: largest error of the velocity, over the mean speed | 0 | 2.131406e-14 | 2.1e-14 abs | 1.0e-8 abs | **PASS** | exact (u = 6 U (y/H)(1 − y/H)) |
@@ -92,6 +93,7 @@ Notes:
 - **Channel flow started from rest: Friction on the walls at t = 0.05 H²/ν (N per metre depth).** From the reactions at the wall nodes, which include the fluid's inertia in a time step.
 - **Conduction from a wall heated at once: Heat into the fluid through the heated wall at t = 0.1 h²/α (W per metre depth).** From the reactions at the wall's nodes, which include the heat the fluid stores in a time step.
 - **Conduction from a wall heated at once: Largest error of the temperature at t = 0.1 h²/α with steps chosen for an accuracy of 10⁻⁴.** The accuracy is per step; the errors of the steps add up.
+- **A layer cooled through a surface (Biot number 2): Largest error of the temperature at t = 0.2 L²/α, over the starting difference (steps of 0.0025 L²/α).** Checks walls that pass heat to their surroundings, in time.
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
 - **Taylor–Green vortex decaying: L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125).** Mostly the mesh's error: the same with smaller steps.
 - **Exact solutions with stabilisation: Plane Poiseuille flow: largest error of the velocity, over the mean speed.** The Channel example (Re 500) with stabilisation on: the strong residual is zero for the exact parabola and linear pressure, so the added terms vanish.
@@ -105,6 +107,7 @@ Notes:
 | Heat carried by a flow, Péclet 1000 | With stabilisation: the same answer with water's density and heat capacity (Péclet number unchanged) | 0 | 3.330669e-16 | 3.3e-16 abs | 1.0e-9 abs | **PASS** | exact (the answer depends on the Péclet number alone) |
 | Heat carried by a flow, Péclet 1000 | With stabilisation: largest error five elements or more upstream of the outlet layer (x ≤ 0.75) | 0 | 0.00141928 | 1.4e-3 abs | 2.0e-3 abs | **PASS** | exact (T = (e^{Pe (x − 1)} − e^{−Pe}) / (1 − e^{−Pe})) |
 | Conduction from a wall heated at once | Observed order of accuracy: temperature, in time (fixed steps) | 2 | 2.038553 | 3.9e-2 abs | 1.0e-1 abs | **PASS** | exact (Fourier series of the heat equation) |
+| A layer cooled through a surface (Biot number 2) | Observed order of accuracy: temperature, in time (fixed steps) | 2 | 2.006596 | 6.6e-3 abs | 1.0e-1 abs | **PASS** | exact (series; Lienhard & Lienhard, A Heat Transfer Textbook, 6th ed., eqs. (5.34)–(5.36)) |
 | Kovasznay flow, Re 40 | Observed order of accuracy: velocity (L2 norm) | 3 | 3.00284 | 2.8e-3 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) and Fig. 2 (R = 40); formal orders 3 and 2 |
 | Kovasznay flow, Re 40 | Observed order of accuracy: pressure (L2 norm) | 2 | 2.040704 | 4.1e-2 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) and Fig. 2 (R = 40); formal orders 3 and 2 |
 | Manufactured solution: flow, heat and buoyancy | Observed order of accuracy: velocity (L2 norm) | 3 | 2.969699 | 3.0e-2 abs | 1.0e-1 abs | **PASS** | Method of manufactured solutions (Salari & Knupp 2000); formal orders 3, 2, 3 |
@@ -123,6 +126,7 @@ Notes:
 - **Heat carried by a flow, Péclet 1000: With stabilisation: the same answer with water's density and heat capacity (Péclet number unchanged).** A guard on the stabilisation's units: it must scale with the equations.
 - **Heat carried by a flow, Péclet 1000: With stabilisation: largest error five elements or more upstream of the outlet layer (x ≤ 0.75).** Without stabilisation: 0.75. With it, small swings remain in the last few elements before the layer and die away upstream, by about three times per element: quadratic elements are not exact at the nodes under this stabilisation, as linear ones are in one dimension.
 - **Conduction from a wall heated at once: Observed order of accuracy: temperature, in time (fixed steps).** A still fluid between two walls h apart; the lower wall goes from 0 to 1 at t = 0. 32 elements across; steps of 0.01, 0.005 and 0.0025 h²/α to t = 0.1 h²/α. Meshes, coarse to fine (element size → value): 0.01 → 0.001594481; 0.005 → 0.0003594933; 0.0025 → 8.750342e-5.
+- **A layer cooled through a surface (Biot number 2): Observed order of accuracy: temperature, in time (fixed steps).** A still fluid layer at 1, insulated below, losing heat above to surroundings at 0 (h L / k = 2); 32 elements across; steps of 0.01, 0.005 and 0.0025 L²/α to t = 0.2 L²/α. The reference was keyed in from a research summary of the book; the series itself is standard. Meshes, coarse to fine (element size → value): 0.01 → 0.0001217719; 0.005 → 3.014152e-5; 0.0025 → 7.501008e-6.
 - **Kovasznay flow, Re 40: Observed order of accuracy: velocity (L2 norm).** An exact solution of the full equations. It is exponential, so it is checked by its rate of convergence rather than at round-off. Meshes, coarse to fine (element size → value): 0.125 → 0.002916046; 0.0625 → 0.000363654; 0.0312 → 4.536736e-5.
 - **Kovasznay flow, Re 40: Observed order of accuracy: pressure (L2 norm).** An exact solution of the full equations. It is exponential, so it is checked by its rate of convergence rather than at round-off. Meshes, coarse to fine (element size → value): 0.125 → 0.002490333; 0.0625 → 0.00053637; 0.0312 → 0.0001303621.
 - **Manufactured solution: flow, heat and buoyancy: Observed order of accuracy: velocity (L2 norm).** Regular meshes of the unit square, each half the size of the last; the order is taken from the two finest. Meshes, coarse to fine (element size → value): 0.125 → 0.003640752; 0.0625 → 0.0004706877; 0.0312 → 6.008477e-5.
@@ -183,9 +187,19 @@ Notes:
 | Heat transfer in a round pipe | Nusselt number, wall at one temperature (T) | 3.6567935 | 3.65965 | 7.8e-4 | 2.0e-3 | **PASS** | Shah & London (1978), Chapter V, eq. 172: Nu = 3.6567935 *(original paper)* |
 | Heated cavity, Ra 10⁶, boundary layers | Average Nusselt number on the hot wall | 8.8 | 8.820962 | 2.4e-3 | 1.0e-2 | **PASS** | de Vahl Davis (1983), Table V; its error, Table VII: 1% *(original paper)* |
 | Cylinder in a channel, Re 20, adaptive refinement | Drag coefficient after four cycles | 5.57953523384 | 5.579536 | 1.2e-7 | 1.0e-5 | **PASS** | Schäfer & Turek, the authors' later reference computation (ten digits) *(secondary sources)* |
-| Cylinder in a channel, Re 100 (vortex shedding) | Strouhal number f D / U, from the lift, within the paper's interval | 0.3 | 0.3007166 | 7.2e-4 abs | 5.0e-3 abs | **PASS** | Schäfer & Turek (1996), case 2D-2: the interval the authors estimated from all the groups' results *(secondary sources)* |
-| Cylinder in a channel, Re 100 (vortex shedding) | Largest drag coefficient, within the paper's interval | 3.23 | 3.226577 | 3.4e-3 abs | 1.0e-2 abs | **PASS** | Schäfer & Turek (1996), case 2D-2: the interval the authors estimated from all the groups' results *(secondary sources)* |
+| Cylinder in a channel, Re 100 (vortex shedding) | Strouhal number f D / U, from the lift, within the paper's interval | 0.3 | 0.3007166 | 7.2e-4 abs | 5.0e-3 abs | **PASS** | Schäfer & Turek (1996), case 2D-2, Table 4: the interval the authors estimated from all the groups' results *(secondary sources)* |
+| Cylinder in a channel, Re 100 (vortex shedding) | Largest drag coefficient, within the paper's interval | 3.23 | 3.226577 | 3.4e-3 abs | 1.0e-2 abs | **PASS** | Schäfer & Turek (1996), case 2D-2, Table 4: the interval the authors estimated from all the groups' results *(secondary sources)* |
+| Cylinder in a channel, Re 100 (vortex shedding) | Pressure difference front to back, half a period after the largest lift (Pa), within the paper's interval | 2.48 | 2.48235 | 2.3e-3 abs | 2.0e-2 abs | **PASS** | Schäfer & Turek (1996), case 2D-2, Table 4: the interval the authors estimated from all the groups' results *(secondary sources)* |
+| Cylinder in a channel, Re 100 (vortex shedding) | Strouhal number, against the benchmark's 2014 data | 0.301886792453 | 0.3007166 | 3.9e-3 | 5.0e-3 | **PASS** | FEATFLOW benchmark results for 2D-2 (TU Dortmund), 2014 reference data (level 6, k = 1/1600 s), file bdforces_q2_lv6_dt4 *(secondary sources)* |
+| Cylinder in a channel, Re 100 (vortex shedding) | Largest drag coefficient, against the benchmark's 2014 data | 3.2273923346 | 3.226577 | 2.5e-4 | 5.0e-3 | **PASS** | FEATFLOW benchmark results for 2D-2 (TU Dortmund), 2014 reference data (level 6, k = 1/1600 s), file bdforces_q2_lv6_dt4 *(secondary sources)* |
+| Cylinder in a channel, Re 100 (vortex shedding) | Largest lift coefficient, against the benchmark's 2014 data | 0.98656549629 | 0.9824261 | 4.2e-3 | 5.0e-3 | **PASS** | FEATFLOW benchmark results for 2D-2 (TU Dortmund), 2014 reference data (level 6, k = 1/1600 s), file bdforces_q2_lv6_dt4 *(secondary sources)* |
+| Cylinder in a channel, Re 100 (vortex shedding) | Lowest lift coefficient, against the benchmark's 2014 data | -1.0212876662 | -1.017464 | 3.7e-3 | 5.0e-3 | **PASS** | FEATFLOW benchmark results for 2D-2 (TU Dortmund), 2014 reference data (level 6, k = 1/1600 s), file bdforces_q2_lv6_dt4 *(secondary sources)* |
 | Cylinder in a channel, Re 100 (vortex shedding) | Net flow through all boundaries at t = 7 s, over the flow in | 0 | 2.166289e-15 | 2.2e-15 abs | 1.0e-8 abs | **PASS** | exact (mass is conserved) |
+| Cylinder with an inflow that rises and falls (John 2004, case 2D-3) | Largest drag coefficient | 2.950921575 | 2.95103 | 3.7e-5 | 5.0e-3 | **PASS** | John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10) *(secondary sources)* |
+| Cylinder with an inflow that rises and falls (John 2004, case 2D-3) | Time of the largest drag (s) | 3.93625 | 3.935645 | 6.0e-4 abs | 2.0e-2 abs | **PASS** | John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10) *(secondary sources)* |
+| Cylinder with an inflow that rises and falls (John 2004, case 2D-3) | Largest lift coefficient | 0.47795 | 0.4705097 | 1.6e-2 | 3.0e-2 | **PASS** | John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10) *(secondary sources)* |
+| Cylinder with an inflow that rises and falls (John 2004, case 2D-3) | Time of the largest lift (s) | 5.693125 | 5.707805 | 1.5e-2 abs | 2.0e-2 abs | **PASS** | John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10) *(secondary sources)* |
+| Cylinder with an inflow that rises and falls (John 2004, case 2D-3) | Pressure difference front to back at t = 8 s (Pa) | -0.1116 | -0.1119982 | 4.0e-4 abs | 1.0e-2 abs | **PASS** | John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10) *(secondary sources)* |
 
 Notes:
 
@@ -231,8 +245,15 @@ Notes:
 - **Heat transfer in a round pipe: Nusselt number, wall at one temperature (T).** Axisymmetric pipe, water, Re 40, Pe 280: the developed flow enters at 310 K, the wall at 300 K; read from the decay of the mixed-mean temperature between 20 and 32 diameters.
 - **Heated cavity, Ra 10⁶, boundary layers: Average Nusselt number on the hot wall.** The heated cavity example meshed three times coarser, with 8 layers on the walls (first 0.002 of the side, growing 1.3 times): 3740 elements, 2241 of them in the layers. The quadratic elements resolve these laminar layers well without them too; the row checks the layered mesh.
 - **Cylinder in a channel, Re 20, adaptive refinement: Drag coefficient after four cycles.** Started from a mesh three times coarser than the example's (37723 elements after the fourth cycle). Uniform refinement of the example's mesh stays near 1e-5 up to 24 000 elements; adaptive refinement goes well below.
-- **Cylinder in a channel, Re 100 (vortex shedding): Strouhal number f D / U, from the lift, within the paper's interval.** From rest to t = 7 s; 14882 elements at the cylinder 0.0025 m, steps chosen for an accuracy of 10⁻³ and at most 0.005 s (1409 steps). Read over the last full period of the lift (period 0.33254 s; the period before differed by 3.7e-7). The interval as quoted from the paper by later work; not yet checked against the paper's own table here.
-- **Cylinder in a channel, Re 100 (vortex shedding): Largest drag coefficient, within the paper's interval.** Over the last full period of the lift. Not counted as a check: the largest lift coefficient, 0.9824 (lowest -1.0175, mean -0.0181), against the paper's interval 0.99 to 1.01; see the notes on what is not verified.
+- **Cylinder in a channel, Re 100 (vortex shedding): Strouhal number f D / U, from the lift, within the paper's interval.** From rest to t = 7 s; 14882 elements, 0.0025 m at the cylinder; steps chosen for an accuracy of 10⁻³ and at most 0.005 s (1409 steps). Read over the last full period of the lift (period 0.33254 s; the period before differed by 3.7e-7). Keyed in from a research summary of the sources (2026-12-26); not yet checked against them here.
+- **Cylinder in a channel, Re 100 (vortex shedding): Largest drag coefficient, within the paper's interval.** Over the last full period of the lift.
+- **Cylinder in a channel, Re 100 (vortex shedding): Pressure difference front to back, half a period after the largest lift (Pa), within the paper's interval.** P(0.15, 0.2) − P(0.25, 0.2) at t₀ + 1/(2f), t₀ the time of the largest lift (the paper's phase).
+- **Cylinder in a channel, Re 100 (vortex shedding): Strouhal number, against the benchmark's 2014 data.** Within 0.5 %: the group's own published largest drag coefficients (3.2122, 3.2200, 3.2274) differ by that much. The reference period, 0.33125 s, is from successive lift minima in the data file (St = 16/53); the group's printed level-6 value is 0.30188.
+- **Cylinder in a channel, Re 100 (vortex shedding): Largest drag coefficient, against the benchmark's 2014 data.** Sampled extremum of the data file, not an extrapolated constant.
+- **Cylinder in a channel, Re 100 (vortex shedding): Largest lift coefficient, against the benchmark's 2014 data.** The paper's interval, 0.99 to 1.01, lies above this and above the group's own later values (0.9860, 0.9859, 0.98657), so it is not used for the lift. Datum Flow: 0.9824.
+- **Cylinder with an inflow that rises and falls (John 2004, case 2D-3): Largest drag coefficient.** 12436 elements, 0.0025 at the cylinder, steps chosen for an accuracy of 10⁻³ and at most 0.0025 s (3202 steps). The reference values were keyed in from a research summary of the paper; not yet checked against the paper here.
+- **Cylinder with an inflow that rises and falls (John 2004, case 2D-3): Largest lift coefficient.** The lift is small and changes fast, and its peak converges slowly with the step: 0.4654 with steps of at most 0.005 s, 0.4705 with 0.0025 s, approaching the reference. The reference is the centre of an interval extrapolated from the finest computations.
+- **Cylinder with an inflow that rises and falls (John 2004, case 2D-3): Pressure difference front to back at t = 8 s (Pa).** P(0.15, 0.2) − P(0.25, 0.2).
 
 ## 4. Validation against experiment
 
@@ -254,11 +275,11 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.2.3 | Values unchanged since the last release, of those compared | 101 | 101 | 0 abs | 1.0e2 abs | **PASS** | Datum Flow 0.2.3 |
+| Compared with 0.2.4 | Values unchanged since the last release, of those compared | 107 | 107 | 0 abs | 1.1e2 abs | **PASS** | Datum Flow 0.2.4 |
 
 Notes:
 
-- **Compared with 0.2.3: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.2.4: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 
@@ -266,7 +287,7 @@ Notes:
 - The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.
 - Flows that are turbulent, compressible or three-dimensional: this version does not solve them.
 - Time-dependent flow is checked on flows started from rest with exact histories, a decaying vortex, and vortex shedding behind a cylinder (Schäfer & Turek's case 2D-2: the Strouhal number and largest drag against the paper's intervals). Heating in time is checked on conduction from a wall heated at once (exact) and on a closed box warming with natural convection (the heat stored against the heat that came in). Not checked against a published case: the ramp (its effect is tested, not its accuracy).
-- Case 2D-2, the largest lift coefficient: Datum Flow gives 0.982 to 0.985, converged in mesh and step, against the paper's interval of 0.99 to 1.01. The interval was keyed in from later work quoting the paper, and the benchmark's later reference values (its results pages) could not be checked from here. It is given in the note of the largest-drag row and is not counted as a check until they are.
+- Case 2D-2: the paper's interval for the largest lift coefficient (0.99 to 1.01) lies above the benchmark group's own later values (about 0.986); the lift is compared with their 2014 data instead. All 2D-2 and 2D-3 reference values were keyed in from a research summary of the sources (2026-12-26), not yet checked against the originals here.
 - Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.
 - Streamline stabilisation (SUPG) is checked on a convected temperature with an exact answer and on exact flows (Poiseuille, Kovasznay). Not checked separately: its use with fluids whose viscosity varies (the strong residual then takes the local viscosity times the Laplacian), on curved elements (the Laplacian from the corners), and in time.
 - The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points.

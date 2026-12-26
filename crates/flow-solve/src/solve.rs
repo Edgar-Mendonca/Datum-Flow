@@ -110,7 +110,7 @@ pub(crate) struct Run<'a> {
     pub(crate) fr: Free,
     pub(crate) jac: Csc,
     /// Largest norm of each block of the residual seen so far: the scale of "converged".
-    scale: [f64; 3],
+    pub(crate) scale: [f64; 3],
     /// ‖lumped corner areas‖ / L: times a speed, the continuity residual of a flow whose
     /// divergence is as large as speed / L (L = √area). The continuity scale never falls below it.
     weight: f64,
@@ -248,6 +248,12 @@ impl Run<'_> {
 /// of "converged" set by the cold start (fluid at rest at the reference temperature, full
 /// driving). Returns the run and the cold start.
 pub(crate) fn prepare<'a>(mesh: &'a Mesh, s: &Setup) -> Result<(Run<'a>, Vec<f64>), String> {
+    prepare_with(mesh, s, false)
+}
+
+/// `prepare`, optionally accepting a cold start that nothing drives (in time, the starting state
+/// may drive the flow: a hot body cooling).
+pub(crate) fn prepare_with<'a>(mesh: &'a Mesh, s: &Setup, idle: bool) -> Result<(Run<'a>, Vec<f64>), String> {
     let d = Dofs::of(mesh, s.heat);
     if s.vel.len() != 2 * d.nn || s.temp.len() != d.nn {
         return Err("The mesh has changed since the boundaries were set up; mesh again.".into());
@@ -272,7 +278,7 @@ pub(crate) fn prepare<'a>(mesh: &'a Mesh, s: &Setup) -> Result<(Run<'a>, Vec<f64
     run.fix(&mut cold, 1.0);
     let r_cold = assemble(mesh, s, d, &cold, Load(1.0), false, None);
     run.scaled(&r_cold, &cold, true);
-    if run.scale.iter().all(|v| *v == 0.0) {
+    if !idle && run.scale.iter().all(|v| *v == 0.0) {
         return Err("Nothing drives the flow: the fluid at rest already satisfies every equation.".into());
     }
     Ok((run, cold))
