@@ -5,7 +5,7 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 17] = [
+pub const EXAMPLES: [(&str, &str, &str); 18] = [
     ("tutorial", "Tutorial: a warm rod in a water channel", "The guided example: every view used, with a note on each saying how it was filled in."),
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
@@ -21,6 +21,7 @@ pub const EXAMPLES: [(&str, &str, &str); 17] = [
     ("heated-1e4", "Heated cavity, Ra 10⁴", "Natural convection: one roll, Nusselt number 2.24."),
     ("heated-1e5", "Heated cavity, Ra 10⁵", "Natural convection: boundary layers form on the walls."),
     ("heated-1e6", "Heated cavity, Ra 10⁶", "Natural convection: thin boundary layers and a layered core."),
+    ("heated-warming", "Heated cavity warming up (in time)", "The Ra 10⁵ box starting cold, followed in time: the warm wall heats it and the roll forms."),
     ("heatsink", "Heat-sink fin channel", "Air between two warm fins: pressure drop and heat removed."),
     ("empty", "Empty model", "A blank drawing."),
 ];
@@ -33,7 +34,7 @@ pub fn folder(id: &str) -> &'static str {
     match id {
         "tutorial" | "channel" | "cylinder" | "cylinder-100" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
         "cavity-100" | "cavity-1000" | "cavity-start" | "cavity-thinning" => FOLDERS[1],
-        "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heatsink" => FOLDERS[2],
+        "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heated-warming" | "heatsink" => FOLDERS[2],
         _ => "",
     }
 }
@@ -342,6 +343,15 @@ pub fn example(id: &str) -> Option<Model> {
         "heated-1e4" => heated_cavity(1e4),
         "heated-1e5" => heated_cavity(1e5),
         "heated-1e6" => heated_cavity(1e6),
+        "heated-warming" => {
+            let mut m = heated_cavity(1e5);
+            m.name = "Heated cavity warming up".into();
+            m.notes = "The heated cavity at Ra 10⁵, followed in time: the fluid starts at rest at the cool wall's temperature, and the warm wall heats it. Warm fluid rises along the warm wall and spreads under the lid; the roll forms and the box warms to the average of the two walls. Open Solve › Monitors: the heat stored in the fluid rises and levels off, and the warm wall's Nusselt number falls from a large value (a thin layer at the start) to the steady 4.52. The player over the view plays the warming back; Values › Balances checks that the heat conducted in equals the rate the fluid stores it (the box is closed).".into();
+            m.solver.time = TimeSettings { on: true, end: 0.6, start_temperature: 293.15 - 0.5, ..Default::default() };
+            m.monitors.push(mon("Heat stored in the fluid", MonitorKind::HeatStored));
+            m.monitors.push(mon("Temperature at the centre", MonitorKind::Temperature { x: 0.5, y: 0.5 }));
+            m
+        }
         "heatsink" => heatsink(),
         "empty" => Model::default(),
         _ => return None,

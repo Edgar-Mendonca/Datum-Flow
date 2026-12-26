@@ -599,10 +599,13 @@ pub struct TimeSettings {
     pub max_step: f64,
     /// Moments kept for playing the flow back (0.2.3), evenly spaced to the end time; 0 = none.
     pub frames: u32,
+    /// The fluid's temperature at t = 0 (K); 0 = the reference temperature (0.2.4). With a ramp,
+    /// the boundaries' temperatures and heat fluxes rise from it with the rest of the driving.
+    pub start_temperature: f64,
 }
 impl Default for TimeSettings {
     fn default() -> Self {
-        TimeSettings { on: false, end: 1.0, step: 0.0, adaptive: true, accuracy: 1e-3, ramp: 0.0, max_steps: 5000, max_step: 0.0, frames: 50 }
+        TimeSettings { on: false, end: 1.0, step: 0.0, adaptive: true, accuracy: 1e-3, ramp: 0.0, max_steps: 5000, max_step: 0.0, frames: 50, start_temperature: 0.0 }
     }
 }
 impl TimeSettings {
@@ -620,6 +623,7 @@ impl TimeSettings {
         if self.ramp < 0.0 { return Some("The ramp time cannot be negative."); }
         if self.max_steps == 0 || self.max_steps > 1_000_000 { return Some("The most steps must be between 1 and 1 000 000."); }
         if self.frames > 1000 { return Some("At most 1000 frames can be kept."); }
+        if !self.start_temperature.is_finite() || self.start_temperature < 0.0 { return Some("The starting temperature must be a temperature above absolute zero (0 uses the reference temperature)."); }
         None
     }
 }
@@ -644,6 +648,10 @@ pub enum MonitorKind {
     Nusselt { boundary: u32 },
     /// Speed at a point (m/s).
     Speed { x: f64, y: f64 },
+    /// Temperature at a point (K).
+    Temperature { x: f64, y: f64 },
+    /// The heat the fluid holds above the reference temperature (J): it rises as the fluid warms.
+    HeatStored,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -972,7 +980,8 @@ impl Model {
         self.monitors.retain(|m| match &m.kind {
             MonitorKind::Drag { boundary } | MonitorKind::Lift { boundary } | MonitorKind::FlowRate { boundary } | MonitorKind::MeanTemperature { boundary } | MonitorKind::HeatFlow { boundary } | MonitorKind::Nusselt { boundary } => bids.contains(boundary),
             MonitorKind::PressureDrop { from, to } => bids.contains(from) && bids.contains(to),
-            MonitorKind::Speed { x, y } => x.is_finite() && y.is_finite(),
+            MonitorKind::Speed { x, y } | MonitorKind::Temperature { x, y } => x.is_finite() && y.is_finite(),
+            MonitorKind::HeatStored => true,
         });
         if self.monitors.len() != before {
             notes.push("Monitors of boundaries that no longer exist were removed.".into());

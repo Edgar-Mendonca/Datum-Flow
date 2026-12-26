@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.2.3**, run on 2026-12-26 (4 threads, linux x86_64; 1152 s). **102 of 102 checks pass**.
+Version **0.2.4**, run on 2026-12-26 (4 threads, linux x86_64; 1083 s). **108 of 108 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -52,6 +52,9 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Channel flow started from rest | Speed on the centre line at t = 0.05 H²/ν (m/s) | 0.000462058779795 | 0.0004620598 | 2.3e-6 | 2.0e-4 | **PASS** | exact (Fourier series of the diffusion equation) |
 | Channel flow started from rest | Flow through the channel at t = 0.05 H²/ν (m³/s per metre depth) | 3.31162606978e-6 | 3.311643e-6 | 5.0e-6 | 2.0e-4 | **PASS** | exact (Fourier series of the diffusion equation) |
 | Channel flow started from rest | Friction on the walls at t = 0.05 H²/ν (N per metre depth) | 1.00817564041e-5 | 1.008181e-5 | 5.7e-6 | 1.0e-3 | **PASS** | exact (Fourier series of the diffusion equation) |
+| Conduction from a wall heated at once | Largest error of the temperature at t = 0.1 h²/α, over the step in wall temperature (steps of 0.0025 h²/α) | 0 | 8.750342e-5 | 8.8e-5 abs | 2.0e-4 abs | **PASS** | exact (Fourier series of the heat equation) |
+| Conduction from a wall heated at once | Heat into the fluid through the heated wall at t = 0.1 h²/α (W per metre depth) | 0.446071528593 | 0.4460531 | 4.1e-5 | 1.0e-3 | **PASS** | exact (Fourier series of the heat equation) |
+| Conduction from a wall heated at once | Largest error of the temperature at t = 0.1 h²/α with steps chosen for an accuracy of 10⁻⁴ | 0 | 1.760717e-5 | 1.8e-5 abs | 1.0e-3 abs | **PASS** | exact (Fourier series of the heat equation) |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
 | Taylor–Green vortex decaying | L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125) | 0 | 6.628971e-5 | 6.6e-5 abs | 1.0e-4 abs | **PASS** | exact (Taylor & Green 1937) |
 | Exact solutions with stabilisation | Plane Poiseuille flow: largest error of the velocity, over the mean speed | 0 | 2.131406e-14 | 2.1e-14 abs | 1.0e-8 abs | **PASS** | exact (u = 6 U (y/H)(1 − y/H)) |
@@ -87,6 +90,8 @@ Notes:
 - **Couette flow started from rest: Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed.** 140 steps, from 10⁻⁵ h²/ν at the start (the plate starts at once) growing as the flow settles. The accuracy is per step; the errors of the steps add up, so the error at the end is a few times larger.
 - **Channel flow started from rest: Speed on the centre line at t = 0.05 H²/ν (m/s).** Water, H = 1 cm, Δp = 2 mPa over 2 cm; read at t = 0.05 H²/ν = 5.0 s, while the flow is still rising (steady speed reached about 0.4 H²/ν). Steps chosen for an accuracy of 10⁻⁵.
 - **Channel flow started from rest: Friction on the walls at t = 0.05 H²/ν (N per metre depth).** From the reactions at the wall nodes, which include the fluid's inertia in a time step.
+- **Conduction from a wall heated at once: Heat into the fluid through the heated wall at t = 0.1 h²/α (W per metre depth).** From the reactions at the wall's nodes, which include the heat the fluid stores in a time step.
+- **Conduction from a wall heated at once: Largest error of the temperature at t = 0.1 h²/α with steps chosen for an accuracy of 10⁻⁴.** The accuracy is per step; the errors of the steps add up.
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
 - **Taylor–Green vortex decaying: L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125).** Mostly the mesh's error: the same with smaller steps.
 - **Exact solutions with stabilisation: Plane Poiseuille flow: largest error of the velocity, over the mean speed.** The Channel example (Re 500) with stabilisation on: the strong residual is zero for the exact parabola and linear pressure, so the added terms vanish.
@@ -99,6 +104,7 @@ Notes:
 | Heat carried by a flow, Péclet 1000 | With stabilisation: largest overshoot (below 0 or above 1) | 0 | 0.02830118 | 2.8e-2 abs | 5.0e-2 abs | **PASS** | exact (T = (e^{Pe (x − 1)} − e^{−Pe}) / (1 − e^{−Pe})) |
 | Heat carried by a flow, Péclet 1000 | With stabilisation: the same answer with water's density and heat capacity (Péclet number unchanged) | 0 | 3.330669e-16 | 3.3e-16 abs | 1.0e-9 abs | **PASS** | exact (the answer depends on the Péclet number alone) |
 | Heat carried by a flow, Péclet 1000 | With stabilisation: largest error five elements or more upstream of the outlet layer (x ≤ 0.75) | 0 | 0.00141928 | 1.4e-3 abs | 2.0e-3 abs | **PASS** | exact (T = (e^{Pe (x − 1)} − e^{−Pe}) / (1 − e^{−Pe})) |
+| Conduction from a wall heated at once | Observed order of accuracy: temperature, in time (fixed steps) | 2 | 2.038553 | 3.9e-2 abs | 1.0e-1 abs | **PASS** | exact (Fourier series of the heat equation) |
 | Kovasznay flow, Re 40 | Observed order of accuracy: velocity (L2 norm) | 3 | 3.00284 | 2.8e-3 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) and Fig. 2 (R = 40); formal orders 3 and 2 |
 | Kovasznay flow, Re 40 | Observed order of accuracy: pressure (L2 norm) | 2 | 2.040704 | 4.1e-2 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) and Fig. 2 (R = 40); formal orders 3 and 2 |
 | Manufactured solution: flow, heat and buoyancy | Observed order of accuracy: velocity (L2 norm) | 3 | 2.969699 | 3.0e-2 abs | 1.0e-1 abs | **PASS** | Method of manufactured solutions (Salari & Knupp 2000); formal orders 3, 2, 3 |
@@ -107,6 +113,8 @@ Notes:
 | Taylor–Green vortex decaying | Observed order of accuracy: velocity, in time (fixed steps) | 2 | 2.051882 | 5.2e-2 abs | 1.0e-1 abs | **PASS** | exact (Taylor & Green 1937) |
 | Kovasznay flow, Re 40, with stabilisation | Observed order of accuracy: velocity (L2 norm) | 3 | 3.04222 | 4.2e-2 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c); formal orders 3 and 2 |
 | Kovasznay flow, Re 40, with stabilisation | Observed order of accuracy: pressure (L2 norm) | 2 | 2.05088 | 5.1e-2 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c); formal orders 3 and 2 |
+| Heated cavity warming up, Ra 10⁴ | Heat stored in the fluid against the heat that came in through the walls, over the heat that crossed them | 0 | 0.0005438048 | 5.4e-4 abs | 2.0e-3 abs | **PASS** | exact (energy is conserved) |
+| Heated cavity warming up, Ra 10⁴ | At the end: heat conducted in against the rate the fluid stores it, over the heat conducted in | 0 | 2.411753e-6 | 2.4e-6 abs | 1.0e-2 abs | **PASS** | exact (energy is conserved) |
 
 Notes:
 
@@ -114,6 +122,7 @@ Notes:
 - **Heat carried by a flow, Péclet 1000: With stabilisation: largest overshoot (below 0 or above 1).** Twenty elements along the flow, each fifty times longer than the conduction layer at the outlet is thick. Without stabilisation the temperature swings by 0.98 instead, all along the strip.
 - **Heat carried by a flow, Péclet 1000: With stabilisation: the same answer with water's density and heat capacity (Péclet number unchanged).** A guard on the stabilisation's units: it must scale with the equations.
 - **Heat carried by a flow, Péclet 1000: With stabilisation: largest error five elements or more upstream of the outlet layer (x ≤ 0.75).** Without stabilisation: 0.75. With it, small swings remain in the last few elements before the layer and die away upstream, by about three times per element: quadratic elements are not exact at the nodes under this stabilisation, as linear ones are in one dimension.
+- **Conduction from a wall heated at once: Observed order of accuracy: temperature, in time (fixed steps).** A still fluid between two walls h apart; the lower wall goes from 0 to 1 at t = 0. 32 elements across; steps of 0.01, 0.005 and 0.0025 h²/α to t = 0.1 h²/α. Meshes, coarse to fine (element size → value): 0.01 → 0.001594481; 0.005 → 0.0003594933; 0.0025 → 8.750342e-5.
 - **Kovasznay flow, Re 40: Observed order of accuracy: velocity (L2 norm).** An exact solution of the full equations. It is exponential, so it is checked by its rate of convergence rather than at round-off. Meshes, coarse to fine (element size → value): 0.125 → 0.002916046; 0.0625 → 0.000363654; 0.0312 → 4.536736e-5.
 - **Kovasznay flow, Re 40: Observed order of accuracy: pressure (L2 norm).** An exact solution of the full equations. It is exponential, so it is checked by its rate of convergence rather than at round-off. Meshes, coarse to fine (element size → value): 0.125 → 0.002490333; 0.0625 → 0.00053637; 0.0312 → 0.0001303621.
 - **Manufactured solution: flow, heat and buoyancy: Observed order of accuracy: velocity (L2 norm).** Regular meshes of the unit square, each half the size of the last; the order is taken from the two finest. Meshes, coarse to fine (element size → value): 0.125 → 0.003640752; 0.0625 → 0.0004706877; 0.0312 → 6.008477e-5.
@@ -122,6 +131,8 @@ Notes:
 - **Taylor–Green vortex decaying: Observed order of accuracy: velocity, in time (fixed steps).** On the square 0 to π, ν = 0.1 (Re about 30 on the side), 24 × 24 squares; steps of 0.05, 0.025 and 0.0125 to t = 1, each compared with steps of 0.0015625 on the same mesh (larger steps show an order above 2 that falls towards 2: not yet the asymptotic range). Convection is in this flow, so the Newton steps are tested too. Meshes, coarse to fine (element size → value): 0.05 → 1.971488e-6; 0.025 → 4.662117e-7; 0.0125 → 1.124359e-7.
 - **Kovasznay flow, Re 40, with stabilisation: Observed order of accuracy: velocity (L2 norm).** The stabilisation is consistent: it keeps the formal orders of the quadratic and linear elements. Meshes, coarse to fine (element size → value): 0.0625 → 0.0003924893; 0.0312 → 4.864214e-5; 0.0156 → 5.90491e-6.
 - **Kovasznay flow, Re 40, with stabilisation: Observed order of accuracy: pressure (L2 norm).** The stabilisation is consistent: it keeps the formal orders of the quadratic and linear elements. Meshes, coarse to fine (element size → value): 0.0625 → 0.0006046594; 0.0312 → 0.0001346426; 0.0156 → 3.249423e-5.
+- **Heated cavity warming up, Ra 10⁴: Heat stored in the fluid against the heat that came in through the walls, over the heat that crossed them.** From rest at the cool wall's temperature to t = 0.3 L²/α in 173 steps chosen for an accuracy of 10⁻⁴; heat came in through both walls (the box warms by half the temperature difference).
+- **Heated cavity warming up, Ra 10⁴: At the end: heat conducted in against the rate the fluid stores it, over the heat conducted in.** The rate from the heat stored at the last three steps (second order).
 
 ## 3. Benchmarks
 
@@ -243,18 +254,18 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.2.2 | Values unchanged since the last release, of those compared | 101 | 101 | 0 abs | 1.0e2 abs | **PASS** | Datum Flow 0.2.2 |
+| Compared with 0.2.3 | Values unchanged since the last release, of those compared | 101 | 101 | 0 abs | 1.0e2 abs | **PASS** | Datum Flow 0.2.3 |
 
 Notes:
 
-- **Compared with 0.2.2: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.2.3: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 
 - The cylinder benchmark's ten-digit reference values come from the benchmark authors' later reference computation (their results pages), not from the 1996 paper, which gives intervals; the case's definitions and the intervals were checked against the paper, and Datum Flow is checked against both.
 - The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.
 - Flows that are turbulent, compressible or three-dimensional: this version does not solve them.
-- Time-dependent flow is checked on flows started from rest with exact histories, a decaying vortex, and vortex shedding behind a cylinder (Schäfer & Turek's case 2D-2: the Strouhal number and largest drag against the paper's intervals). Not checked: heating and cooling in time, and the ramp.
+- Time-dependent flow is checked on flows started from rest with exact histories, a decaying vortex, and vortex shedding behind a cylinder (Schäfer & Turek's case 2D-2: the Strouhal number and largest drag against the paper's intervals). Heating in time is checked on conduction from a wall heated at once (exact) and on a closed box warming with natural convection (the heat stored against the heat that came in). Not checked against a published case: the ramp (its effect is tested, not its accuracy).
 - Case 2D-2, the largest lift coefficient: Datum Flow gives 0.982 to 0.985, converged in mesh and step, against the paper's interval of 0.99 to 1.01. The interval was keyed in from later work quoting the paper, and the benchmark's later reference values (its results pages) could not be checked from here. It is given in the note of the largest-drag row and is not counted as a check until they are.
 - Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.
 - Streamline stabilisation (SUPG) is checked on a convected temperature with an exact answer and on exact flows (Poiseuille, Kovasznay). Not checked separately: its use with fluids whose viscosity varies (the strong residual then takes the local viscosity times the Laplacian), on curved elements (the Laplacian from the corners), and in time.

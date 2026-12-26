@@ -532,7 +532,7 @@ const shots = path.join(__dirname, "shots");
   check("the examples are in folders: Flow in channels, Closed boxes, Heat", folders.join(",") === "Flow in channels,Closed boxes,Heat", folders.join(","));
   await p.fill(".exsearch", "heated"); await p.waitForTimeout(120);
   const found = await p.evaluate(() => [...document.querySelectorAll(".recent.examples tr b")].map(b => b.textContent));
-  check("the example search keeps the examples with every word typed, in their folder", found.length === 4 && found.every(t => t.startsWith("Heated cavity")) && (await p.locator(".exfolder").count()) === 1 && (await text(".exfolder")).includes("Heat"), found.join(","));
+  check("the example search keeps the examples with every word typed, in their folder", found.length === 5 && found.every(t => t.startsWith("Heated cavity")) && (await p.locator(".exfolder").count()) === 1 && (await text(".exfolder")).includes("Heat"), found.join(","));
   await p.fill(".exsearch", "lid cavity"); await p.waitForTimeout(120);
   check("several words narrow it further", (await p.locator(".recent.examples tr").count()) === 4 && (await text(".exfolder")).includes("Closed boxes"));
   await shot("27-examples-search"); await hear();
@@ -1064,6 +1064,25 @@ const shots = path.join(__dirname, "shots");
   check("Solve › In Time switches back to the steady flow", (await state()).m.solver.time.on === false);
   await p.keyboard.press("Control+z"); await p.waitForTimeout(200);
   check("Undo puts the time setting back", (await state()).m.solver.time.on === true);
+  await hear();
+
+  // ---------- 0.2.4: heating and cooling in time
+  await openExample("Heated cavity warming up");
+  const hw = (await state()).m;
+  check("the warming example starts at the cool wall's temperature and watches the heat stored", hw.solver.time.start_temperature === 293.15 - 0.5 && hw.monitors.some(x => x.kind.type === "heat_stored") && hw.monitors.some(x => x.kind.type === "temperature"), JSON.stringify(hw.solver.time));
+  await p.click('.tree .ti:has-text("Mesh")'); await p.waitForTimeout(80);
+  const esz2 = p.locator(".insp .ifield:has(label:has-text('Element size')) input"); await esz2.fill("0.125"); await esz2.press("Enter"); await p.waitForTimeout(150);
+  await p.click('.tree .ti:has-text("Solver")'); await p.waitForTimeout(80);
+  check("the solver settings show the start temperature", (await p.locator(".insp .ifield:has(label:has-text('Start temperature')) input").count()) === 1);
+  const endIn2 = p.locator(".insp .ifield:has(label:has-text('End time')) input"); await endIn2.fill("0.02"); await endIn2.press("Enter"); await p.waitForTimeout(150);
+  await run("Solve"); await solved(300000);
+  await p.click('.side button[title^="Values:"]'); await p.waitForTimeout(800);
+  const vt = await text(".pgview");
+  check("the Values page balances the heat conducted in against the rate the fluid stores it", vt.includes("Rate the fluid stores heat") && vt.includes("Heat stored in the fluid"), vt.slice(0, 200));
+  check("the Balance badge takes the stored heat into account", (await p.getAttribute('[data-badge="balance"]', "class")).includes("ok") && (await text('[data-badge="balance"]')).includes("heat"), await text('[data-badge="balance"]'));
+  await p.click('.side button[title^="Results:"]'); await p.waitForTimeout(300);
+  await p.click('.tree .ti:has-text("Results")'); await p.waitForTimeout(150);
+  check("Heat stored is one of the monitors to add", (await p.locator('.insp .madd select option[value="heat_stored"]').count()) === 1);
   await hear();
 
   // ---------- public words

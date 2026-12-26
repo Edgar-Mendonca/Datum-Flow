@@ -95,7 +95,7 @@ const ResidualPanel = () => <div class="spanel"><RunLine /><LineChart name="resi
 /** The x of each monitor point: the iteration, or in time the time reached (s, shown in the model's units). */
 const monX = (k: number) => { const t = times(); return inTime() && t.length ? (t[k]?.t ?? NaN) : k; };
 /** Monitors: what unit each is shown in (known for sure once a solve has finished). */
-const KIND_OF: Record<string, string> = { drag: "force", lift: "force", flow_rate: "flow", pressure_drop: "pressure", mean_temperature: "temp", heat_flow: "power", nusselt: "ratio", speed: "speed" };
+const KIND_OF: Record<string, string> = { drag: "force", lift: "force", flow_rate: "flow", pressure_drop: "pressure", mean_temperature: "temp", heat_flow: "power", nusselt: "ratio", speed: "speed", temperature: "temp", heat_stored: "energy" };
 const monKind = (i: number) => summary()?.monitor_kinds[i] ?? KIND_OF[M().monitors[i]?.kind.type ?? ""] ?? "ratio";
 const MonitorPanel = () => <div class="spanel"><RunLine />
   <div class="smons"><For each={monNames()}>{(name, i) => {

@@ -205,3 +205,112 @@ pub fn cylinder_shedding() -> Vec<Check> {
 
 /// The mesh of the 2D-2 case: element size, size at the cylinder, longest step (s).
 const SHEDDING: (f64, f64, f64) = (0.02, 0.0025, 0.005);
+
+// ---------------------------------------------------------------- 0.2.4: heating and cooling in time
+
+/// Conduction through a still fluid between two walls, the lower one raised from 0 to 1 at t = 0
+/// (the upper held at 0): θ(y, t) = 1 − y/h − Σ (2/(nπ)) sin(nπ y/h) exp(−n² π² α t / h²), and the
+/// heat into the fluid through the lower wall, per width, q = k/h (1 + 2 Σ exp(−n² π² α t / h²)).
+/// Returns the largest temperature error and the heat through the lower wall (from the
+/// reactions) against its exact value, both at `end`.
+fn conduction_start(ny: usize, end: f64, opt: &SolverSettings) -> Result<(f64, f64, f64), String> {
+    let (w, k) = (0.25, 1.0);
+    let mesh = Mesh::grid(0.0, 0.0, w, 1.0, 1, ny, [1, 2, 3, 4]);
+    let mut s = Setup::new(&mesh, 1.0, 1.0);
+    s.heat = true;
+    s.k = k;
+    s.cp = 1.0;
+    // The fluid held still: every boundary velocity zero, the pressure pinned.
+    s.enclose(&mesh, |_| [0.0, 0.0]);
+    let mut bottom = vec![];
+    for e in &mesh.edges {
+        for n in e.n {
+            match e.edge {
+                0 => { s.temp[n as usize] = Some(1.0); bottom.push(n as usize); }
+                2 => s.temp[n as usize] = Some(0.0),
+                _ => {}
+            }
+        }
+    }
+    bottom.sort_unstable();
+    bottom.dedup();
+    let m = march(&mesh, &s, opt, None, &mut SparseLu::default(), Hooks { iter: &mut |_| true, step: &mut |_| true, bc: None })?;
+    if !m.solved.converged {
+        return Err(m.solved.message);
+    }
+    let decay = |n: f64| (-n * n * PI * PI * end).exp();
+    let exact = |y: f64| 1.0 - y - (1..2000).map(|n| { let kk = n as f64 * PI; 2.0 / kk * (kk * y).sin() * decay(n as f64) }).sum::<f64>();
+    let err = mesh.nodes.iter().zip(&m.solved.state.t).map(|(x, t)| (t - exact(x[1])).abs()).fold(0.0, f64::max);
+    // The reaction at the fixed lower-wall temperatures is the heat entering the fluid there.
+    let d = m.solved.dofs;
+    let q = bottom.iter().map(|&n| m.solved.residual[d.t(n)]).sum::<f64>();
+    let q_exact = w * k * (1.0 + 2.0 * (1..2000).map(|n| decay(n as f64)).sum::<f64>());
+    Ok((err, q, q_exact))
+}
+
+pub fn conduction_started() -> Vec<Check> {
+    let case = "Conduction from a wall heated at once";
+    let src = "exact (Fourier series of the heat equation)";
+    let end = 0.1;
+    let mut errors = vec![];
+    let mut last = (0.0, 0.0, 0.0);
+    for dt in [0.01, 0.005, 0.0025] {
+        match conduction_start(32, end, &timed(end, dt, false, 1e-3)) {
+            Ok(r) => { errors.push((dt, [r.0, 0.0, 0.0])); last = r; }
+            Err(e) => return failed(2, case, e),
+        }
+    }
+    let mut rows = order_rows(case, ["temperature, in time (fixed steps)", "", ""], &errors, [2.0, 0.0, 0.0], src,
+        "A still fluid between two walls h apart; the lower wall goes from 0 to 1 at t = 0. 32 elements across; steps of 0.01, 0.005 and 0.0025 h²/α to t = 0.1 h²/α.");
+    rows.push(row(1, case, "Largest error of the temperature at t = 0.1 h²/α, over the step in wall temperature (steps of 0.0025 h²/α)", 0.0, last.0, 2e-4, true, src, "exact", ""));
+    rows.push(row(1, case, "Heat into the fluid through the heated wall at t = 0.1 h²/α (W per metre depth)", last.2, last.1, 1e-3, false, src, "exact", "From the reactions at the wall's nodes, which include the heat the fluid stores in a time step."));
+    match conduction_start(32, end, &timed(end, 0.0, true, 1e-4)) {
+        Ok((e, _, _)) => rows.push(row(1, case, "Largest error of the temperature at t = 0.1 h²/α with steps chosen for an accuracy of 10⁻⁴", 0.0, e, 1e-3, true, src, "exact", "The accuracy is per step; the errors of the steps add up.")),
+        Err(e) => rows.extend(failed(1, case, e)),
+    }
+    rows
+}
+
+/// The heated cavity at Ra 10⁴ warming from the cool wall's temperature: every bit of heat that
+/// enters through the walls must be stored in the fluid (the box is closed). The heat stored at
+/// the end against the heat that came in (the walls' heat flows over time, by the trapezoid rule),
+/// and the balance at the end against the rate the fluid stores heat.
+pub fn heating_box() -> Vec<Check> {
+    let case = "Heated cavity warming up, Ra 10⁴";
+    let mut m = flow_core::examples::heated_cavity(1e4);
+    m.solver.time = TimeSettings { on: true, end: 0.3, accuracy: 1e-4, start_temperature: 293.15 - 0.5, ..Default::default() };
+    let mesh = match flow_mesh::mesh(&m) { Ok(g) => g, Err(e) => return failed(2, case, e) };
+    let setup = match Setup::from_model(&m, &mesh) { Ok(s) => s, Err(e) => return failed(2, case, e) };
+    let (mut t, mut q, mut e) = (vec![0.0], vec![], vec![]);
+    let start = { let st = State { u: vec![[0.0; 2]; mesh.nodes.len()], p: vec![0.0; mesh.nv], t: vec![293.15 - 0.5; mesh.nodes.len()] }; flow_post::Values::new(&m, &mesh, &st, &[], flow_solve::Dofs::of(&mesh, true)).heat_stored() };
+    e.push(start);
+    let marched = march(&mesh, &setup, &m.solver, None, &mut SparseLu::default(), Hooks {
+        iter: &mut |_| true,
+        step: &mut |s| {
+            let st = State::from_vec(s.dofs, s.x);
+            let v = flow_post::Values::new(&m, &mesh, &st, s.residual, s.dofs);
+            t.push(s.row.t);
+            q.push(v.heat_balance().0);
+            e.push(v.heat_stored());
+            true
+        },
+        bc: None,
+    });
+    let marched = match marched { Ok(r) if r.solved.converged => r, Ok(r) => return failed(2, case, r.solved.message), Err(er) => return failed(2, case, er) };
+    // The heat that came in: the trapezoid rule over the steps (the first step's starting flow is
+    // taken as its first value: the walls switch on at once).
+    let mut came = 0.0;
+    let mut total = 0.0;
+    for i in 0..q.len() {
+        let (qa, qb) = (if i == 0 { q[0] } else { q[i - 1] }, q[i]);
+        came += 0.5 * (qa + qb) * (t[i + 1] - t[i]);
+        total += 0.5 * (qa.abs() + qb.abs()) * (t[i + 1] - t[i]);
+    }
+    let gained = e[e.len() - 1] - e[0];
+    let rate = flow_post::series::rate(&t[1..], &e[1..], *t.last().unwrap()).unwrap_or(f64::NAN);
+    let note = format!("From rest at the cool wall's temperature to t = 0.3 L²/α in {} steps chosen for an accuracy of 10⁻⁴; heat came in through both walls (the box warms by half the temperature difference).", marched.times.len());
+    vec![
+        row(2, case, "Heat stored in the fluid against the heat that came in through the walls, over the heat that crossed them", 0.0, (gained - came).abs() / total, 2e-3, true, "exact (energy is conserved)", "exact", &note),
+        row(2, case, "At the end: heat conducted in against the rate the fluid stores it, over the heat conducted in", 0.0, (q.last().unwrap() - rate).abs() / q.last().unwrap().abs().max(1e-300), 1e-2, true, "exact (energy is conserved)", "exact", "The rate from the heat stored at the last three steps (second order)."),
+    ]
+}

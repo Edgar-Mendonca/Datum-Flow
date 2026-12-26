@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.4 — 2026-12-26
+
+Heating and cooling in time.
+
+- **Start temperature.** Time › Start temperature sets the fluid's temperature at t = 0 when heat is on. 0 keeps the reference temperature.
+- **Heating ramp.** With a ramp, the walls' temperatures and heat fluxes rise smoothly from the start temperature, together with the inlets and gravity.
+- **New monitors.** Heat stored in the fluid follows the heat the fluid holds above the reference temperature. Temperature at a point is in Tables › Monitors.
+- **The heat balance in time.** Values › Balances adds the heat stored in the fluid and the rate it stores heat. The heat conducted in should equal the heat carried out plus that rate, and the Balance badge checks it.
+- **New example.** Heated cavity warming up: the Ra 10⁵ box starts cold and the warm wall heats it. Its Nusselt number falls to the steady 4.52 as the roll forms.
+- **Checked.** New rows in the verification report:
+  - Conduction from a wall heated at once follows its exact series. Fixed steps are second order in time (2.04). The temperature error at t = 0.1 h²/α is 9 × 10⁻⁵, and the heat through the heated wall is right to 10⁻³.
+  - A closed box warming with natural convection keeps its energy: the heat stored equals the heat that came in through the walls to 5 × 10⁻⁴.
+- **Good to know.** The ramp's effect is tested, but there is no published case that checks its accuracy.
+
 ## 0.2.3 — 2026-12-26
 
 Play the flow through time.

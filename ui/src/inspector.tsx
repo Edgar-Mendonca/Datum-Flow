@@ -432,6 +432,7 @@ const SolverCard = () => {
  <Show when={tm().adaptive}><F l="Longest step" hint="0: a hundredth of the end time. For a flow that may start to oscillate (vortices shed behind a body), set it well under the period, say a twentieth: long steps damp the oscillation before it can grow."><Num value={tm().max_step} kind="time" min={0} sig={4} set={v => putT({ max_step: v })} /></F></Show>
         <Show when={tm().adaptive}><F l="Accuracy" hint="The error one step may make, as a share of the largest speed (and temperature difference). Smaller is more accurate and takes more steps."><Num value={tm().accuracy} min={1e-7} sig={3} set={v => putT({ accuracy: v })} /></F></Show>
         <F l="Ramp" hint="The inlet speeds, pressures, moving walls and gravity rise smoothly from zero over this time; 0 starts them at once."><Num value={tm().ramp} kind="time" min={0} sig={4} set={v => putT({ ramp: v })} /></F>
+        <Show when={M().physics.heat}><F l="Start temperature" hint="The fluid's temperature at t = 0; 0 starts it at the reference temperature. With a ramp, the walls' temperatures and heat fluxes rise from it."><Num value={tm().start_temperature ?? 0} kind={(tm().start_temperature ?? 0) > 0 ? "temp" : ""} min={0} sig={6} set={v => putT({ start_temperature: v })} /></F></Show>
         <F l="Frames" hint="Moments kept for playing the flow back over the view (Results), evenly spaced to the end time; 0 keeps none. They are kept while the model is open."><Num value={tm().frames ?? 50} min={0} sig={4} set={v => putT({ frames: Math.round(v) })} /></F>
         <F l="Most steps"><Num value={tm().max_steps} min={1} sig={7} set={v => putT({ max_steps: Math.round(v) })} /></F>
       </Show>
@@ -455,7 +456,7 @@ const SolverCard = () => {
 
 const FIELDS: [string, string][] = [["speed", "Speed"], ["pressure", "Pressure"], ["temperature", "Temperature"], ["vorticity", "Vorticity"], ["u", "Velocity x"], ["v", "Velocity y"], ["stream", "Stream function"], ["none", "None"]];
 const MAPS: [string, string][] = [["viridis", "Viridis"], ["inferno", "Inferno"], ["cividis", "Cividis"], ["diverging", "Blue to red (signed values)"]];
-const MON: [MonitorKind["type"], string][] = [["drag", "Drag on"], ["lift", "Lift on"], ["flow_rate", "Flow rate through"], ["pressure_drop", "Pressure drop from"], ["mean_temperature", "Mean temperature at"], ["heat_flow", "Heat flow from"], ["nusselt", "Nusselt number on"]];
+const MON: [MonitorKind["type"], string][] = [["drag", "Drag on"], ["lift", "Lift on"], ["flow_rate", "Flow rate through"], ["pressure_drop", "Pressure drop from"], ["mean_temperature", "Mean temperature at"], ["heat_flow", "Heat flow from"], ["nusselt", "Nusselt number on"], ["heat_stored", "Heat stored in the fluid"]];
 /** The kinds of unit a formula's field can be shown in (crates/flow-core/src/model.rs FORMULA_KINDS). */
 const FORMULA_KINDS: [string, string][] = [["", "A plain number"], ["speed", "Speed"], ["pressure", "Pressure"], ["temp", "Temperature"], ["dtemp", "Temperature difference"], ["vorticity", "Vorticity"], ["stream", "Stream function"], ["flux", "Heat flux"], ["density", "Density"], ["viscosity", "Viscosity"]];
 const FORMULA_VARS = "x, y (m) · u, v, speed (m/s) · p (Pa) · T (K, with heat) · vort (1/s) · rho, mu, cp, k (the fluid) · the parameters. sqrt, abs, sin, cos, exp, ln, min, max, pow, pi; all in SI units.";
@@ -489,6 +490,7 @@ const ResultsCard = () => {
   const [kind, setKind] = createSignal<MonitorKind["type"]>("drag");
   const [bid, setBid] = createSignal(0), [bid2, setBid2] = createSignal(0);
   const add = () => {
+    if (kind() === "heat_stored") return act({ op: "set_monitors", monitors: [...M().monitors, { name: "Heat stored in the fluid", kind: { type: "heat_stored" } }] });
     const first = M().boundaries[0]?.id ?? 0, a = bid() || first, b2 = bid2() || M().boundaries[1]?.id || first;
     if (!a) return toast("Add a boundary first: monitors watch a value on a boundary.");
     const k = kind(), name = (id: number) => boundaryOf(id)?.name ?? "";
@@ -518,7 +520,7 @@ const ResultsCard = () => {
       <For each={M().monitors} fallback={<p class="muted">None. A monitor is a number watched while solving and listed with the results.</p>}>{(m, i) =>
         <div class="irow"><Icon n="monitor" /><span>{m.name}</span><button class="x" title="Remove this monitor" onClick={() => act({ op: "set_monitors", monitors: M().monitors.filter((_, j) => j !== i()) })}>×</button></div>}</For>
       <div class="madd"><select onChange={e => setKind(e.currentTarget.value as MonitorKind["type"])}><For each={MON}>{([k, l]) => <option value={k}>{l}</option>}</For></select>
-        <select onChange={e => setBid(+e.currentTarget.value)}><For each={M().boundaries}>{b => <option value={b.id}>{b.name}</option>}</For></select>
+        <Show when={kind() !== "heat_stored"}><select onChange={e => setBid(+e.currentTarget.value)}><For each={M().boundaries}>{b => <option value={b.id}>{b.name}</option>}</For></select></Show>
         <Show when={kind() === "pressure_drop"}><span>to</span><select onChange={e => setBid2(+e.currentTarget.value)}><For each={M().boundaries}>{(b, i) => <option value={b.id} selected={i() === 1}>{b.name}</option>}</For></select></Show>
         <button class="btn sm" onClick={add}>Add</button></div>
     </Sec>

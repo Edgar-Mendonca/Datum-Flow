@@ -509,13 +509,15 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
                 }
             }
         }
+        // With a heating ramp in time, the fluxes rise with the driving.
+        let qs = if s.heat_from.is_some() { lam } else { 1.0 };
         for &(i, q) in &s.fluxes {
             let (n, a, m, b) = edge(i);
             for (sp, wq) in G3 {
                 let (at, t, sh) = edge_geo(a, m, b, sp);
                 let ds = t[0].hypot(t[1]) * wq * if s.axi { at[1] } else { 1.0 };
                 for k in 0..3 {
-                    r[d.t(n[k] as usize)] -= q * ds * sh[k];
+                    r[d.t(n[k] as usize)] -= qs * q * ds * sh[k];
                 }
             }
         }

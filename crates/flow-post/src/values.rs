@@ -6,7 +6,7 @@ use crate::locate::{Locator, Place};
 use flow_core::model::*;
 use flow_core::numbers::numbers;
 use flow_mesh::{BEdge, Mesh};
-use flow_solve::fe::{edge_geo, geo, G3};
+use flow_solve::fe::{edge_geo, geo, G3, QP};
 use flow_solve::{Dofs, State};
 use serde::Serialize;
 
@@ -319,6 +319,24 @@ impl Values<'_> {
         let flows: Vec<f64> = ids.iter().map(|b| self.flow_rate(*b)).collect();
         (flows.iter().sum(), flows.iter().filter(|f| **f < 0.0).map(|f| -f).sum())
     }
+    /// The heat the fluid holds above the reference temperature, ∫ ρ cp (T − T₀) dV (J, per the
+    /// model's depth, or for the whole round body). Zero without heat.
+    pub fn heat_stored(&self) -> f64 {
+        if !self.dofs.heat {
+            return 0.0;
+        }
+        let (t, t0) = (&self.state.t, self.m.physics.t_ref);
+        let mut sum = 0.0;
+        for tri in &self.mesh.tris {
+            let xy = tri.map(|n| self.mesh.nodes[n as usize]);
+            for q in QP {
+                let g = geo(&xy, q.0, q.1);
+                let tt: f64 = (0..6).map(|a| g.n[a] * t[tri[a] as usize]).sum();
+                sum += g.det * q.2 * self.radius(g.x) * (tt - t0);
+            }
+        }
+        self.m.fluid.rho * self.m.fluid.cp * self.scale() * sum
+    }
     /// Heat balance (W): conducted in through walls, carried out by the flow (net).
     pub fn heat_balance(&self) -> (f64, f64) {
         let mut ids: Vec<u32> = self.mesh.edges.iter().map(|e| e.boundary).collect();
@@ -339,5 +357,7 @@ pub fn monitor(v: &Values, loc: &Locator, kind: &MonitorKind) -> (f64, &'static 
         MonitorKind::HeatFlow { boundary } => (v.heat_flow(*boundary), "power"),
         MonitorKind::Nusselt { boundary } => (v.nusselt(*boundary), "ratio"),
         MonitorKind::Speed { x, y } => (sample(v.mesh, v.state, loc, [*x, *y]).speed, "speed"),
+        MonitorKind::Temperature { x, y } => (sample(v.mesh, v.state, loc, [*x, *y]).temperature, "temp"),
+        MonitorKind::HeatStored => (v.heat_stored(), "energy"),
     }
 }

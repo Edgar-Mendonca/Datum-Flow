@@ -30,10 +30,11 @@ export const balance = createRoot(() => createMemo(() => {
   const net = get("Net flow through all boundaries") ?? 0, inflow = get("Flow in") ?? 0;
   const mass = inflow > 0 ? Math.abs(net) / inflow : null;
   let heat: number | null = null;
-  const conducted = get("Heat conducted in through boundaries"), carried = get("Heat carried out by the flow");
+  // In time the fluid stores heat too: conducted in = carried out + the rate it stores.
+  const conducted = get("Heat conducted in through boundaries"), carried = get("Heat carried out by the flow"), stored = get("Rate the fluid stores heat") ?? 0;
   if (conducted !== undefined && carried !== undefined) {
-    const scale = Math.max(Math.abs(carried), v.filter(r => r.name.endsWith(": heat into the fluid")).reduce((s, r) => s + Math.abs(r.value), 0));
-    heat = scale > 0 ? Math.abs(conducted - carried) / scale : 0;
+    const scale = Math.max(Math.abs(carried), Math.abs(stored), v.filter(r => r.name.endsWith(": heat into the fluid")).reduce((s, r) => s + Math.abs(r.value), 0));
+    heat = scale > 0 ? Math.abs(conducted - carried - stored) / scale : 0;
   }
   return { mass, heat };
 }));
@@ -62,7 +63,7 @@ export const StatusBadges = () => {
     if (!b) return ["none", "Not checked", "Mass and heat are checked after a solve", go];
     const parts = [b.mass !== null ? `mass ${num(b.mass * 100, 2)} %` : "closed region", ...(b.heat !== null ? [`heat ${num(b.heat * 100, 2)} %`] : [])];
     const bad = (b.mass ?? 0) > 1e-6 || (b.heat ?? 0) > 0.02;
-    return [bad ? "warn" : "ok", parts.join(" · "), `What goes in against what comes out: ${b.mass !== null ? "net flow over the flow in" : "no flow comes in (a closed region)"}${b.heat !== null ? "; heat carried out against heat conducted in" : ""}`, go];
+    return [bad ? "warn" : "ok", parts.join(" · "), `What goes in against what comes out: ${b.mass !== null ? "net flow over the flow in" : "no flow comes in (a closed region)"}${b.heat !== null ? "; heat carried out (and, in time, the rate the fluid stores it) against heat conducted in" : ""}`, go];
   };
   return <Show when={out()}><div class="stbar">
     <For each={[["model", "Model", model] as const, ["solve", "Solve", solve] as const, ["balance", "Balance", bal] as const]}>{([id, label, f]) => {

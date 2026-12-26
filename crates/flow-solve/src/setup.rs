@@ -85,6 +85,9 @@ pub struct Setup {
     pub source: Option<ScalarFn>,
     /// Streamline-upwind/Petrov–Galerkin stabilisation of momentum and heat (plane models only).
     pub supg: bool,
+    /// In time with a ramp (0.2.4): fixed temperatures rise from this temperature with the driving,
+    /// and heat fluxes with it. None: they are applied in full.
+    pub heat_from: Option<f64>,
     /// The stabilisation parameter τ held at this value (tests of the Jacobian); None: worked out.
     pub tau_fixed: Option<f64>,
     /// A time step under way: the time derivative of every velocity and temperature unknown is
@@ -103,7 +106,7 @@ pub struct Inertia {
 impl Setup {
     /// A bare problem on a mesh: nothing fixed, no loads.
     pub fn new(mesh: &Mesh, rho: f64, mu: f64) -> Setup {
-        Setup { rho, mu, visc: Viscosity::Newtonian, gamma0: 0.0, mu_t: None, axi: false, k: 1.0, cp: 1.0, beta: 0.0, g: [0.0; 2], t_ref: 0.0, heat: false, buoyancy: false, grad_div: 0.0, vel: vec![None; 2 * mesh.nodes.len()], temp: vec![None; mesh.nodes.len()], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: false, tau_fixed: None }
+        Setup { rho, mu, visc: Viscosity::Newtonian, gamma0: 0.0, mu_t: None, axi: false, k: 1.0, cp: 1.0, beta: 0.0, g: [0.0; 2], t_ref: 0.0, heat: false, buoyancy: false, grad_div: 0.0, vel: vec![None; 2 * mesh.nodes.len()], temp: vec![None; mesh.nodes.len()], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: false, tau_fixed: None, heat_from: None }
     }
 
     /// Fix the velocity on every boundary node to `u(x)` and pin the pressure (an enclosed
@@ -125,7 +128,7 @@ impl Setup {
         let f = &m.fluid;
         let mut s = Setup {
             rho: f.rho, mu: f.mu, visc: f.viscosity.clone(), gamma0: 0.0, mu_t: None, axi: m.physics.axisymmetric, k: f.k, cp: f.cp, beta: f.beta, g: m.physics.gravity, t_ref: m.physics.t_ref, heat: m.physics.heat, buoyancy: m.physics.heat && m.physics.buoyancy,
-            grad_div: m.solver.grad_div, vel: vec![None; 2 * nn], temp: vec![None; nn], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: m.solver.supg && !m.physics.axisymmetric, tau_fixed: None,
+            grad_div: m.solver.grad_div, vel: vec![None; 2 * nn], temp: vec![None; nn], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: m.solver.supg && !m.physics.axisymmetric, tau_fixed: None, heat_from: None,
         };
         // A shear rate far below the flow's own (speed over size), so where nothing shears a power
         // law's viscosity stays finite; it changes the answer only where the rate is that small.

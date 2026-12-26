@@ -193,3 +193,9 @@ fn stabilisation_keeps_a_thin_layer_smooth() {
     // The exact solutions with stabilisation (Kovasznay's order on fine meshes) are in the full suite.
     assert_pass(&crate::stabilised::convection_layer());
 }
+
+#[test]
+fn conduction_in_time_meets_its_exact_answer() {
+    // The warming box (energy kept in time) is in the full suite.
+    assert_pass(&crate::transient::conduction_started());
+}

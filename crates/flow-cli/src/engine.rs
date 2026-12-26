@@ -83,6 +83,8 @@ pub struct Summary {
     pub t: Option<f64>,
     /// The times of the frames kept for playing the flow back (kept while the model is open).
     pub frames: Vec<f64>,
+    /// In time with heat: the heat the fluid holds after every step (J), for the rate it stores heat.
+    pub stored: Vec<f64>,
 }
 
 /// A moment of a march kept for playing it back: the unknowns and the residual (whose values at
@@ -115,6 +117,7 @@ pub struct Ran {
     pub times: Vec<TimeRow>,
     pub t: Option<f64>,
     pub frames: Vec<Frame>,
+    pub stored: Vec<f64>,
 }
 
 struct Results {
@@ -173,6 +176,7 @@ impl Job {
             let n_unknowns = Dofs::of(&self.mesh, self.setup.heat).n();
             let count = (ts.frames as usize).min(FRAME_BYTES / (16 * n_unknowns.max(1))).max(if ts.frames > 0 { 2 } else { 0 });
             let mut frames: Vec<Frame> = vec![];
+            let mut stored: Vec<f64> = vec![];
             let mut prev: Option<(f64, Vec<f64>, Vec<f64>)> = None;
             let marched = {
                 let on = std::cell::RefCell::new(&mut *on);
@@ -195,6 +199,10 @@ impl Job {
                         prev = Some((s.row.t, s.x.to_vec(), s.residual.to_vec()));
                     }
                     let monitors = monitors_at(s.x, s.residual, s.dofs);
+                    if s.dofs.heat {
+                        let st = State::from_vec(s.dofs, s.x);
+                        stored.push(Values::new(&self.model, &self.mesh, &st, s.residual, s.dofs).heat_stored());
+                    }
                     history.push(monitors.clone());
                     let mut row = last_row.get().unwrap_or(Row { iter: 0, kind: "Newton", load: 1.0, momentum: 0.0, continuity: 0.0, energy: 0.0 });
                     row.iter = s.row.step;
@@ -205,14 +213,14 @@ impl Job {
             };
             let mut solved = marched.solved;
             solved.history = rows;
-            return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t), frames });
+            return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t), frames, stored });
         }
         let solved = solve(&self.mesh, &self.setup, &self.model.solver, self.start.as_ref(), &mut SparseLu::default(), &mut |s: &Step| {
             let monitors = monitors_at(s.x, s.residual, s.dofs);
             history.push(monitors.clone());
             on(&Progress { row: s.row, monitors, time: None, inner: false })
         })?;
-        Ok(Ran { solved, monitors: history, times: vec![], t: None, frames: vec![] })
+        Ok(Ran { solved, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![] })
     }
 }
 
@@ -283,7 +291,7 @@ impl Engine {
     }
     /// Keep what a job found. Ignored if the model has moved on since the job was made.
     pub fn finish(&mut self, job: &Job, ran: Ran) -> Option<Summary> {
-        let Ran { solved, monitors, times, t, frames } = ran;
+        let Ran { solved, monitors, times, t, frames, stored } = ran;
         self.axi = job.model.physics.axisymmetric;
         if self.revision != job.revision || !self.mesh.as_ref().is_some_and(|m| Arc::ptr_eq(&m.0, &job.mesh)) {
             return None;
@@ -313,12 +321,12 @@ impl Engine {
             }
             _ => solved.history.clone(),
         };
-        // A march carried on keeps the frames before the stop.
-        let frames = match (&self.results, job.t_start) {
-            (Some(r), Some(_)) => { let mut f = r.frames.clone(); f.extend(frames); f }
-            _ => frames,
+        // A march carried on keeps the frames and the stored heat before the stop.
+        let (frames, stored) = match (&self.results, job.t_start) {
+            (Some(r), Some(_)) => { let mut f = r.frames.clone(); f.extend(frames); let mut s = r.summary.stored.clone(); s.extend(stored); (f, s) }
+            _ => (frames, stored),
         };
-        let summary = Summary { converged: solved.converged, stopped: solved.stopped, message: solved.message.clone(), advice, stats: solved.stats.clone(), history, monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors, times, t, frames: frames.iter().map(|f| f.t).collect() };
+        let summary = Summary { converged: solved.converged, stopped: solved.stopped, message: solved.message.clone(), advice, stats: solved.stats.clone(), history, monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors, times, t, frames: frames.iter().map(|f| f.t).collect(), stored };
         self.results = Some(Results { locator: Locator::new(&job.mesh), solved, psi: None, summary: summary.clone(), frames, shown: None, latest: None });
         Some(summary)
     }
@@ -395,6 +403,7 @@ impl Engine {
                 "monitor_names": s.monitor_names, "monitor_kinds": s.monitor_kinds, "monitors": s.monitors,
                 "times": s.times.iter().map(|r| [r.step as f64, r.t, r.dt, r.iters as f64, r.error, r.rejected as f64]).collect::<Vec<_>>(),
                 "t": s.t,
+                "stored": s.stored,
             },
         }))
     }
@@ -433,7 +442,7 @@ impl Engine {
         let sv = &v["summary"];
         let num = |k: &str| sv[k].as_f64().unwrap_or(0.0);
         let strs = |k: &str| sv[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
-        const KINDS: [&str; 8] = ["force", "flow", "pressure", "temp", "power", "ratio", "speed", "len"];
+        const KINDS: [&str; 9] = ["force", "flow", "pressure", "temp", "power", "ratio", "speed", "len", "energy"];
         let history: Vec<Row> = sv["history"].as_array().map(|a| a.iter().filter_map(|h| {
             let h: Vec<f64> = h.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
             (h.len() == 6).then(|| Row { iter: h[0] as u32, kind: if h[1] == 1.0 { "Newton" } else { "Picard" }, load: h[2], momentum: h[3], continuity: h[4], energy: h[5] })
@@ -452,6 +461,7 @@ impl Engine {
             t: sv["t"].as_f64().filter(|t| t.is_finite()),
             // Frames are kept while the model is open, not in the file.
             frames: vec![],
+            stored: sv["stored"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default(),
         };
         let x = state.to_vec(dofs);
         let solved = Solved { state, x, residual, dofs, converged: summary.converged, stopped: summary.stopped, history, message: summary.message.clone(), stats };
@@ -642,7 +652,21 @@ impl Engine {
         if heat {
             let (conducted, carried) = v.heat_balance();
             row("Balances", "Heat conducted in through boundaries".into(), conducted, "power", "");
-            row("Balances", "Heat carried out by the flow".into(), carried, "power", "should match the heat conducted in");
+            // In time the fluid also stores heat: conducted in = carried out + the rate it stores.
+            let sm = &r.summary;
+            let rate = if sm.t.is_some() && sm.stored.len() == sm.times.len() {
+                let t: Vec<f64> = sm.times.iter().map(|x| x.t).collect();
+                let at = match r.shown { Some(k) => r.frames[k].t, None => sm.t.unwrap_or(0.0) };
+                flow_post::series::rate(&t, &sm.stored, at)
+            } else { None };
+            match rate {
+                Some(q) => {
+                    row("Balances", "Heat carried out by the flow".into(), carried, "power", "");
+                    row("Balances", "Heat stored in the fluid".into(), v.heat_stored(), "energy", "above the reference temperature");
+                    row("Balances", "Rate the fluid stores heat".into(), q, "power", "with the heat carried out, should match the heat conducted in");
+                }
+                None => row("Balances", "Heat carried out by the flow".into(), carried, "power", "should match the heat conducted in"),
+            }
         }
         for (i, l) in m.lines.iter().enumerate() {
             let x = self.across(m, i)?;
@@ -1008,5 +1032,36 @@ mod tests {
         // No frames when none are asked for.
         m.solver.time.frames = 0;
         assert!(Engine::default().solve_now(&m, 1, &mut |_| true).unwrap().frames.is_empty());
+    }
+
+    #[test]
+    fn a_box_warming_in_time_balances_the_heat_it_stores() {
+        let mut m = examples::example("heated-warming").unwrap();
+        m.mesh.size = 0.1;
+        m.solver.time.end = 0.05;
+        let mut e = Engine::default();
+        let s = e.solve_now(&m, 1, &mut |_| true).unwrap();
+        assert!(s.converged && s.stored.len() == s.times.len());
+        let rows = e.values(&m).unwrap();
+        let get = |n: &str| rows.iter().find(|r| r.name == n).unwrap_or_else(|| panic!("{n}")).value;
+        // Heat comes in (the box starts cold) and is stored; nothing is carried out of a closed box.
+        let (conducted, rate) = (get("Heat conducted in through boundaries"), get("Rate the fluid stores heat"));
+        assert!(conducted > 0.0 && (conducted - rate).abs() < 1e-2 * conducted, "{conducted} {rate}");
+        assert!(get("Heat stored in the fluid") < 0.0 && s.stored.last().unwrap() > &s.stored[0], "it warms from below the reference");
+        let mon = |n: &str| s.monitors.last().unwrap()[s.monitor_names.iter().position(|x| x == n).unwrap()];
+        assert!((mon("Heat stored in the fluid") - get("Heat stored in the fluid")).abs() < 1e-12);
+        assert!(mon("Temperature at the centre") < 293.15 && mon("Temperature at the centre") > 293.15 - 0.5 - 1e-9);
+        // The file keeps the stored heat; reopened, the balance is the same.
+        let f = e.to_file(&m, 1).unwrap();
+        let mut back = Engine::default();
+        back.from_file(&m, &f, 1).unwrap();
+        assert!(back.values(&m).unwrap().iter().any(|r| r.name == "Rate the fluid stores heat" && (r.value - rate).abs() < 1e-12 * rate.abs().max(1.0)));
+        // A ramp: the warm wall starts at the starting temperature, so the first step takes in far less heat.
+        let mut ramped = m.clone();
+        ramped.solver.time.ramp = 0.02;
+        let mut er = Engine::default();
+        let sr = er.solve_now(&ramped, 1, &mut |_| true).unwrap();
+        let heat = |s: &Summary| s.monitors[0][s.monitor_names.iter().position(|x| x.starts_with("Heat into")).unwrap()];
+        assert!(heat(&sr).abs() < 0.2 * heat(&s).abs(), "{} {}", heat(&sr), heat(&s));
     }
 }

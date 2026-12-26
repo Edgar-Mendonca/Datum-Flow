@@ -164,7 +164,7 @@ impl Run<'_> {
         if let Some(p) = self.s.pin { x[d.p(p)] = 0.0; }
         if d.heat {
             for (i, t) in self.s.temp.iter().enumerate() {
-                if let Some(t) = t { x[d.t(i)] = *t; }
+                if let Some(t) = t { x[d.t(i)] = match self.s.heat_from { Some(t0) => t0 + lam * (t - t0), None => *t }; }
             }
         }
         self.fr.apply(x, &self.s, lam);

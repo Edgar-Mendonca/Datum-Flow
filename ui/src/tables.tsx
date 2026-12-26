@@ -72,10 +72,10 @@ const Lines = () => <table class="tbl tbtab" data-table="lines"><thead><tr><th>N
     <td class="n"><Cell num v={String(l.n)} set={s => { const x = typed(s); if (x === null || x < 2) return toast("Type a whole number of points, 2 or more."); return setLines(at(M().lines, i(), { n: Math.round(x) })); }} /></td>
     <td><Del run={() => setLines(M().lines.filter((_, k) => k !== i()))} /></td></tr>}</For></tbody></table>;
 
-const MONS: [MonitorKind["type"], string][] = [["drag", "Drag"], ["lift", "Lift"], ["flow_rate", "Flow rate"], ["pressure_drop", "Pressure drop"], ["mean_temperature", "Mean temperature"], ["heat_flow", "Heat flow"], ["nusselt", "Nusselt number"], ["speed", "Speed at a point"]];
+const MONS: [MonitorKind["type"], string][] = [["drag", "Drag"], ["lift", "Lift"], ["flow_rate", "Flow rate"], ["pressure_drop", "Pressure drop"], ["mean_temperature", "Mean temperature"], ["heat_flow", "Heat flow"], ["nusselt", "Nusselt number"], ["speed", "Speed at a point"], ["temperature", "Temperature at a point"], ["heat_stored", "Heat stored in the fluid"]];
 const monKind = (t: MonitorKind["type"], old: MonitorKind): MonitorKind => {
   const b = M().boundaries[0]?.id ?? 0, from = "boundary" in old ? old.boundary : "from" in old ? old.from : b;
-  return t === "pressure_drop" ? { type: t, from, to: M().boundaries.find(x => x.id !== from)?.id ?? from } : t === "speed" ? { type: t, x: 0, y: 0 } : { type: t, boundary: from };
+  return t === "pressure_drop" ? { type: t, from, to: M().boundaries.find(x => x.id !== from)?.id ?? from } : t === "speed" || t === "temperature" ? { type: t, x: 0, y: 0 } : t === "heat_stored" ? { type: t } : { type: t, boundary: from } as MonitorKind;
 };
 const BSel = (p: { v: number; set: (id: number) => void }) => <select onChange={e => p.set(+e.currentTarget.value)}><For each={M().boundaries}>{b => <option value={b.id} selected={b.id === p.v}>{b.name}</option>}</For></select>;
 const Monitors = () => <table class="tbl tbtab" data-table="monitors"><thead><tr><th>Name</th><th>Watches</th><th>Where</th><th /></tr></thead>
@@ -83,7 +83,8 @@ const Monitors = () => <table class="tbl tbtab" data-table="monitors"><thead><tr
     <td><Cell v={m.name} set={s => setMonitors(at(M().monitors, i(), { name: s }))} /></td>
     <td><select onChange={e => setMonitors(at(M().monitors, i(), { kind: monKind(e.currentTarget.value as MonitorKind["type"], m.kind) }))}><For each={MONS}>{([k, l]) => <option value={k} selected={k === m.kind.type}>{l}</option>}</For></select></td>
     <td>{m.kind.type === "pressure_drop" ? <span class="tbpair"><BSel v={m.kind.from} set={v => setMonitors(at(M().monitors, i(), { kind: { ...(m.kind as Extract<MonitorKind, { type: "pressure_drop" }>), from: v } }))} /><i>to</i><BSel v={m.kind.to} set={v => setMonitors(at(M().monitors, i(), { kind: { ...(m.kind as Extract<MonitorKind, { type: "pressure_drop" }>), to: v } }))} /></span>
-      : m.kind.type === "speed" ? <span class="tbpair"><NumCell kind="len" v={m.kind.x} set={v => setMonitors(at(M().monitors, i(), { kind: { ...(m.kind as Extract<MonitorKind, { type: "speed" }>), x: v } }))} /><NumCell kind="len" v={m.kind.y} set={v => setMonitors(at(M().monitors, i(), { kind: { ...(m.kind as Extract<MonitorKind, { type: "speed" }>), y: v } }))} /><i>{ulabel("len")}</i></span>
+      : m.kind.type === "speed" || m.kind.type === "temperature" ? <span class="tbpair"><NumCell kind="len" v={m.kind.x} set={v => setMonitors(at(M().monitors, i(), { kind: { ...(m.kind as { type: "speed" | "temperature"; x: number; y: number }), x: v } }))} /><NumCell kind="len" v={m.kind.y} set={v => setMonitors(at(M().monitors, i(), { kind: { ...(m.kind as { type: "speed" | "temperature"; x: number; y: number }), y: v } }))} /><i>{ulabel("len")}</i></span>
+      : m.kind.type === "heat_stored" ? <span class="muted">the whole fluid</span>
       : <BSel v={(m.kind as { boundary: number }).boundary} set={v => setMonitors(at(M().monitors, i(), { kind: { ...(m.kind as { type: "drag"; boundary: number }), boundary: v } }))} />}</td>
     <td><Del run={() => setMonitors(M().monitors.filter((_, k) => k !== i()))} /></td></tr>}</For></tbody></table>;
 

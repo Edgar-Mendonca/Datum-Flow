@@ -102,12 +102,23 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
     let (mut x, t0) = match start {
         Some((st, t)) if st.u.len() == d.nn && st.p.len() == d.nv && (!d.heat || st.t.len() == d.nn) => (st.to_vec(d), t),
         _ => {
-            // Rest at the reference temperature, with no driving yet.
+            // Rest at the starting temperature (the reference one unless set), with no driving yet.
             let mut x = cold;
             for v in x[..2 * d.nn].iter_mut() { *v = 0.0; }
+            if d.heat && ts.start_temperature > 0.0 {
+                for i in 0..d.nn { x[d.t(i)] = ts.start_temperature; }
+            }
             (x, 0.0)
         }
     };
+    // A heating ramp: fixed temperatures and fluxes rise from the starting temperature.
+    if d.heat && ts.ramp > 0.0 {
+        Arc::make_mut(&mut run.s).heat_from = Some(if ts.start_temperature > 0.0 { ts.start_temperature } else { s.t_ref });
+        // From rest, the boundaries start where the ramp starts.
+        if start.is_none() || t0 == 0.0 {
+            run.fix(&mut x, ramp(t0, ts.ramp));
+        }
+    }
     let end = ts.end;
     if t0 >= end * (1.0 - 1e-12) {
         return Err("The flow has already reached the end time: set a later end time to carry on.".into());

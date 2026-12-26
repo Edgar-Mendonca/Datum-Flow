@@ -79,6 +79,23 @@ pub fn oscillation(t: &[f64], y: &[f64], floor: f64) -> Option<Oscillation> {
     Some(Oscillation { period, frequency: 1.0 / period, mean: sum / wsum, min: lo, max: hi, periods: k - 1, spread: ((period - before) / period).abs() })
 }
 
+/// The rate of change of `y` at time `at`, from the parabola through the three samples around
+/// it (at the last sample: through it and the two before; second order on uneven steps).
+pub fn rate(t: &[f64], y: &[f64], at: f64) -> Option<f64> {
+    let n = t.len().min(y.len());
+    if n < 2 { return None; }
+    if n == 2 { return Some((y[1] - y[0]) / (t[1] - t[0])); }
+    let i = t[..n].partition_point(|x| *x < at - 1e-12 * at.abs().max(1.0)).min(n - 1);
+    let c = i.clamp(1, n - 2);
+    let (a, b, d) = (c - 1, c, c + 1);
+    let (ta, tb, td) = (t[a], t[b], t[d]);
+    // Derivative of the Lagrange parabola at `at`.
+    let la = (2.0 * at - tb - td) / ((ta - tb) * (ta - td));
+    let lb = (2.0 * at - ta - td) / ((tb - ta) * (tb - td));
+    let ld = (2.0 * at - ta - tb) / ((td - ta) * (td - tb));
+    Some(la * y[a] + lb * y[b] + ld * y[d])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,6 +117,11 @@ mod tests {
         assert!((o.max - 5.0).abs() < 2e-4 && (o.min - 1.0).abs() < 2e-4, "{o:?}");
         assert!((o.mean - 3.0).abs() < 5e-3, "{o:?}");
         assert!(o.periods >= 3 && o.spread < 1e-3);
+        // The rate of a quadratic is exact, inside and at the end.
+        let q: Vec<f64> = t.iter().map(|x| 1.0 + 2.0 * x - 0.5 * x * x).collect();
+        for at in [1.0, *t.last().unwrap()] {
+            assert!((rate(&t, &q, at).unwrap() - (2.0 - at)).abs() < 1e-9);
+        }
         // A steady series has no oscillation.
         assert!(oscillation(&t, &vec![1.0; t.len()], 1e-9).is_none());
     }
