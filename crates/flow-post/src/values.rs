@@ -169,13 +169,22 @@ impl Values<'_> {
                 for k in 0..3 {
                     p += g.l[k] * self.state.p[t[k] as usize];
                 }
-                let v = f(gu, p, gt, nrm);
+                // In a solid part's element, its own conductivity scales the temperature gradient.
+                let ks = self.conductivity(el) / self.m.fluid.k.max(1e-300);
+                let v = f(gu, p, [gt[0] * ks, gt[1] * ks], nrm);
                 let weight: f64 = (0..3).filter(|k| shared.contains(&e.n[*k])).map(|k| sh[k]).sum();
                 sum[0] += w * ds * weight * v[0];
                 sum[1] += w * ds * weight * v[1];
             }
         }
         sum
+    }
+    /// The thermal conductivity of element `el`: its solid part's, or the fluid's.
+    fn conductivity(&self, el: usize) -> f64 {
+        match self.mesh.solid.get(el).copied().unwrap_or(0) {
+            0 => self.m.fluid.k,
+            id => self.m.shape(id).and_then(|s| s.solid.as_ref()).map(|x| x.k).unwrap_or(self.m.fluid.k),
+        }
     }
     /// What a boundary integral's total is multiplied by: the depth, or 2π for a round body
     /// (whose integrals are weighted by the radius, see `radius`).

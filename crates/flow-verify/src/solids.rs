@@ -160,3 +160,67 @@ pub fn counterflow_exchanger() -> Vec<Check> {
     }
     rows
 }
+
+// ---------------------------------------------------------------- 0.2.7: fins
+
+/// A straight fin of length L and thickness t (a solid strip on its own), its base held at T_b,
+/// both faces losing heat to surroundings at T∞ through h, its tip insulated or losing heat too.
+/// Returns the heat through the base and the tip's temperature, per metre depth.
+pub(crate) fn fin(tip_convects: bool) -> Result<(f64, f64, f64, f64), String> {
+    let (len, t, k, h) = (0.05, 0.002, 200.0, 25.0);
+    let (tb, tinf) = (350.0, 300.0);
+    let mut m = Model {
+        name: "Straight fin".into(),
+        shapes: vec![rect(1, "Fin", 0.0, 0.0, len, t, Some(Solid { material: "Aluminium-like".into(), k, rho: 2700.0, cp: 900.0 }))],
+        fluid: flow_core::fluid::custom("Air", 1.2, 1.8e-5, 0.026, 1007.0, 0.0),
+        physics: Physics { heat: true, buoyancy: false, t_ref: tinf, ..Default::default() },
+        solver: SolverSettings { tol: 1e-12, ..Default::default() },
+        ..Default::default()
+    };
+    let conv = HeatBc::Convective { h, t_inf: tinf };
+    m.boundaries = vec![
+        bnd(2, "Base", &[(1, 3)], HeatBc::Temperature { t: tb }),
+        bnd(3, "Faces", &[(1, 0), (1, 2)], conv.clone()),
+        bnd(4, "Tip", &[(1, 1)], if tip_convects { conv } else { HeatBc::Insulated }),
+    ];
+    m.mesh.size = t / 4.0;
+    let r = solve_model(&m)?;
+    let q = r.values().heat_flow(2);
+    let loc = r.locator();
+    let tip = sample(&r.mesh, &r.solved.state, &loc, [len, t / 2.0]).temperature;
+    // The 1D fin: m = √(h P / (k A_c)) with P = 2 (both faces, per metre depth) and A_c = t.
+    let mm = (2.0 * h / (k * t)).sqrt();
+    let scale = (h * 2.0 * k * t).sqrt() * (tb - tinf);
+    let th = (mm * len).tanh();
+    let (q_exact, tip_exact) = if tip_convects {
+        let beta = h / (mm * k);
+        (scale * (th + beta) / (1.0 + beta * th), tinf + (tb - tinf) / ((mm * len).cosh() + beta * (mm * len).sinh()))
+    } else {
+        (scale * th, tinf + (tb - tinf) / (mm * len).cosh())
+    };
+    Ok((q, q_exact, tip, tip_exact))
+}
+
+pub fn fins() -> Vec<Check> {
+    let case = "Straight fin losing heat from its faces";
+    let mut rows = vec![];
+    for (convects, src, name) in [
+        (false, "exact 1D fin, insulated tip (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4)", "insulated tip"),
+        (true, "exact 1D fin, tip losing heat (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4)", "tip losing heat"),
+    ] {
+        match fin(convects) {
+            Ok((q, qe, tip, te)) => {
+                let note = if rows.is_empty() { "Aluminium-like (k 200 W/m·K), 50 mm long, 2 mm thick, h 25 W/m²·K, base 50 K above the surroundings: mL = 0.56, Biot number h t / (2k) = 1.25 × 10⁻⁴. The 1D theory leaves out the temperature change across the thickness, an error of the order of the Biot number; within 10⁻³. The formulas are the standard ones (keyed in from a research summary; the book's table not checked here)." } else { "" };
+                rows.push(row(1, case, &format!("Heat through the base, {name} (W per metre depth)"), qe, q, 1e-3, false, src, SECONDARY, note));
+                rows.push(row(1, case, &format!("Temperature at the tip, {name} (K)"), te, tip, 0.05, true, src, SECONDARY, ""));
+                if !convects {
+                    // Fin efficiency: the heat it gives over what it would give all at the base temperature.
+                    let (ml, ideal) = ((2.0 * 25.0 / (200.0 * 0.002_f64)).sqrt() * 0.05, 25.0 * 2.0 * 0.05 * 50.0);
+                    rows.push(row(1, case, "Fin efficiency, insulated tip: tanh(mL)/(mL)", ml.tanh() / ml, q / ideal, 1e-3, false, src, SECONDARY, ""));
+                }
+            }
+            Err(e) => rows.extend(failed(1, case, e)),
+        }
+    }
+    rows
+}

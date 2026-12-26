@@ -5,7 +5,7 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 19] = [
+pub const EXAMPLES: [(&str, &str, &str); 20] = [
     ("tutorial", "Tutorial: a warm rod in a water channel", "The guided example: every view used, with a note on each saying how it was filled in."),
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
@@ -23,6 +23,7 @@ pub const EXAMPLES: [(&str, &str, &str); 19] = [
     ("heated-1e6", "Heated cavity, Ra 10⁶", "Natural convection: thin boundary layers and a layered core."),
     ("heated-warming", "Heated cavity warming up (in time)", "The Ra 10⁵ box starting cold, followed in time: the warm wall heats it and the roll forms."),
     ("conducting-wall", "Cavity with a conducting wall", "Natural convection in a box warmed through a conducting wall: heat crosses the wall, then the air carries it."),
+    ("fin-in-air", "Aluminium fin in an air stream", "A warm base plate with one fin standing in a channel of air: heat conducts up the fin and the air carries it away."),
     ("heatsink", "Heat-sink fin channel", "Air between two warm fins: pressure drop and heat removed."),
     ("empty", "Empty model", "A blank drawing."),
 ];
@@ -35,7 +36,7 @@ pub fn folder(id: &str) -> &'static str {
     match id {
         "tutorial" | "channel" | "cylinder" | "cylinder-100" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
         "cavity-100" | "cavity-1000" | "cavity-start" | "cavity-thinning" => FOLDERS[1],
-        "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heated-warming" | "conducting-wall" | "heatsink" => FOLDERS[2],
+        "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heated-warming" | "conducting-wall" | "fin-in-air" | "heatsink" => FOLDERS[2],
         _ => "",
     }
 }
@@ -151,6 +152,39 @@ pub fn conducting_wall() -> Model {
         monitors: vec![mon("Heat through the cool wall", MonitorKind::HeatFlow { boundary: 3 })],
         lines: vec![Line { name: "Mid-height".into(), a: [0.0, 0.5], b: [1.2, 0.5], n: 121 }],
         view: View { field: "temperature".into(), map: "inferno".into(), ..Default::default() },
+        ..Default::default()
+    }
+}
+
+/// An aluminium base plate under the floor of an air channel, heated from below, with one
+/// aluminium fin standing up into the air (0.2.7).
+pub fn fin_in_air() -> Model {
+    let t0 = 293.15;
+    let alu = || Some(Solid { material: "Aluminium".into(), k: 237.0, rho: 2702.0, cp: 903.0 });
+    let solid = |id: u32, name: &str, x0: f64, y0: f64, x1: f64, y1: f64, edges: [&str; 4]| Shape { id, name: name.into(), hole: false, geom: Geom::rect(x0, y0, x1, y1), edges: edges.iter().map(|e| e.to_string()).collect(), solid: alu() };
+    Model {
+        name: "Aluminium fin in an air stream".into(),
+        notes: "Air at 20 °C flows at 0.1 m/s (mean) through a channel 40 mm high, over an aluminium base plate set into its floor and heated from below at 250 W/m² (10 W per metre depth), with one aluminium fin 3 mm thick standing 20 mm up into the air. Heat conducts through the plate and up the fin, and the air carries it away. Values › Solids gives the plate's and the fin's temperatures; Values › Boundaries the heat each part gives. Try a copper fin, a taller fin, or a slower stream; or make the fin's role Add to see the plate on its own.".into(),
+        grid: 0.005,
+        shapes: vec![
+            rect(1, "Channel", 0.0, 0.0, 0.15, 0.04),
+            solid(2, "Base plate", 0.05, -0.005, 0.09, 0.0, ["Heated face", "Plate end", "Plate top", "Plate start"]),
+            solid(3, "Fin", 0.0685, 0.0, 0.0715, 0.02, ["Fin foot", "Fin back", "Fin top", "Fin front"]),
+        ],
+        fluid: fluid::preset("air", 293.15).expect("air"),
+        physics: Physics { heat: true, buoyancy: false, length: 0.04, t_ref: t0, ..Default::default() },
+        boundaries: vec![
+            bc(4, "Inlet", 1, &[3], BcKind::inlet(0.1, Profile::Parabolic), HeatBc::Temperature { t: t0 }),
+            bc(5, "Outlet", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
+            Boundary { id: 6, name: "Channel walls".into(), edges: vec![EdgeRef { shape: 1, edge: 0 }, EdgeRef { shape: 1, edge: 2 }], kind: wall(), heat: HeatBc::Insulated },
+            bc(7, "Heated face", 2, &[0], wall(), HeatBc::Flux { q: 250.0 }),
+            Boundary { id: 8, name: "Plate ends".into(), edges: vec![EdgeRef { shape: 2, edge: 1 }, EdgeRef { shape: 2, edge: 3 }], kind: wall(), heat: HeatBc::Insulated },
+        ],
+        mesh: MeshSettings { size: 0.003, wall: 0.6, refine: vec![Refine { at: Target::Edge { shape: 3, edge: 1 }, size: 0.0008 }, Refine { at: Target::Edge { shape: 3, edge: 3 }, size: 0.0008 }, Refine { at: Target::Edge { shape: 3, edge: 2 }, size: 0.0008 }], ..Default::default() },
+        monitors: vec![mon("Heat into the plate", MonitorKind::HeatFlow { boundary: 7 }), mon("Outlet temperature", MonitorKind::MeanTemperature { boundary: 5 })],
+        view: View { field: "temperature".into(), map: "inferno".into(), ..Default::default() },
+        // Picard settles the flow round the fin first: Newton straight away wanders.
+        solver: SolverSettings { picard: 8, ..Default::default() },
         ..Default::default()
     }
 }
@@ -384,6 +418,7 @@ pub fn example(id: &str) -> Option<Model> {
             m
         }
         "conducting-wall" => conducting_wall(),
+        "fin-in-air" => fin_in_air(),
         "heatsink" => heatsink(),
         "empty" => Model::default(),
         _ => return None,

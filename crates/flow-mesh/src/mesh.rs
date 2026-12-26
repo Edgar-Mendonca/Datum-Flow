@@ -833,7 +833,9 @@ mod tests {
             sound(&m);
             assert!(m.edges.iter().all(|e| e.boundary != 0), "{title}");
             assert!(m.quality.min_angle > 15.0 && m.quality.elements > 300 && m.quality.elements < 40_000, "{title}: {:?}", m.quality);
-            let area: f64 = model.shapes.iter().map(|s| if s.hole { -s.geom.area().abs() } else { s.geom.area().abs() }).sum();
+            // A solid standing inside a fluid shape is part of its area already.
+            let inside = |s: &flow_core::model::Shape| { let b = s.geom.bounds(); let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]; model.shapes.iter().any(|o| o.id != s.id && !o.hole && o.solid.is_none() && { let q = o.geom.bounds(); c[0] > q[0] && c[0] < q[2] && c[1] > q[1] && c[1] < q[3] }) };
+            let area: f64 = model.shapes.iter().map(|s| if s.hole { -s.geom.area().abs() } else if s.solid.is_some() && inside(s) { 0.0 } else { s.geom.area().abs() }).sum();
             assert!((m.area() - area).abs() < 1e-3 * area, "{title}");
             eprintln!("{title}: {} elements, {} unknowns, min angle {:.1}°, ratio {:.2}, {:.0} ms", m.quality.elements, m.quality.unknowns, m.quality.min_angle, m.quality.max_ratio, t.elapsed().as_secs_f64() * 1e3);
         }

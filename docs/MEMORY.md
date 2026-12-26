@@ -73,7 +73,7 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `crates/flow-solve/src/time.rs` | Time-dependent flow: variable-step BDF2 marching, the predictor and Milne error estimate, step control, the ramp |
 | `crates/flow-verify/src/transient.rs` | The time-dependent verification cases: Couette and channel flow started from rest, the decaying Taylor–Green vortex, vortex shedding (2D-2) |
 | `crates/flow-verify/src/stabilised.rs` | SUPG checks: heat carried at Péclet 1000 (exact), the units guard, Poiseuille and Kovasznay with stabilisation |
-| `crates/flow-verify/src/solids.rs` | Solid-part checks: the composite wall (exact), Kaminski & Prakash (1986), Quintero & Vera (2017) |
+| `crates/flow-verify/src/solids.rs` | Solid-part checks: the composite wall (exact), Kaminski & Prakash (1986), Quintero & Vera (2017), straight fins (exact 1D) |
 | `crates/flow-post/src/series.rs` | Time series: whether a monitor oscillates, its period (upward crossings of the middle value), and its extremes (parabolic peaks) and mean over the last full period |
 | `crates/flow-cli/examples/shed.rs` | Exploration of the Re 100 cylinder: coefficients against time and the oscillation measured, for any mesh and step |
 | `crates/flow-solve/src/advice.rs` | Plain advice when a solve does not converge |
@@ -223,9 +223,12 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.2.5 | **Releases count up one by one from 0.2.5 (0.2.5, 0.2.6, …), the roadmap renumbered to match** | The user's choice (2026-12-26) |
 | 0.2.5 | **2D-2's lift is compared with the FEATFLOW 2014 data, not the 1996 interval; band 0.5 % (the spread of the group's own drag maxima)**; references from the user's research summary marked secondary | The 1996 interval excludes the group's own later values |
 | 0.2.5 | **Inlet formulas take t; a march re-works such inlets every step (`Setup::from_model_at` in the step hook) and sizes "converged" from the strongest inflow over the run; a march may be driven by its starting state alone** | sin(πt/8) is zero at the start; cooling from a hot start drives nothing at rest |
+| 0.2.7 | **Wall heat flows at corners use the conductivity of the element they are integrated in** (solid or fluid) | A solid's corner shared with a convective edge was integrated with the fluid's k: the fin's base heat was 2.5 % low |
+| 0.2.7 | **Interfaces include a fluid shape's edge covered by a solid (inside or along it) and solids side by side** | A fin standing on a plate, inside the channel |
+| 0.2.7 | **No per-part "heat into the fluid" value yet** | Needs the interface flux from the residual split by part; the fin checks use a fin on its own |
 | 0.2.6 | **Solid parts are shapes with `solid: Some(Solid)`, meshed with the fluid (one triangulation, elements tagged `Mesh::solid`); solid elements assemble conduction only; their nodes' velocities are fixed at zero and corner pressures no fluid element reaches are taken out of the unknowns (`Setup::pfix`)** | One temperature field, continuity of T and heat flow for free; no new unknown layout |
 | 0.2.6 | **Outline points within 10⁻⁹ of the drawing's size are merged when meshing**; an edge along the outline of a shape of the other kind (fluid/solid) is an interface needing no boundary (`Model::interface`) | Shared sides produced slivers and gaps; interfaces were flagged as missing boundaries |
-| 0.2.6 | **Quintero & Vera κ_w = 50 not counted** (0.5931 vs 0.5853, 0.9329 vs 0.9307; mesh- and Pe-independent) | Honest: cause unknown, the paper's table unchecked here |
+| 0.2.6 | **Quintero & Vera κ_w = 50 not counted** (0.5931 vs 0.5853, 0.9329 vs 0.9307; mesh- and Pe-independent) | Honest: cause unknown, the paper's table unchecked here. Our Δ_w = 10⁻² values lie close to the summary's Δ_w = 10⁻³ ones (0.5915, 0.9327): check the paper for a mix-up of rows |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -257,7 +260,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.2.4 | **Transient heat:** heating and cooling over time, with natural convection | ✅ |
 | 0.2.5 | **Checks from the reference research, and inflow that changes in time:** the cylinder at Re 100 against the benchmark's 2014 data; John (2004) case 2D-3; a slab cooled by a fluid; the references keyed in | ✅ |
 | 0.2.6 | **Heat through solids:** solid parts beside the fluid, heat passing through both | ✅ |
-| 0.2.7 | **Heat-sink cases:** fins with their own conduction, and their benchmarks | ⬜ |
+| 0.2.7 | **Heat-sink cases:** fins with their own conduction, and their benchmarks | ✅ |
 | 0.2.8 | **Iterative solvers:** iterative linear solvers with preconditioners, for models too big for the direct one | ⬜ |
 | 0.2.9 | **Bigger models:** assembly on every core; meshes of a million unknowns | ⬜ |
 | 0.2.10 | **The 3D decision:** 3D finite elements or finite volumes, chosen with measurements and written up | ⬜ |
@@ -453,6 +456,12 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Window: Role › Solid with the material picker; solids drawn grey; interfaces plain grey; help; guide.
 - Verification: composite wall exact (q to 1e-13, T to 2e-12 K); Kaminski & Prakash six Nu within 0.8 % (first run had Ra = Gr/0.7 instead of 0.7 Gr: all 12–23 % high, fixed); Quintero & Vera κ_w = 2 within 0.1 %, κ_w = 50 off by 0.2–1.3 % (not counted). The Δ_w = 10⁻³ exchanger ran out of memory at the mesh it needs.
 - Example `conducting-wall` (Nu 3.4044 against 3.42 in the real app).
+
+### 2026-12-26: Session 4, continued (0.2.7: heat-sink fins)
+- 0.2.6 committed (8618286) and released.
+- Values: wall heat flow at shared corners uses the element's own conductivity. Model: `interface` also covers solids in the fluid and solids side by side.
+- Verification: straight fin against the exact 1D solutions (insulated tip and tip losing heat): base heat within 0.07 %, tip temperature within 0.002 K, efficiency tanh(mL)/mL within 0.07 % (Bi 1.25 × 10⁻⁴).
+- Example `fin-in-air` (plate and fin in an air channel; Picard 8: Newton from the start wandered, 119 iterations against 14).
 
 ## 5. Known limits
 

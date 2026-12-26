@@ -866,15 +866,27 @@ impl Model {
         // Three points inside the edge, along its points.
         let at = |f: f64| { let x = f * (pts.len() - 1) as f64; let k = (x.floor() as usize).min(pts.len() - 2); let r = x - k as f64; [pts[k][0] + r * (pts[k + 1][0] - pts[k][0]), pts[k][1] + r * (pts[k + 1][1] - pts[k][1])] };
         let probes = [at(0.25), at(0.5), at(0.75)];
-        self.shapes.iter().filter(|t| t.id != s.id && !t.hole && t.solid.is_some() != s.solid.is_some()).any(|t| {
+        // Covered by another shape, inside it or along its outline, where a solid part is involved
+        // (fluid against solid, a solid in the fluid, or two solids side by side).
+        self.shapes.iter().filter(|t| t.id != s.id && !t.hole && (t.solid.is_some() || s.solid.is_some())).any(|t| {
             let (q, _) = t.geom.outline(span / 256.0, 64);
-            probes.iter().all(|p| (0..q.len()).any(|k| {
+            let on = |p: &[f64; 2]| (0..q.len()).any(|k| {
                 let (u, v) = (q[k], q[(k + 1) % q.len()]);
                 let (dx, dy) = (v[0] - u[0], v[1] - u[1]);
                 let l2 = dx * dx + dy * dy;
                 let f = if l2 > 0.0 { (((p[0] - u[0]) * dx + (p[1] - u[1]) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
                 (u[0] + f * dx - p[0]).hypot(u[1] + f * dy - p[1]) <= tol.max(span * 1e-6)
-            }))
+            });
+            let inside = |p: &[f64; 2]| {
+                let mut c = false;
+                for k in 0..q.len() {
+                    let (a, b) = (q[k], q[(k + 1) % q.len()]);
+                    if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) { c = !c; }
+                }
+                c
+            };
+            // A fluid edge inside a solid is covered by it; a solid's edge, by the fluid around it.
+            probes.iter().all(|p| on(p) || inside(p))
         })
     }
     /// Every edge of every shape.

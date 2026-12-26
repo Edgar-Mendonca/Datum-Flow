@@ -423,6 +423,7 @@ pub fn quick() -> Vec<Check> {
     c.extend(crate::transient::conduction_started());
     c.extend(crate::transient::convective_slab());
     c.extend(crate::solids::composite_wall());
+    c.extend(crate::solids::fins());
     c.extend(kovasznay(&[4, 8, 16]));
     c.extend(manufactured(&[8, 16, 32]));
     c.extend(cylinder());

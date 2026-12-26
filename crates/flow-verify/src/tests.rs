@@ -213,3 +213,10 @@ fn heat_through_solid_layers_is_exact() {
 }
 
 
+
+#[test]
+fn fins_meet_the_one_dimensional_fin_solutions() {
+    let rows = crate::solids::fins();
+    for r in &rows { eprintln!("{}: {:e} against {:e} (err {:.2e})", r.quantity, r.result, r.reference, r.error); }
+    assert_pass(&rows);
+}

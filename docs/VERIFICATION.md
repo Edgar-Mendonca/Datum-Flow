@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.2.6**, run on 2026-12-26 (4 threads, linux x86_64; 1488 s). **133 of 133 checks pass**.
+Version **0.2.7**, run on 2026-12-26 (4 threads, linux x86_64; 1745 s). **138 of 138 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -61,6 +61,11 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Wall of solid, still fluid and solid layers | Temperature where solid A meets the fluid (K) | 384.507042254 | 384.507 | 2.0e-12 abs | 1.0e-8 abs | **PASS** | exact (series thermal resistances; Bergman et al. 2011, eq. (3.15)) |
 | Wall of solid, still fluid and solid layers | Temperature where the fluid meets solid C (K) | 342.253521127 | 342.2535 | 6.8e-13 abs | 1.0e-8 abs | **PASS** | exact (series thermal resistances; Bergman et al. 2011, eq. (3.15)) |
 | Wall of solid, still fluid and solid layers | Largest speed in the still fluid (m/s) | 0 | 0 | 0 abs | 1.0e-12 abs | **PASS** | exact (nothing drives a flow) |
+| Straight fin losing heat from its faces | Heat through the base, insulated tip (W per metre depth) | 113.424038101 | 113.3523 | 6.3e-4 | 1.0e-3 | **PASS** | exact 1D fin, insulated tip (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4) *(secondary sources)* |
+| Straight fin losing heat from its faces | Temperature at the tip, insulated tip (K) | 343.090014841 | 343.0912 | 1.2e-3 abs | 5.0e-2 abs | **PASS** | exact 1D fin, insulated tip (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4) *(secondary sources)* |
+| Straight fin losing heat from its faces | Fin efficiency, insulated tip: tanh(mL)/(mL) | 0.907392304812 | 0.9068185 | 6.3e-4 | 1.0e-3 | **PASS** | exact 1D fin, insulated tip (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4) *(secondary sources)* |
+| Straight fin losing heat from its faces | Heat through the base, tip losing heat (W per metre depth) | 115.270316861 | 115.1986 | 6.2e-4 | 1.0e-3 | **PASS** | exact 1D fin, tip losing heat (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4) *(secondary sources)* |
+| Straight fin losing heat from its faces | Temperature at the tip, tip losing heat (K) | 342.847020736 | 342.8482 | 1.1e-3 abs | 5.0e-2 abs | **PASS** | exact 1D fin, tip losing heat (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4) *(secondary sources)* |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
 | Taylor–Green vortex decaying | L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125) | 0 | 6.628971e-5 | 6.6e-5 abs | 1.0e-4 abs | **PASS** | exact (Taylor & Green 1937) |
 | Exact solutions with stabilisation | Plane Poiseuille flow: largest error of the velocity, over the mean speed | 0 | 2.131406e-14 | 2.1e-14 abs | 1.0e-8 abs | **PASS** | exact (u = 6 U (y/H)(1 − y/H)) |
@@ -101,6 +106,7 @@ Notes:
 - **A layer cooled through a surface (Biot number 2): Largest error of the temperature at t = 0.2 L²/α, over the starting difference (steps of 0.0025 L²/α).** Checks walls that pass heat to their surroundings, in time.
 - **Wall of solid, still fluid and solid layers: Heat through the wall (W per metre depth).** Conductivities 10, 0.5 and 1 W/m·K over 20, 30 and 10 mm; h 50 and 20 W/m²·K to 400 K and 300 K. The middle layer is the fluid, held still by its walls; the temperature is straight in each layer, which the quadratic elements hold exactly.
 - **Wall of solid, still fluid and solid layers: Temperature where solid A meets the fluid (K).** Continuous across the interface, with the heat flow.
+- **Straight fin losing heat from its faces: Heat through the base, insulated tip (W per metre depth).** Aluminium-like (k 200 W/m·K), 50 mm long, 2 mm thick, h 25 W/m²·K, base 50 K above the surroundings: mL = 0.56, Biot number h t / (2k) = 1.25 × 10⁻⁴. The 1D theory leaves out the temperature change across the thickness, an error of the order of the Biot number; within 10⁻³. The formulas are the standard ones (keyed in from a research summary; the book's table not checked here).
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
 - **Taylor–Green vortex decaying: L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125).** Mostly the mesh's error: the same with smaller steps.
 - **Exact solutions with stabilisation: Plane Poiseuille flow: largest error of the velocity, over the mean speed.** The Channel example (Re 500) with stabilisation on: the strong residual is zero for the exact parabola and linear pressure, so the added terms vanish.
@@ -292,11 +298,11 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.2.5 | Values unchanged since the last release, of those compared | 119 | 119 | 0 abs | 1.2e2 abs | **PASS** | Datum Flow 0.2.5 |
+| Compared with 0.2.6 | Values unchanged since the last release, of those compared | 132 | 132 | 0 abs | 1.3e2 abs | **PASS** | Datum Flow 0.2.6 |
 
 Notes:
 
-- **Compared with 0.2.5: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.2.6: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 

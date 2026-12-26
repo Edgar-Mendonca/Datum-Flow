@@ -54,17 +54,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.2.7",
-      "title": "Heat-sink cases",
-      "when": "Next",
-      "items": [
-        "Fins with their own conduction, and their benchmarks"
-      ]
-    },
-    {
       "v": "0.2.8",
       "title": "Iterative solvers",
-      "when": "Later",
+      "when": "Next",
       "items": [
         "Iterative linear solvers with preconditioners, for models too big for the direct one"
       ]
@@ -72,7 +64,7 @@
     {
       "v": "0.2.9",
       "title": "Bigger models",
-      "when": "Later",
+      "when": "Soon",
       "items": [
         "Assembly on every core; meshes of a million unknowns"
       ]

@@ -1,5 +1,5 @@
 {
-  "version": "0.2.6",
+  "version": "0.2.7",
   "date": "2026-12-26",
   "checks": [
     {
@@ -644,6 +644,81 @@
       "pass": true,
       "source": "exact (nothing drives a flow)",
       "confirmed": "exact",
+      "note": "",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Straight fin losing heat from its faces",
+      "quantity": "Heat through the base, insulated tip (W per metre depth)",
+      "reference": 113.42403810144444,
+      "result": 113.35231291012165,
+      "error": 0.0006323632320217198,
+      "tolerance": 0.001,
+      "absolute": false,
+      "pass": true,
+      "source": "exact 1D fin, insulated tip (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4)",
+      "confirmed": "secondary sources",
+      "note": "Aluminium-like (k 200 W/m·K), 50 mm long, 2 mm thick, h 25 W/m²·K, base 50 K above the surroundings: mL = 0.56, Biot number h t / (2k) = 1.25 × 10⁻⁴. The 1D theory leaves out the temperature change across the thickness, an error of the order of the Biot number; within 10⁻³. The formulas are the standard ones (keyed in from a research summary; the book's table not checked here).",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Straight fin losing heat from its faces",
+      "quantity": "Temperature at the tip, insulated tip (K)",
+      "reference": 343.09001484147,
+      "result": 343.0911670632859,
+      "error": 0.001152221815914345,
+      "tolerance": 0.05,
+      "absolute": true,
+      "pass": true,
+      "source": "exact 1D fin, insulated tip (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4)",
+      "confirmed": "secondary sources",
+      "note": "",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Straight fin losing heat from its faces",
+      "quantity": "Fin efficiency, insulated tip: tanh(mL)/(mL)",
+      "reference": 0.9073923048115554,
+      "result": 0.9068185032809732,
+      "error": 0.0006323632320216113,
+      "tolerance": 0.001,
+      "absolute": false,
+      "pass": true,
+      "source": "exact 1D fin, insulated tip (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4)",
+      "confirmed": "secondary sources",
+      "note": "",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Straight fin losing heat from its faces",
+      "quantity": "Heat through the base, tip losing heat (W per metre depth)",
+      "reference": 115.27031686086482,
+      "result": 115.1986134484753,
+      "error": 0.0006220457646184234,
+      "tolerance": 0.001,
+      "absolute": false,
+      "pass": true,
+      "source": "exact 1D fin, tip losing heat (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4)",
+      "confirmed": "secondary sources",
+      "note": "",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Straight fin losing heat from its faces",
+      "quantity": "Temperature at the tip, tip losing heat (K)",
+      "reference": 342.8470207358462,
+      "result": 342.84816554632476,
+      "error": 0.0011448104785927171,
+      "tolerance": 0.05,
+      "absolute": true,
+      "pass": true,
+      "source": "exact 1D fin, tip losing heat (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4)",
+      "confirmed": "secondary sources",
       "note": "",
       "steps": []
     },
@@ -2413,15 +2488,15 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.2.5",
+      "case": "Compared with 0.2.6",
       "quantity": "Values unchanged since the last release, of those compared",
-      "reference": 119.0,
-      "result": 119.0,
+      "reference": 132.0,
+      "result": 132.0,
       "error": 0.0,
-      "tolerance": 119.0,
+      "tolerance": 132.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.5",
+      "source": "Datum Flow 0.2.6",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
@@ -2438,6 +2513,6 @@
     "Heat through solid parts (0.2.6) is checked on layers of solid and still fluid (exact), a cavity with a conducting wall (Kaminski & Prakash 1986) and a counterflow exchanger with a low-conductivity wall (Quintero & Vera 2017, κ_w = 2). Not counted: the same exchanger with a highly conducting wall (κ_w = 50), where Datum Flow gives 0.5931 against 0.5853 (ξ_L = 1/2) and 0.9329 against 0.9307 (ξ_L = 2), unchanged by a finer mesh or a higher Péclet number; the cause is not known yet, and the paper's table has not been checked here. Solids are not checked in time, nor in round models.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 1488.0,
+  "seconds": 1745.0,
   "machine": "4 threads, linux x86_64"
 }

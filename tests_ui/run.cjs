@@ -979,7 +979,7 @@ const shots = path.join(__dirname, "shots");
 
   // ---------- the File page: every page opens
   await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
-  for (const [side, word] of [["Export", "PDF report"], ["Print", "Save as PDF"], ["Roadmap", "Heat through solids"], ["Options", "Recovery copy"], ["Updates", "Datum Flow"]]) {
+  for (const [side, word] of [["Export", "PDF report"], ["Print", "Save as PDF"], ["Roadmap", "Iterative solvers"], ["Options", "Recovery copy"], ["Updates", "Datum Flow"]]) {
     await p.click(`.bs aside button:has-text("${side}")`); await p.waitForTimeout(150);
     check(`File › ${side} opens`, (await text(".bsmain")).toLowerCase().includes(word.toLowerCase()), (await text(".bsmain")).slice(0, 80)); await hear();
     if (side === "Print" || side === "Options" || side === "Roadmap") await shot(`08-file-${side.toLowerCase()}`);
@@ -1095,6 +1095,15 @@ const shots = path.join(__dirname, "shots");
   check("picking copper sets its properties", (await state()).m.shapes[0].solid?.k === 401);
   await p.keyboard.press("Control+z"); await p.waitForTimeout(150); await p.keyboard.press("Control+z"); await p.waitForTimeout(200);
   check("Undo takes the solid back", !(await state()).m.shapes[0].solid);
+  await hear();
+
+  // ---------- 0.2.7: a fin standing in the fluid
+  await openExample("Aluminium fin in an air stream");
+  const fo = await state();
+  const between = fo.edges.filter(e => e.interface).map(e => e.name);
+  check("a fin's edges in the air are interfaces, with no boundary needed", ["Fin back", "Fin top", "Fin front", "Plate top"].every(n => between.includes(n)) && fo.edges.every(e => e.boundary || e.interface), between.join(","));
+  check("the Model badge is ready with a fin in the fluid", (await text('.stbar [data-badge="model"]')).includes("Ready"), await text('.stbar [data-badge="model"]'));
+  check("interface edges are not labelled as edges without a boundary", await p.evaluate(() => { const l = window.__view.labels(); return l.includes("Inlet") && !l.some(t => /^(Fin |Plate top)/.test(t)); }), await p.evaluate(() => window.__view.labels().join(",")));
   await hear();
 
   // ---------- public words

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.7 — 2026-12-26
+
+Heat-sink fins.
+
+- **New example.** Aluminium fin in an air stream: a base plate heated from below, with a fin standing up into a channel of air. Heat conducts through the plate and up the fin, and the air carries it away.
+- **Fins anywhere.** A solid part can now stand inside the fluid or sit against another solid part. The edges they share need no boundary, and they are drawn without a name.
+- **More accurate heat flow at solid corners.** Where a solid's edge meets another boundary, the heat through the wall is now worked out with the solid's own conductivity. Before, the fluid's was used, which made the heat through a fin's base about 2.5% low.
+- **Checked.** New rows in the verification report compare a straight fin with the exact one-dimensional fin solutions, with an insulated tip and with a tip losing heat:
+  - heat through the base within 0.07%;
+  - tip temperature within 0.002 K;
+  - fin efficiency tanh(mL)/(mL) within 0.07%.
+
 ## 0.2.6 — 2026-12-26
 
 Heat through solid parts.

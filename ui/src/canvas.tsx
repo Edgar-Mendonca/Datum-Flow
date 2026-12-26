@@ -120,6 +120,8 @@ export const Canvas = () => {
   const [draft, setDraft] = createSignal<{ kind: "rect"; a: Pt; b: Pt } | { kind: "circle"; a: Pt; b: Pt } | { kind: "poly"; pts: Pt[]; at: Pt } | { kind: "arc"; edge: EdgeRef; at: Pt } | null>(null);
   const [drag, setDrag] = createSignal<{ id: number; dx: number; dy: number } | { id: number; vertex: number; at: Pt } | null>(null);
   const [hover, setHover] = createSignal<EdgeRef | null>(null);
+  // The edge names drawn last (for the UI checks).
+  let drawnLabels: string[] = [];
   const [space, setSpace] = createSignal(false);
   let cssCache: Record<string, string> = {}, cssTick = -1;
   const css = (name: string) => {
@@ -235,7 +237,7 @@ export const Canvas = () => {
           const m2: Pt = pts.length === 2 ? [(a[0] + p0[0]) / 2, (a[1] + p0[1]) / 2] : a;
           const screenLen = pts.slice(1).reduce((acc, p, k) => acc + Math.hypot(p[0] - pts[k][0], p[1] - pts[k][1]), 0) * t.k;
           const text = b?.name ?? info?.name ?? "";
-          if (showNames() && text && screenLen > ctx.measureText(text).width + 24) labels.push({ x: m2[0], y: m2[1], text, colour });
+          if (showNames() && text && !between && screenLen > ctx.measureText(text).width + 24) labels.push({ x: m2[0], y: m2[1], text, colour });
           // Inlets and outlets: small arrows across the edge, into or out of the region.
           if (b && (b.kind.type === "inlet" || b.kind.type === "pressure_inlet" || b.kind.type === "outlet") && pts.length === 2 && screenLen > 40) {
             const q0 = toScreen(pts[0]), q1 = toScreen(pts[1]), ex = (q1[0] - q0[0]) / screenLen, ey = (q1[1] - q0[1]) / screenLen;
@@ -264,6 +266,7 @@ export const Canvas = () => {
         }
       }
       for (const l of ls) if (l.z >= 0) { ctx.save(); l.draw(ctx, env); ctx.restore(); }
+      drawnLabels = labels.map(l => l.text);
       for (const l of labels) {
         const w = ctx.measureText(l.text).width + 8;
         ctx.fillStyle = css("--bg2"); ctx.globalAlpha = 0.88; ctx.fillRect(l.x - w / 2, l.y - 8, w, 16); ctx.globalAlpha = 1;
@@ -420,7 +423,7 @@ export const Canvas = () => {
   onMount(() => {
     canvasEl = cv;
     // For the UI tests: where a model point is on screen.
-    (window as unknown as { __view: object }).__view = { toScreen, toWorld };
+    (window as unknown as { __view: object }).__view = { toScreen, toWorld, labels: () => drawnLabels };
     const ro = new ResizeObserver(() => { const r = wrap.getBoundingClientRect(); if (r.width > 0 && r.height > 0) setViewSize({ w: Math.round(r.width), h: Math.round(r.height) }); });
     ro.observe(wrap);
     addEventListener("mousemove", move); addEventListener("mouseup", up); addEventListener("keydown", key); addEventListener("keyup", key);
