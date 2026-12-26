@@ -688,9 +688,14 @@ mod tests {
         // Net flow against the flow in, or (a closed box) against speed × size.
         let scale = get("Flow in").max(n.speed.max(get("Largest speed")) * n.length * 1e-3);
         assert!(get("Net flow through all boundaries").abs() <= 1e-9 * scale, "{id}: net {} of {}", get("Net flow through all boundaries"), scale);
-        // Newton takes over after the Picard start and finishes in a few steps.
+        // Newton takes over after the Picard start and finishes in a few steps. A model solved in
+        // time instead reaches its end time, every step converged.
         let newton = s.history.iter().filter(|h| h.kind == "Newton").count();
-        assert!(newton <= most_newton && s.stats.steps == 0, "{id}: {newton} Newton steps, {} continuation steps", s.stats.steps);
+        if m.solver.time.on {
+            assert!(s.t == Some(m.solver.time.end) && !s.times.is_empty() && s.times.iter().all(|r| r.iters >= 1), "{id}: {}", s.message);
+        } else {
+            assert!(newton <= most_newton && s.stats.steps == 0, "{id}: {newton} Newton steps, {} continuation steps", s.stats.steps);
+        }
         assert!(secs < limit, "{id} took {secs:.0} s");
         eprintln!("{id}: {} unknowns, {} iterations ({newton} Newton), {secs:.1} s", s.stats.unknowns, s.history.len());
     }
