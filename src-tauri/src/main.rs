@@ -331,7 +331,7 @@ fn solve_start(app: AppHandle, st: State<St>) -> R<Vec<String>> {
         let mut a = st.lock();
         a.stop = None;
         let (summary, error) = match ran {
-            Ok((solved, monitors)) => match a.engine.finish(&job, solved, monitors) {
+            Ok(ran) => match a.engine.finish(&job, ran) {
                 Some(s) => (Some(s), None),
                 None => (None, Some("The model changed while it was being solved, so the results were dropped.".to_string())),
             },

@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.1.15**, run on 2026-12-17 (4 threads, linux x86_64; 682 s). **85 of 85 checks pass**.
+Version **0.2.0**, run on 2026-12-26 (4 threads, linux x86_64; 733 s). **93 of 93 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -9,6 +9,7 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 - **Exact solutions** must be reproduced to round-off (1e-8): they lie in the space of the elements.
 - **Order of accuracy:** the error must fall at the method's formal rate as the mesh is halved (3 for velocity and temperature, 2 for pressure, within ±0.1), by the method of manufactured solutions (Salari & Knupp 2000) and on Kovasznay's exact solution (1948).
 - **Benchmarks** are published high-accuracy results. Each quantity is computed on three meshes (refinement ratio 1.5); the error of the finest must be within twice its Grid Convergence Index (Celik et al. 2008: safety factor 1.25 on the observed order), or within the reference's own stated accuracy where that is wider. Where the three values do not converge steadily the order cannot be established, and the band is three times the largest change between meshes instead.
+- **In time** (from 0.2.0): flows started from rest are compared with their exact series solutions while still changing; the order of accuracy in time must be 2 (BDF2) within ±0.1, with fixed steps.
 - **Error** is relative to the reference, except where marked *abs* (orders of accuracy and values whose reference is zero).
 - **Validation** compares with laboratory measurements, labelled as such: the backward-facing step of Armaly et al. (1983), within a stated band, since the paper gives no uncertainty.
 - **Reference** says how each published number was confirmed: "original paper" (the source names its table or figure) or "secondary sources" (not yet read from the original paper).
@@ -46,7 +47,13 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Flow across lines, particle paths, formulas | Largest value of the formula u − 6U(y/H)(1 − y/H), over the mean speed | 0 | 1.776357e-14 | 1.8e-14 abs | 1.0e-8 abs | **PASS** | exact (the profile is exact) |
 | Flow across lines, particle paths, formulas | Flow across a slanting line in a round pipe (m³/s) | 2.44947031998e-7 | 2.44947e-7 | 1.1e-15 | 1.0e-8 | **PASS** | exact (Q = π R⁴ Δp / (8 μ L)) |
 | Flow across lines, particle paths, formulas | Flow across a line behind the cylinder, over the flow in | 1 | 1.000006 | 6.5e-6 | 1.0e-4 | **PASS** | exact (mass is conserved) |
+| Couette flow started from rest | Largest error of the velocity at t = 0.1 h²/ν, over the plate speed (fixed steps of 0.0025 h²/ν) | 0 | 8.69522e-5 | 8.7e-5 abs | 2.0e-4 abs | **PASS** | exact (Fourier series of the heat equation) |
+| Couette flow started from rest | Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed | 0 | 0.0005328559 | 5.3e-4 abs | 1.0e-3 abs | **PASS** | exact (Fourier series of the heat equation) |
+| Channel flow started from rest | Speed on the centre line at t = 0.05 H²/ν (m/s) | 0.000462058779795 | 0.0004620723 | 2.9e-5 | 2.0e-4 | **PASS** | exact (Fourier series of the diffusion equation) |
+| Channel flow started from rest | Flow through the channel at t = 0.05 H²/ν (m³/s per metre depth) | 3.31162606978e-6 | 3.31188e-6 | 7.7e-5 | 2.0e-4 | **PASS** | exact (Fourier series of the diffusion equation) |
+| Channel flow started from rest | Friction on the walls at t = 0.05 H²/ν (N per metre depth) | 1.00817564041e-5 | 1.008291e-5 | 1.1e-4 | 1.0e-3 | **PASS** | exact (Fourier series of the diffusion equation) |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
+| Taylor–Green vortex decaying | L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125) | 0 | 6.628971e-5 | 6.6e-5 abs | 1.0e-4 abs | **PASS** | exact (Taylor & Green 1937) |
 
 Notes:
 
@@ -76,25 +83,33 @@ Notes:
 - **Flow across lines, particle paths, formulas: Largest value of the formula u − 6U(y/H)(1 − y/H), over the mean speed.** A formula over the fields with a parameter U, worked out at every node.
 - **Flow across lines, particle paths, formulas: Flow across a slanting line in a round pipe (m³/s).** Axisymmetric: the line sweeps a cone; the flow through it is 2π ∫ u·n r ds.
 - **Flow across lines, particle paths, formulas: Flow across a line behind the cylinder, over the flow in.** The Cylinder example. Taylor–Hood elements conserve mass only weakly (on average against the pressure's shape functions), so across a line inside the fluid the flow matches to the discretization, not to round-off.
+- **Couette flow started from rest: Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed.** 73 steps, from 10⁻⁵ h²/ν at the start (the plate starts at once) growing as the flow settles. The accuracy is per step; the errors of the steps add up, so the error at the end is a few times larger.
+- **Channel flow started from rest: Speed on the centre line at t = 0.05 H²/ν (m/s).** Water, H = 1 cm, Δp = 2 mPa over 2 cm; read at t = 0.05 H²/ν = 5.0 s, while the flow is still rising (steady speed reached about 0.4 H²/ν). Steps chosen for an accuracy of 10⁻⁵.
+- **Channel flow started from rest: Friction on the walls at t = 0.05 H²/ν (N per metre depth).** From the reactions at the wall nodes, which include the fluid's inertia in a time step.
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
+- **Taylor–Green vortex decaying: L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125).** Mostly the mesh's error: the same with smaller steps.
 
 ## 2. Order of accuracy
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| Couette flow started from rest | Observed order of accuracy: velocity, in time (fixed steps) | 2 | 2.045301 | 4.5e-2 abs | 1.0e-1 abs | **PASS** | exact (Fourier series of the heat equation) |
 | Kovasznay flow, Re 40 | Observed order of accuracy: velocity (L2 norm) | 3 | 3.00284 | 2.8e-3 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) and Fig. 2 (R = 40); formal orders 3 and 2 |
 | Kovasznay flow, Re 40 | Observed order of accuracy: pressure (L2 norm) | 2 | 2.040704 | 4.1e-2 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) and Fig. 2 (R = 40); formal orders 3 and 2 |
 | Manufactured solution: flow, heat and buoyancy | Observed order of accuracy: velocity (L2 norm) | 3 | 2.969699 | 3.0e-2 abs | 1.0e-1 abs | **PASS** | Method of manufactured solutions (Salari & Knupp 2000); formal orders 3, 2, 3 |
 | Manufactured solution: flow, heat and buoyancy | Observed order of accuracy: pressure (L2 norm) | 2 | 2.037439 | 3.7e-2 abs | 1.0e-1 abs | **PASS** | Method of manufactured solutions (Salari & Knupp 2000); formal orders 3, 2, 3 |
 | Manufactured solution: flow, heat and buoyancy | Observed order of accuracy: temperature (L2 norm) | 3 | 2.988451 | 1.2e-2 abs | 1.0e-1 abs | **PASS** | Method of manufactured solutions (Salari & Knupp 2000); formal orders 3, 2, 3 |
+| Taylor–Green vortex decaying | Observed order of accuracy: velocity, in time (fixed steps) | 2 | 2.051882 | 5.2e-2 abs | 1.0e-1 abs | **PASS** | exact (Taylor & Green 1937) |
 
 Notes:
 
+- **Couette flow started from rest: Observed order of accuracy: velocity, in time (fixed steps).** The lower plate starts at once; 32 elements across the gap; steps of 0.01, 0.005 and 0.0025 h²/ν to t = 0.1 h²/ν. BDF2 is second order. Meshes, coarse to fine (element size → value): 0.01 → 0.001594047; 0.005 → 0.0003589034; 0.0025 → 8.69522e-5.
 - **Kovasznay flow, Re 40: Observed order of accuracy: velocity (L2 norm).** An exact solution of the full equations. It is exponential, so it is checked by its rate of convergence rather than at round-off. Meshes, coarse to fine (element size → value): 0.125 → 0.002916046; 0.0625 → 0.000363654; 0.0312 → 4.536736e-5.
 - **Kovasznay flow, Re 40: Observed order of accuracy: pressure (L2 norm).** An exact solution of the full equations. It is exponential, so it is checked by its rate of convergence rather than at round-off. Meshes, coarse to fine (element size → value): 0.125 → 0.002490333; 0.0625 → 0.00053637; 0.0312 → 0.0001303621.
 - **Manufactured solution: flow, heat and buoyancy: Observed order of accuracy: velocity (L2 norm).** Regular meshes of the unit square, each half the size of the last; the order is taken from the two finest. Meshes, coarse to fine (element size → value): 0.125 → 0.003640752; 0.0625 → 0.0004706877; 0.0312 → 6.008477e-5.
 - **Manufactured solution: flow, heat and buoyancy: Observed order of accuracy: pressure (L2 norm).** Regular meshes of the unit square, each half the size of the last; the order is taken from the two finest. Meshes, coarse to fine (element size → value): 0.125 → 0.01039228; 0.0625 → 0.002303076; 0.0312 → 0.0005610195.
 - **Manufactured solution: flow, heat and buoyancy: Observed order of accuracy: temperature (L2 norm).** Regular meshes of the unit square, each half the size of the last; the order is taken from the two finest. Meshes, coarse to fine (element size → value): 0.125 → 0.0005724902; 0.0625 → 7.295222e-5; 0.0312 → 9.192319e-6.
+- **Taylor–Green vortex decaying: Observed order of accuracy: velocity, in time (fixed steps).** On the square 0 to π, ν = 0.1 (Re about 30 on the side), 24 × 24 squares; steps of 0.05, 0.025 and 0.0125 to t = 1, each compared with steps of 0.0015625 on the same mesh (larger steps show an order above 2 that falls towards 2: not yet the asymptotic range). Convection is in this flow, so the Newton steps are tested too. Meshes, coarse to fine (element size → value): 0.05 → 1.971488e-6; 0.025 → 4.662118e-7; 0.0125 → 1.124359e-7.
 
 ## 3. Benchmarks
 
@@ -211,17 +226,18 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.1.14 | Values unchanged since the last release, of those compared | 84 | 84 | 0 abs | 8.4e1 abs | **PASS** | Datum Flow 0.1.14 |
+| Compared with 0.1.15 | Values unchanged since the last release, of those compared | 84 | 84 | 0 abs | 8.4e1 abs | **PASS** | Datum Flow 0.1.15 |
 
 Notes:
 
-- **Compared with 0.1.14: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.1.15: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 
 - The cylinder benchmark's ten-digit reference values come from the benchmark authors' later reference computation (their results pages), not from the 1996 paper, which gives intervals; the case's definitions and the intervals were checked against the paper, and Datum Flow is checked against both.
 - The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.
-- Flows that are turbulent, time-dependent, compressible or three-dimensional: this version does not solve them.
+- Flows that are turbulent, compressible or three-dimensional: this version does not solve them.
+- Time-dependent flow (0.2.0) is checked on flows started from rest with exact histories and on a decaying vortex; flows that shed vortices (a published benchmark of drag, lift and frequency) are not checked yet, nor heating and cooling in time, nor the ramp.
 - Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.
 - The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points.
 

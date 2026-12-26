@@ -1,6 +1,6 @@
 {
-  "version": "0.1.15",
-  "date": "2026-12-17",
+  "version": "0.2.0",
+  "date": "2026-12-26",
   "checks": [
     {
       "tier": 1,
@@ -439,6 +439,81 @@
     },
     {
       "tier": 1,
+      "case": "Couette flow started from rest",
+      "quantity": "Largest error of the velocity at t = 0.1 h²/ν, over the plate speed (fixed steps of 0.0025 h²/ν)",
+      "reference": 0.0,
+      "result": 0.00008695219754650818,
+      "error": 0.00008695219754650818,
+      "tolerance": 0.0002,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (Fourier series of the heat equation)",
+      "confirmed": "exact",
+      "note": "",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Couette flow started from rest",
+      "quantity": "Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed",
+      "reference": 0.0,
+      "result": 0.0005328559264276,
+      "error": 0.0005328559264276,
+      "tolerance": 0.001,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (Fourier series of the heat equation)",
+      "confirmed": "exact",
+      "note": "73 steps, from 10⁻⁵ h²/ν at the start (the plate starts at once) growing as the flow settles. The accuracy is per step; the errors of the steps add up, so the error at the end is a few times larger.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Channel flow started from rest",
+      "quantity": "Speed on the centre line at t = 0.05 H²/ν (m/s)",
+      "reference": 0.00046205877979483385,
+      "result": 0.0004620722796929705,
+      "error": 0.00002921684150801776,
+      "tolerance": 0.0002,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (Fourier series of the diffusion equation)",
+      "confirmed": "exact",
+      "note": "Water, H = 1 cm, Δp = 2 mPa over 2 cm; read at t = 0.05 H²/ν = 5.0 s, while the flow is still rising (steady speed reached about 0.4 H²/ν). Steps chosen for an accuracy of 10⁻⁵.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Channel flow started from rest",
+      "quantity": "Flow through the channel at t = 0.05 H²/ν (m³/s per metre depth)",
+      "reference": 3.3116260697833515e-6,
+      "result": 3.3118799467246124e-6,
+      "error": 0.00007666232114108267,
+      "tolerance": 0.0002,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (Fourier series of the diffusion equation)",
+      "confirmed": "exact",
+      "note": "",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Channel flow started from rest",
+      "quantity": "Friction on the walls at t = 0.05 H²/ν (N per metre depth)",
+      "reference": 0.000010081756404050972,
+      "result": 0.000010082911937180995,
+      "error": 0.00011461625174342191,
+      "tolerance": 0.001,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (Fourier series of the diffusion equation)",
+      "confirmed": "exact",
+      "note": "From the reactions at the wall nodes, which include the fluid's inertia in a time step.",
+      "steps": []
+    },
+    {
+      "tier": 1,
       "case": "Kovasznay flow, Re 40",
       "quantity": "Velocity error (L2 norm) on the finest mesh",
       "reference": 0.0,
@@ -451,6 +526,49 @@
       "confirmed": "original paper",
       "note": "Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.",
       "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Taylor–Green vortex decaying",
+      "quantity": "L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125)",
+      "reference": 0.0,
+      "result": 0.00006628971071106193,
+      "error": 0.00006628971071106193,
+      "tolerance": 0.0001,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (Taylor & Green 1937)",
+      "confirmed": "exact",
+      "note": "Mostly the mesh's error: the same with smaller steps.",
+      "steps": []
+    },
+    {
+      "tier": 2,
+      "case": "Couette flow started from rest",
+      "quantity": "Observed order of accuracy: velocity, in time (fixed steps)",
+      "reference": 2.0,
+      "result": 2.0453009981451884,
+      "error": 0.0453009981451884,
+      "tolerance": 0.1,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (Fourier series of the heat equation)",
+      "confirmed": "exact",
+      "note": "The lower plate starts at once; 32 elements across the gap; steps of 0.01, 0.005 and 0.0025 h²/ν to t = 0.1 h²/ν. BDF2 is second order.",
+      "steps": [
+        [
+          0.01,
+          0.0015940469547795766
+        ],
+        [
+          0.005,
+          0.00035890335080240865
+        ],
+        [
+          0.0025,
+          0.00008695219754650818
+        ]
+      ]
     },
     {
       "tier": 2,
@@ -589,6 +707,34 @@
         [
           0.03125,
           9.192319102661524e-6
+        ]
+      ]
+    },
+    {
+      "tier": 2,
+      "case": "Taylor–Green vortex decaying",
+      "quantity": "Observed order of accuracy: velocity, in time (fixed steps)",
+      "reference": 2.0,
+      "result": 2.051882084504039,
+      "error": 0.05188208450403886,
+      "tolerance": 0.1,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (Taylor & Green 1937)",
+      "confirmed": "exact",
+      "note": "On the square 0 to π, ν = 0.1 (Re about 30 on the side), 24 × 24 squares; steps of 0.05, 0.025 and 0.0125 to t = 1, each compared with steps of 0.0015625 on the same mesh (larger steps show an order above 2 that falls towards 2: not yet the asymptotic range). Convection is in this flow, so the Newton steps are tested too.",
+      "steps": [
+        [
+          0.05,
+          1.9714875632044432e-6
+        ],
+        [
+          0.025,
+          4.6621176900042643e-7
+        ],
+        [
+          0.0125,
+          1.1243594583080328e-7
         ]
       ]
     },
@@ -1615,7 +1761,7 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.1.14",
+      "case": "Compared with 0.1.15",
       "quantity": "Values unchanged since the last release, of those compared",
       "reference": 84.0,
       "result": 84.0,
@@ -1623,7 +1769,7 @@
       "tolerance": 84.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.1.14",
+      "source": "Datum Flow 0.1.15",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
@@ -1632,10 +1778,11 @@
   "not_verified": [
     "The cylinder benchmark's ten-digit reference values come from the benchmark authors' later reference computation (their results pages), not from the 1996 paper, which gives intervals; the case's definitions and the intervals were checked against the paper, and Datum Flow is checked against both.",
     "The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.",
-    "Flows that are turbulent, time-dependent, compressible or three-dimensional: this version does not solve them.",
+    "Flows that are turbulent, compressible or three-dimensional: this version does not solve them.",
+    "Time-dependent flow (0.2.0) is checked on flows started from rest with exact histories and on a decaying vortex; flows that shed vortices (a published benchmark of drag, lift and frequency) are not checked yet, nor heating and cooling in time, nor the ramp.",
     "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 682.0,
+  "seconds": 733.0,
   "machine": "4 threads, linux x86_64"
 }

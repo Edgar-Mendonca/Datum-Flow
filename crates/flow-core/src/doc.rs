@@ -389,6 +389,7 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
             finite(&[solver.tol, solver.grad_div], "Every solver setting")?;
             if solver.max_iter == 0 { return Err("The solver needs at least one iteration.".into()); }
             if solver.tol <= 0.0 { return Err("The tolerance must be above zero.".into()); }
+            if let Some(e) = solver.time.problem() { return Err(e.into()); }
             m.solver = solver;
         }
         Op::SetMonitors { monitors } => {

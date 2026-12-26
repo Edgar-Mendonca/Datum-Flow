@@ -66,7 +66,8 @@ pub fn not_verified() -> Vec<String> {
     vec![
         "The cylinder benchmark's ten-digit reference values come from the benchmark authors' later reference computation (their results pages), not from the 1996 paper, which gives intervals; the case's definitions and the intervals were checked against the paper, and Datum Flow is checked against both.".into(),
         "The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.".into(),
-        "Flows that are turbulent, time-dependent, compressible or three-dimensional: this version does not solve them.".into(),
+        "Flows that are turbulent, compressible or three-dimensional: this version does not solve them.".into(),
+        "Time-dependent flow (0.2.0) is checked on flows started from rest with exact histories and on a decaying vortex; flows that shed vortices (a published benchmark of drag, lift and frequency) are not checked yet, nor heating and cooling in time, nor the ramp.".into(),
         "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.".into(),
         "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points.".into(),
     ]
@@ -116,6 +117,7 @@ pub fn markdown(r: &Report) -> String {
     o.push_str("- **Exact solutions** must be reproduced to round-off (1e-8): they lie in the space of the elements.\n");
     o.push_str("- **Order of accuracy:** the error must fall at the method's formal rate as the mesh is halved (3 for velocity and temperature, 2 for pressure, within ±0.1), by the method of manufactured solutions (Salari & Knupp 2000) and on Kovasznay's exact solution (1948).\n");
     o.push_str("- **Benchmarks** are published high-accuracy results. Each quantity is computed on three meshes (refinement ratio 1.5); the error of the finest must be within twice its Grid Convergence Index (Celik et al. 2008: safety factor 1.25 on the observed order), or within the reference's own stated accuracy where that is wider. Where the three values do not converge steadily the order cannot be established, and the band is three times the largest change between meshes instead.\n");
+    o.push_str("- **In time** (from 0.2.0): flows started from rest are compared with their exact series solutions while still changing; the order of accuracy in time must be 2 (BDF2) within ±0.1, with fixed steps.\n");
     o.push_str("- **Error** is relative to the reference, except where marked *abs* (orders of accuracy and values whose reference is zero).\n");
     o.push_str("- **Validation** compares with laboratory measurements, labelled as such: the backward-facing step of Armaly et al. (1983), within a stated band, since the paper gives no uncertainty.\n");
     o.push_str("- **Reference** says how each published number was confirmed: \"original paper\" (the source names its table or figure) or \"secondary sources\" (not yet read from the original paper).\n\n");

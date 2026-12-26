@@ -9,7 +9,7 @@ use std::fmt::Write;
 pub const USAGE: &str = "Datum Flow command line
 
   flow-cli solve <model.dflow> [--save <file.dflow>] [--vtu <file>] [--probes <file.csv>] [--lines <prefix>] [--json]
-        Mesh, check and solve a model; print the residuals and the values. A file that keeps
+        Mesh, check and solve a model; print the residuals (in time: one line per step) and the values. A file that keeps
         results starts from them. --save writes the model with its results, to open solved.
         --vtu writes the fields for a viewer such as ParaView, --probes the probes as CSV,
         --lines one CSV per plot line (<prefix>-1.csv, …), --json prints the values as JSON.
@@ -107,6 +107,12 @@ fn go(args: &[String]) -> Result<(i32, String), String> {
             let mut lines = String::new();
             let s = e.solve_now(&m, 1, &mut |p| {
                 let r = &p.row;
+                if p.inner { return true; }
+                if let Some(t) = &p.time {
+                    // In time: one line per step.
+                    let _ = writeln!(lines, "step {:>5}  t {:<12} dt {:<12} iterations {}  error {:.2}{}", t.step, format!("{:.6e}", t.t), format!("{:.3e}", t.dt), t.iters, t.error, if t.rejected > 0 { format!("  ({} tries thrown away)", t.rejected) } else { String::new() });
+                    return true;
+                }
                 let _ = writeln!(lines, "{:>4} {:<6} load {:>4.0}%  momentum {:.2e}  continuity {:.2e}{}", r.iter, r.kind, r.load * 100.0, r.momentum, r.continuity, if m.physics.heat { format!("  energy {:.2e}", r.energy) } else { String::new() });
                 true
             })?;
@@ -117,7 +123,7 @@ fn go(args: &[String]) -> Result<(i32, String), String> {
             }
             let values = e.values(&m)?;
             if args.iter().any(|a| a == "--json") {
-                let _ = writeln!(o, "{}", serde_json::json!({ "converged": s.converged, "iterations": s.history.len(), "values": values }));
+                let _ = writeln!(o, "{}", serde_json::json!({ "converged": s.converged, "iterations": s.history.len(), "time": s.t, "steps": s.times.len(), "values": values }));
             } else {
                 let mut group = "";
                 for v in &values {

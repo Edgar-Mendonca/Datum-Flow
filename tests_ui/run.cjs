@@ -534,7 +534,7 @@ const shots = path.join(__dirname, "shots");
   const found = await p.evaluate(() => [...document.querySelectorAll(".recent.examples tr b")].map(b => b.textContent));
   check("the example search keeps the examples with every word typed, in their folder", found.length === 4 && found.every(t => t.startsWith("Heated cavity")) && (await p.locator(".exfolder").count()) === 1 && (await text(".exfolder")).includes("Heat"), found.join(","));
   await p.fill(".exsearch", "lid cavity"); await p.waitForTimeout(120);
-  check("several words narrow it further", (await p.locator(".recent.examples tr").count()) === 3 && (await text(".exfolder")).includes("Closed boxes"));
+  check("several words narrow it further", (await p.locator(".recent.examples tr").count()) === 4 && (await text(".exfolder")).includes("Closed boxes"));
   await shot("27-examples-search"); await hear();
   await p.fill(".exsearch", "zzz"); await p.waitForTimeout(80);
   check("a search that finds nothing says so", (await text(".bs .home")).includes("No example matches"));
@@ -1014,6 +1014,34 @@ const shots = path.join(__dirname, "shots");
   await p.click('.ribbon button:has-text("Guide")'); await p.waitForTimeout(300);
   check("Help › Guide asks the shell for the guide and says where it is saved", (await p.evaluate(() => window.__calls.some(c => c[0] === "guide"))) && (await toastText()).includes("Datum Flow Guide.pdf"), await toastText());
   await p.click(".tour .x"); await p.waitForTimeout(100);
+
+  // ---------- 0.2.0: solving in time
+  await openExample("Cavity started from rest");
+  const ts0 = (await state()).m;
+  check("the example is set to solve in time, from rest to 12 s", ts0.solver.time?.on === true && ts0.solver.time.end === 12, JSON.stringify(ts0.solver.time));
+  await tab("Solve");
+  check("Solve › In Time is on for it", (await p.locator('.ribbon .rb.on:has-text("In Time")').count()) === 1);
+  await p.click('.tree .ti:has-text("Mesh")'); await p.waitForTimeout(80);
+  const esz = p.locator(".insp .ifield:has(label:has-text('Element size')) input"); await esz.fill("0.125"); await esz.press("Enter"); await p.waitForTimeout(150);
+  await p.click('.tree .ti:has-text("Solver")'); await p.waitForTimeout(80);
+  check("the solver settings show the time settings", (await text(".insp")).includes("End time") && (await text(".insp")).includes("Accuracy"));
+  const endIn = p.locator(".insp .ifield:has(label:has-text('End time')) input"); await endIn.fill("0.5"); await endIn.press("Enter"); await p.waitForTimeout(150);
+  check("the end time is typed in", (await state()).m.solver.time.end === 0.5);
+  await endIn.fill("-1"); await endIn.press("Enter"); await p.waitForTimeout(200);
+  check("an end time below zero is refused", (await state()).m.solver.time.end === 0.5 && (await toastText()).includes("too small"), await toastText());
+  await run("Solve"); await solved(300000);
+  const tim = await state();
+  check("the march reaches the end time: the badge and the run line say so", tim.has_results && (await text('[data-badge="solve"]')).includes("t = 0.5") && (await text(".srun")).includes("Reached t = 0.5"), (await text('[data-badge="solve"]')) + " | " + (await text(".srun")));
+  await p.click('.bottom header button:has-text("Monitors")'); await p.waitForTimeout(400);
+  const monPts = await p.evaluate(() => [...document.querySelectorAll(".smon canvas")].map(c => window.__chartData?.(c)));
+  check("Monitors plots each monitor against time, one point per step", monPts.length === 2 && monPts[0] && monPts[0][0] > 5, JSON.stringify(monPts));
+  check("the Results tree says the time reached and the steps", (await p.evaluate(() => { document.querySelector('[data-ttab="results"]')?.click(); return new Promise(r => setTimeout(() => r(document.querySelector(".rtree")?.innerText ?? ""), 200)); })).includes("At t = 0.5"));
+  await p.click('[data-ttab="model"]').catch(() => {});
+  await tab("Solve"); await p.click('.ribbon .rb:has-text("In Time")'); await p.waitForTimeout(200);
+  check("Solve › In Time switches back to the steady flow", (await state()).m.solver.time.on === false);
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(200);
+  check("Undo puts the time setting back", (await state()).m.solver.time.on === true);
+  await hear();
 
   // ---------- public words
   const all = spoken.join("\n");

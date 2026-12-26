@@ -1,7 +1,7 @@
 // Commands: one place for everything the ribbon, the shortcuts and Tell Me can run. Commands
 // whose engine part is not there yet go through `cmd(name)`, which says so in a toast.
 import { setSetupOpen, setSetupStep, setView, call, loadOut, out, setBackstage, setTab, setSel, setTool, setPickFor, setAsHole, toast, act, opts, saveOpts, setBottom, setBottomOpen, setTableSub, openDialog, closeDialog, setTheme, theme, tool, sel, asHole, Tab, running } from "./store";
-import { BcKind, Boundary, Out } from "./api";
+import { BcKind, Boundary, Out, TIME_DEFAULT } from "./api";
 import { fit, zoomBy, viewPicture } from "./canvas";
 import { openSketch, sketching, skRun } from "./sketch";
 import { askYes, askPick } from "./ui";
@@ -63,6 +63,8 @@ export const C = {
   hole: (v: boolean) => setAsHole(v),
   del: () => { const s = sel(); if (s.kind === "shape") act({ op: "remove_shape", id: s.id }); else if (s.kind === "boundary") act({ op: "remove_boundary", id: s.id }); else toast("Select a shape or a boundary first."); },
   template: (id: string) => C.newModel(id),
+  /** Solve › In Time: follow the flow through time from rest, or solve the steady flow. */
+  inTime: (on: boolean) => { if (!out()) return; const s = out()!.m.solver; return act({ op: "set_solver", solver: { ...s, time: { ...(s.time ?? TIME_DEFAULT), on } } }); },
   // physics
   inlet: () => newBoundary({ type: "inlet", speed: 1, profile: "uniform" }),
   outlet: () => newBoundary({ type: "outlet", pressure: 0 }),
@@ -105,7 +107,7 @@ export const ALL_CMDS: [string, () => void, string?][] = [
   ["Fit the view", C.fit, "F"], ["Zoom in", C.zoomIn], ["Zoom out", C.zoomOut], ["Theme: next (Auto, Light, Dark)", C.theme],
   ["Residuals panel", () => C.panel("residuals")], ["Monitors panel", () => C.panel("monitors")], ["Checks panel", () => C.panel("checks")], ["Messages panel", () => C.panel("messages")],
   ["Save a picture of the view (PNG)", C.picture],
-  ["Open the guide (PDF)", H.guide], ["Tutorial: the guided example", H.tutorial], ["Tutorial notes on or off", H.tutorialNotes], ["Getting started", H.gettingStarted], ["Glossary", H.glossary], ["Keyboard shortcuts", H.shortcuts, "F1"], ["What is this tool?", H.allHelp],
+  ["Open the guide (PDF)", H.guide], ["Tutorial: the guided example", H.tutorial], ["Tutorial notes on or off", H.tutorialNotes], ["Solve in time (from rest) or steady", () => C.inTime(!out()?.m.solver.time?.on)], ["Getting started", H.gettingStarted], ["Glossary", H.glossary], ["Keyboard shortcuts", H.shortcuts, "F1"], ["What is this tool?", H.allHelp],
   ["Datum Flow on GitHub", () => C.link()], ["Releases", () => C.link("/releases")], ["Report an issue", () => C.link("/issues/new")],
 ];
 export { openDialog, closeDialog, asHole };

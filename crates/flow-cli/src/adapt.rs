@@ -48,6 +48,9 @@ pub fn run(m: &Model, on: &mut dyn FnMut(&Progress) -> bool) -> Result<Outcome, 
     if m.monitors.is_empty() {
         return Err("Adaptive refinement watches a monitor until it settles: add one first (a drag, a pressure drop, a heat flow).".into());
     }
+    if m.solver.time.on {
+        return Err("Adaptive refinement works on the steady flow: set Solve › Time back to steady first.".into());
+    }
     let name = m.monitors[idx].name.clone();
     let total = a.cycles as usize;
     let mut model = m.clone();

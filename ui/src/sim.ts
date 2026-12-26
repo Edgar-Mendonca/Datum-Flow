@@ -12,7 +12,9 @@ export interface Quality { elements: number; nodes: number; unknowns: number; mi
 export interface MeshView { nodes: number[]; nv: number; tris: number[]; edges: number[]; angle: number[]; quality: Quality; size: number; seconds: number }
 export interface NodalField { id: string; name: string; kind: string; values: (number | null)[]; min: number; max: number; levels: number[] }
 export interface ResRow { iter: number; kind: string; load: number; momentum: number; continuity: number; energy: number }
-export interface Summary { converged: boolean; stopped: boolean; message: string; advice: string[]; stats: { unknowns: number; nonzeros: number; seconds: number; linear_solver: string; steps: number }; history: ResRow[]; monitor_names: string[]; monitor_kinds: string[]; monitors: number[][] }
+/** One accepted time step (crates/flow-solve/src/time.rs): the time reached (s), the step, its Newton iterations, its estimated error over the accuracy asked for, and the tries thrown away. */
+export interface TimeRow { step: number; t: number; dt: number; iters: number; error: number; rejected: number }
+export interface Summary { converged: boolean; stopped: boolean; message: string; advice: string[]; stats: { unknowns: number; nonzeros: number; seconds: number; linear_solver: string; steps: number }; history: ResRow[]; monitor_names: string[]; monitor_kinds: string[]; monitors: number[][]; times?: TimeRow[]; t?: number | null }
 export interface Issue { level: "error" | "warning" | "ok"; text: string; fix: string; boundary: number }
 export interface Sample { x: number; y: number; u: number; v: number; speed: number; pressure: number; temperature: number | null; vorticity: number; inside: boolean }
 export interface ValueRow { group: string; name: string; value: number; kind: string; note: string }
@@ -37,6 +39,11 @@ export const [pathData, setPathData] = createSignal<Path[]>([]);
 /** A solve is running; its residual rows and monitor values so far. */
 export const [rows, setRows] = createSignal<ResRow[]>([]);
 export const [monValues, setMonValues] = createSignal<number[][]>([]);
+/** Solving in time: every step taken, and the iteration under way inside the current step. */
+export const [times, setTimes] = createSignal<TimeRow[]>([]);
+export const [inner, setInner] = createSignal<ResRow | null>(null);
+/** The model is solved in time. */
+export const inTime = () => !!out()?.m.solver.time?.on;
 export const [monNames, setMonNames] = createSignal<string[]>([]);
 export const [summary, setSummary] = createSignal<Summary | null>(null);
 /** The values under the pointer, for the status bar. */
@@ -83,7 +90,10 @@ export const solve = async () => {
   const list = await runChecks(false);
   const bad = list.find(i => i.level === "error");
   if (bad) { setBottom("checks"); setBottomOpen(true); ui.refused?.(bad); return; }
-  setRows([]); setMonValues([]); setMonNames(M().monitors.map(m => m.name));
+  // A march that stopped carries on: keep its steps.
+  const resume = inTime() && !!summary()?.stopped && !!out()?.has_results;
+  if (!resume) { setRows([]); setMonValues([]); setTimes([]); }
+  setInner(null); setMonNames(M().monitors.map(m => m.name));
   setTool("select"); setPickFor(null);
   try {
     setRunning(true);
@@ -94,13 +104,20 @@ export const solve = async () => {
 };
 export const stop = () => { if (!running()) return toast("No solve is running."); call("solve_stop"); };
 
-const onProgress = (p: { row: ResRow; monitors: number[] }) => { setRows(r => [...r, p.row]); setMonValues(v => [...v, p.monitors]); };
+const onProgress = (p: { row: ResRow; monitors: number[]; time?: TimeRow | null; inner?: boolean }) => {
+  if (p.inner) { setInner(p.row); return; }
+  setInner(null);
+  setRows(r => [...r, p.row]); setMonValues(v => [...v, p.monitors]);
+  if (p.time) { const t = p.time; setTimes(x => [...x, t]); }
+};
+/** Show a summary's history in the panels. */
+const take = (s: Summary) => { setSummary(s); setRows(s.history); setMonValues(s.monitors); setMonNames(s.monitor_names); setTimes(s.times ?? []); };
 const onDone = async (d: { summary: Summary | null; error: string | null; out: Out }) => {
   setRunning(false);
   setOut(d.out);
   if (d.error) { toast(d.error); return; }
   const s = d.summary!;
-  setSummary(s); setRows(s.history); setMonValues(s.monitors); setMonNames(s.monitor_names);
+  take(s); setInner(null);
   say(`${s.message} ${s.stats.unknowns.toLocaleString()} unknowns, ${s.stats.seconds.toFixed(1)} s.`, s.converged ? "info" : "warn");
   if (s.converged) toast(s.message, true);
   else if (s.stopped) toast(s.message, true);
@@ -191,11 +208,11 @@ export const initSim = () => {
     const hasMesh = !!out()?.has_mesh, hasResults = !!out()?.has_results;
     if (!hasMesh) { setMesh(null); setShowQuality(false); }
     if (!hasResults) { clearResults(); if (!untrack(running)) setSummary(null); }
-    if (!hasMesh && !untrack(running)) { setRows([]); setMonValues([]); }
+    if (!hasMesh && !untrack(running)) { setRows([]); setMonValues([]); setTimes([]); }
     setPlacing(null);
     // A model that already has them (opened with its results, or the window was reloaded): fetch what is there.
     if (hasMesh && !untrack(running)) call<MeshView | null>("mesh_view").then(v => v && setMesh(v));
-    if (hasResults && !untrack(running)) call<Summary | null>("summary").then(s => { if (s) { setSummary(s); setRows(s.history); setMonValues(s.monitors); setMonNames(s.monitor_names); } });
+    if (hasResults && !untrack(running)) call<Summary | null>("summary").then(s => { if (s) take(s); });
     redraw();
   }));
   // Checks on show follow the model: every edit runs them again; another model starts clean.
@@ -214,7 +231,7 @@ export const reloadSolved = async () => {
   const v = await call<MeshView | null>("mesh_view");
   if (v) setMesh(v);
   const s = await call<Summary | null>("summary");
-  if (s) { setSummary(s); setRows(s.history); setMonValues(s.monitors); setMonNames(s.monitor_names); }
+  if (s) take(s);
 };
 
 /** The value under the pointer, asked for at most ten times a second. */

@@ -37,6 +37,7 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 ```
 
 - **Method:** Taylor–Hood finite elements on six-node triangles (velocity and temperature on six nodes, pressure on three corners; curved sides on arcs). One coupled system for velocity, pressure and temperature. Momentum in the Laplace form (−μ∇²u), so a pressure outlet is the natural "do nothing" condition and fully developed flow leaves undisturbed. Boussinesq buoyancy.
+- **In time (0.2.0):** `time::march`: each step is the same Newton level with `Setup::inertia` (∂x/∂t = a0 x + hist, consistent mass); BDF1 first, then variable-step BDF2; predictor = polynomial through the last three states; error = Milne factor × (corrector − predictor), RMS over free nodes, over the largest speed (and temperature difference); reject above the accuracy; next step × 0.9 (acc/err)^(1/3) in [0.2, 2]. The scale of "converged" is frozen at the cold start's.
 - **Nonlinear solve:** `picard` Picard iterations, then Newton with a backtracking line search on scaled residuals; on failure, continuation: boundary speeds, outlet pressures and gravity are scaled from 10% up to 100% in adaptive steps, each from the last answer.
 - **Convergence:** each block of the residual (momentum, continuity, energy) is scaled by its largest value so far, starting from the fluid at rest; continuity is never scaled by less than (largest speed) × (lumped areas)/L, so a flow starting from rest is not judged against round-off.
 - **Linear solve:** sparse LU with partial pivoting (faer) behind the `LinearSolver` trait; the pattern is built once from node adjacency and the symbolic analysis reused.
@@ -69,6 +70,8 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `crates/flow-solve/src/assemble.rs` | Residual and Jacobian (Picard or Newton); the equations are written at the top |
 | `crates/flow-solve/src/sparse.rs` | Sparse matrix, `LinearSolver`, the faer LU |
 | `crates/flow-solve/src/solve.rs` | Picard, Newton with line search, continuation, residual history, stop |
+| `crates/flow-solve/src/time.rs` | Time-dependent flow: variable-step BDF2 marching, the predictor and Milne error estimate, step control, the ramp |
+| `crates/flow-verify/src/transient.rs` | The time-dependent verification cases: Couette and channel flow started from rest, the decaying Taylor–Green vortex |
 | `crates/flow-solve/src/advice.rs` | Plain advice when a solve does not converge |
 | `crates/flow-post/src/fields.rs` | Nodal fields: speed, pressure, temperature, vorticity, stream function |
 | `crates/flow-post/src/locate.rs` | Finding the element that holds a point |
@@ -201,6 +204,10 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.1.14 | **Particle paths: steady flow, RK4 with a fifth of the local element size per step**, halved at the boundary then bisected onto it; ends: left (nearest boundary an inlet, outlet, pressure inlet or periodic), wall, loop (passes within a quarter element of its start after ten elements), stopped (speed under 10⁻⁶ of the largest), outside, limit (6 000 steps); the values table gives count and shortest/mean/longest time of those that leave | Simple, accurate (exact in Poiseuille flow); 200 particles take under half a second; residence time is what engineers ask of paths |
 | 0.1.15 | **The guide is a committed PDF built from Markdown with Playwright** (`npm run guide`: build the window, take the screenshots on the tutorial solved by the real engine, print the PDF); the release copies it into `out/`, so it is in `SHA256SUMS.txt`; Help › Guide downloads this version's (else the latest), checks the checksum and `%PDF`, saves it in Downloads | FAMILY §10, as in Datum Plan; one source of truth; no network at release build time for the guide |
 | 0.1.15 | **Tutorial notes live in the model** (`Model::tour`, one note per view in `TOUR_VIEWS`, at most 4 000 characters each); the tutorial is an ordinary example (`tutorial`) with boundary ids apart from the shape ids | Any model can carry notes; the tutorial is solved by the examples test like the rest |
+| 0.2.0 | **Time stepping is BDF2 with Milne's error estimate (quadratic predictor), per-step error control in the RMS norm over the largest speed** | Second order, L-stable-like damping for abrupt starts, one Newton solve per step with the steady assembly; documented as per step (the error at the end is a few times the accuracy) |
+| 0.2.0 | **The time settings sit inside the solver settings (`SolverSettings::time`), left out of the file while default** | Files and stored results from before 0.2.0 keep their fingerprint; one op (`set_solver`) edits them |
+| 0.2.0 | **A march that stopped carries on from its last step (BDF1 again); one that reached its end starts from rest**; the summary keeps one residual row and one monitor row per step, `times` and `t` | Resume works as it does for steady solves; charts plot against time |
+| 0.2.0 | **Boundary values are steady after an optional smooth ramp** (½(1 − cos πt/τ) on the driving share) | The Load machinery already scales every driving; time-varying boundaries wait for a use |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -225,7 +232,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.13 | **Adaptive meshes and boundary layers** | ✅ |
 | 0.1.14 | **Results:** formulas over fields, flow across any line, particle paths | ✅ |
 | 0.1.15 | **Guide and tutorial** | ✅ |
-| 0.2.0 | **Time-dependent flow:** time stepping, with the step size chosen for accuracy; verified against flows that start from rest and have an exact answer | ⬜ |
+| 0.2.0 | **Time-dependent flow:** time stepping, with the step size chosen for accuracy; verified against flows that start from rest and have an exact answer | ✅ |
 | 0.2.1 | **Vortex shedding:** the cylinder in a channel at Re 100: the benchmark's largest drag and lift and its Strouhal number in the verification report | ⬜ |
 | 0.2.2 | **Faster flows:** stabilisation for flows where convection dominates, so coarser meshes stay smooth | ⬜ |
 | 0.2.3 | **Animations:** play the flow through time; monitors plotted over time; save frames as pictures | ⬜ |
@@ -384,7 +391,18 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Guide: `docs/guide/en.md` (13 chapters), 13 screenshots from `tests_ui/guide_shots.cjs`, `scripts/guide.cjs` (A4, cover, contents, page numbers), 23 pages, 4.2 MB; `release.yml` attaches it. The UI test harness moved to `tests_ui/harness.cjs` so both use it.
 - 7 new UI checks (262 in all).
 
+### 2026-12-26: Session 4 (0.2.0: flow in time)
+- 0.1.15 released (run 50026716449, guide attached and its checksum confirmed).
+- Solver: `Setup::inertia` (time derivative in the residual and Jacobian), `solve::prepare` shared by steady and time solves, `Run` holds an `Arc<Setup>` and can freeze its scale; `time.rs` (`march`, `Hooks`, `TimeRow`, `milne`, `ramp`).
+- Model: `SolverSettings::time` (`TimeSettings`: on, end, step, adaptive, accuracy, ramp, max steps), checked in `set_solver` and `normalize`. Example `cavity-start`.
+- Engine: `Job::run` marches when time is on (`Ran`, progress per iteration marked `inner`, per step with `time`), resume from a stop, summary `times` and `t`, kept in the file; the CLI prints one line per step; adaptive refinement refuses models in time.
+- Window: Solver settings › Time; Solve › In Time and Time steps…; run line, badge, results tree and PDF report in time; monitors against time; help card and glossary.
+- Verification: Couette start-up (order 2.05 with fixed steps, error 8.7e-5; adaptive 10⁻⁴ gives 5.3e-4 at the end), channel start-up through the model (centre speed 3e-5, flow 8e-5, wall friction 1.1e-4 relative), Taylor–Green decay (order 2.05 against a run with 8× smaller steps, L2 error 6.6e-5, all spatial). Larger Taylor–Green steps (0.2 to 0.05) gave orders 2.4 → 2.2: pre-asymptotic, so the measured steps are 0.05 to 0.0125.
+- 9 new UI checks (272 in all). Real app: the cavity started from rest to 3 s, 39 steps, monitors against time.
+
 ## 5. Known limits
+
+- In time (0.2.0): the accuracy is per step, so the error at the end is a few times it; boundary values do not change in time (only the ramp); adaptive refinement is for steady flow; stopping takes effect at the next Newton iteration.
 
 - Particle paths are for steady flow only (they are also streamlines). A particle that reaches a periodic edge ends there instead of re-entering at its partner. The flow across a line inside the fluid matches the flow in only to the discretization (Taylor–Hood conserves mass weakly), about 10⁻⁵ on the examples.
 

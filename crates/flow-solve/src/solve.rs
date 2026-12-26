@@ -95,19 +95,20 @@ pub struct Solved {
     pub stats: Stats,
 }
 
-enum End {
+pub(crate) enum End {
     Converged,
     Stopped,
     /// Ran out of iterations or stalled; the text says which.
     Failed(String),
 }
 
-struct Run<'a> {
-    mesh: &'a Mesh,
-    s: &'a Setup,
-    d: Dofs,
-    fr: Free,
-    jac: Csc,
+pub(crate) struct Run<'a> {
+    pub(crate) mesh: &'a Mesh,
+    /// The problem; a time step swaps in its own copy (with the step's inertia).
+    pub(crate) s: std::sync::Arc<Setup>,
+    pub(crate) d: Dofs,
+    pub(crate) fr: Free,
+    pub(crate) jac: Csc,
     /// Largest norm of each block of the residual seen so far: the scale of "converged".
     scale: [f64; 3],
     /// ‖lumped corner areas‖ / L: times a speed, the continuity residual of a flow whose
@@ -115,26 +116,31 @@ struct Run<'a> {
     weight: f64,
     len: f64,
     /// Largest speed seen so far.
-    umax: f64,
-    history: Vec<Row>,
-    iter: u32,
+    pub(crate) umax: f64,
+    pub(crate) history: Vec<Row>,
+    pub(crate) iter: u32,
+    /// Keep the scale of "converged" as it is (time steps: their large early inertia must not
+    /// loosen the tolerance of later steps).
+    pub(crate) freeze: bool,
 }
 
 impl Run<'_> {
     fn norms(&self, r: &[f64]) -> [f64; 3] {
         let mut n = [0.0f64; 3];
-        for (k, v) in self.fr.fold(r, self.s).iter().enumerate() {
+        for (k, v) in self.fr.fold(r, &self.s).iter().enumerate() {
             n[self.fr.block[k] as usize] += v * v;
         }
         n.map(f64::sqrt)
     }
-    fn scaled(&mut self, r: &[f64], x: &[f64], grow: bool) -> [f64; 3] {
+    pub(crate) fn scaled(&mut self, r: &[f64], x: &[f64], grow: bool) -> [f64; 3] {
         let d = self.d;
         let mut n = self.norms(r);
         if grow {
             self.umax = x[..2 * d.nn].chunks(2).fold(self.umax, |m, u| m.max(u[0].hypot(u[1])));
-            for b in 0..3 {
-                self.scale[b] = self.scale[b].max(n[b]);
+            if !self.freeze {
+                for b in 0..3 {
+                    self.scale[b] = self.scale[b].max(n[b]);
+                }
             }
             // A fluid starting at rest has no continuity residual at all: measure it against the
             // speeds that then appear, not against round-off.
@@ -150,7 +156,7 @@ impl Run<'_> {
         [0, 1, 2].map(|b| if self.scale[b] > 0.0 { n[b] / self.scale[b] } else { 0.0 })
     }
     /// Set the fixed unknowns of `x` for a share `lam` of the driving.
-    fn fix(&self, x: &mut [f64], lam: f64) {
+    pub(crate) fn fix(&self, x: &mut [f64], lam: f64) {
         let d = self.d;
         for (i, v) in self.s.vel.iter().enumerate() {
             if let Some(v) = v { x[i] = v * lam; }
@@ -161,13 +167,15 @@ impl Run<'_> {
                 if let Some(t) = t { x[d.t(i)] = *t; }
             }
         }
-        self.fr.apply(x, self.s, lam);
+        self.fr.apply(x, &self.s, lam);
     }
 
     /// Iterate at one load level until the scaled residual is under `tol`.
     #[allow(clippy::too_many_arguments)]
-    fn level(&mut self, x: &mut Vec<f64>, r: &mut Vec<f64>, lam: f64, tol: f64, max_iter: u32, picard: u32, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<End, String> {
-        let (mesh, s, d) = (self.mesh, self.s, self.d);
+    pub(crate) fn level(&mut self, x: &mut Vec<f64>, r: &mut Vec<f64>, lam: f64, tol: f64, max_iter: u32, picard: u32, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<End, String> {
+        let (mesh, d) = (self.mesh, self.d);
+        let s0 = self.s.clone();
+        let s = &*s0;
         self.fix(x, lam);
         *r = assemble(mesh, s, d, x, Load(lam), false, None);
         let mut force_picard = 0u32;
@@ -236,17 +244,16 @@ impl Run<'_> {
     }
 }
 
-/// Solve the problem on the mesh. `start` continues from an earlier answer (resume, or a nearby
-/// case). `on` is called after every iteration and stops the solve by returning false.
-pub fn solve(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
-    let t0 = std::time::Instant::now();
+/// The parts every solve starts from: the free unknowns, the Jacobian's pattern, and the scale
+/// of "converged" set by the cold start (fluid at rest at the reference temperature, full
+/// driving). Returns the run and the cold start.
+pub(crate) fn prepare<'a>(mesh: &'a Mesh, s: &Setup) -> Result<(Run<'a>, Vec<f64>), String> {
     let d = Dofs::of(mesh, s.heat);
     if s.vel.len() != 2 * d.nn || s.temp.len() != d.nn {
         return Err("The mesh has changed since the boundaries were set up; mesh again.".into());
     }
     let fr = free(d, s);
     let jac = pattern(mesh, d, &fr);
-    let mut stats = Stats { unknowns: fr.n, nonzeros: jac.nnz(), linear_solver: solver.name(), ..Default::default() };
     let mut lumped = vec![0.0f64; d.nv];
     for t in &mesh.tris {
         let p = [mesh.nodes[t[0] as usize], mesh.nodes[t[1] as usize], mesh.nodes[t[2] as usize]];
@@ -255,7 +262,7 @@ pub fn solve(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>
     }
     let len = lumped.iter().sum::<f64>().sqrt().max(1e-300);
     let weight = lumped.iter().map(|a| a * a).sum::<f64>().sqrt() / len;
-    let mut run = Run { mesh, s, d, fr, jac, scale: [0.0; 3], weight, len, umax: 0.0, history: vec![], iter: 0 };
+    let mut run = Run { mesh, s: std::sync::Arc::new(s.clone()), d, fr, jac, scale: [0.0; 3], weight, len, umax: 0.0, history: vec![], iter: 0, freeze: false };
     // The cold start: fluid at rest at the reference temperature. Its residual at full driving
     // sets the scale every later residual is measured against.
     let mut cold = vec![0.0; d.n()];
@@ -268,6 +275,16 @@ pub fn solve(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>
     if run.scale.iter().all(|v| *v == 0.0) {
         return Err("Nothing drives the flow: the fluid at rest already satisfies every equation.".into());
     }
+    Ok((run, cold))
+}
+
+/// Solve the problem on the mesh. `start` continues from an earlier answer (resume, or a nearby
+/// case). `on` is called after every iteration and stops the solve by returning false.
+pub fn solve(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
+    let t0 = std::time::Instant::now();
+    let d = Dofs::of(mesh, s.heat);
+    let (mut run, cold) = prepare(mesh, s)?;
+    let mut stats = Stats { unknowns: run.fr.n, nonzeros: run.jac.nnz(), linear_solver: solver.name(), ..Default::default() };
     let mut x = match start {
         Some(st) if st.u.len() == d.nn && st.p.len() == d.nv && (!d.heat || st.t.len() == d.nn) => st.to_vec(d),
         _ => cold.clone(),

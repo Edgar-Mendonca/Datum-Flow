@@ -8,6 +8,7 @@ pub mod cases;
 pub mod gci;
 pub mod report;
 pub mod run;
+pub mod transient;
 
 #[cfg(test)]
 mod tests;

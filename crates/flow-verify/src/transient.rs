@@ -1,0 +1,156 @@
+//! Verification of time-dependent flow (0.2.0): flows started from rest whose history is known
+//! exactly, and a decaying vortex that solves the full Navier–Stokes equations, for the order of
+//! accuracy in time.
+
+use crate::cases::{bnd, box_shape, failed, l2_errors, order_rows, row};
+use crate::report::Check;
+use crate::run::solve_model;
+use flow_core::model::*;
+use flow_mesh::Mesh;
+use flow_solve::{march, Hooks, Setup, SparseLu, State};
+use std::f64::consts::PI;
+
+fn timed(end: f64, step: f64, adaptive: bool, accuracy: f64) -> SolverSettings {
+    SolverSettings { tol: 1e-11, max_iter: 30, time: TimeSettings { on: true, end, step, adaptive, accuracy, ..Default::default() }, ..Default::default() }
+}
+
+/// Couette flow started from rest: between plates a distance h apart, the lower plate starts
+/// at speed U at t = 0. Exact (the heat equation's series):
+/// u(y, t) = U (1 − y/h) − Σ (2U/(nπ)) sin(nπ y/h) exp(−n² π² ν t / h²).
+/// Open ends at pressure 0 keep the flow parallel. Returns the largest velocity error over U at
+/// `end` and the steps taken.
+fn couette_start(ny: usize, end: f64, opt: &SolverSettings) -> Result<(f64, usize), String> {
+    let mesh = Mesh::grid(0.0, 0.0, 0.25, 1.0, 1, ny, [1, 2, 3, 4]);
+    let mut s = Setup::new(&mesh, 1.0, 1.0);
+    for (i, e) in mesh.edges.iter().enumerate() {
+        match e.edge {
+            0 | 2 => for n in e.n {
+                s.vel[2 * n as usize] = Some(if e.edge == 0 { 1.0 } else { 0.0 });
+                s.vel[2 * n as usize + 1] = Some(0.0);
+            },
+            _ => s.outlets.push((i, 0.0)),
+        }
+    }
+    let m = march(&mesh, &s, opt, None, &mut SparseLu::default(), Hooks { iter: &mut |_| true, step: &mut |_| true, bc: None })?;
+    if !m.solved.converged {
+        return Err(m.solved.message);
+    }
+    let exact = |y: f64| 1.0 - y - (1..2000).map(|n| { let k = n as f64 * PI; 2.0 / k * (k * y).sin() * (-k * k * end).exp() }).sum::<f64>();
+    let err = mesh.nodes.iter().zip(&m.solved.state.u).map(|(x, u)| (u[0] - exact(x[1])).abs().max(u[1].abs())).fold(0.0, f64::max);
+    Ok((err, m.times.len()))
+}
+
+pub fn couette_started() -> Vec<Check> {
+    let case = "Couette flow started from rest";
+    let src = "exact (Fourier series of the heat equation)";
+    let end = 0.1;
+    let mut errors = vec![];
+    for dt in [0.01, 0.005, 0.0025] {
+        match couette_start(32, end, &timed(end, dt, false, 1e-3)) {
+            Ok((e, _)) => errors.push((dt, [e, 0.0, 0.0])),
+            Err(e) => return failed(2, case, e),
+        }
+    }
+    let mut rows = order_rows(case, ["velocity, in time (fixed steps)", "", ""], &errors, [2.0, 0.0, 0.0], src,
+        "The lower plate starts at once; 32 elements across the gap; steps of 0.01, 0.005 and 0.0025 h²/ν to t = 0.1 h²/ν. BDF2 is second order.");
+    let finest = errors[2].1[0];
+    rows.push(row(1, case, "Largest error of the velocity at t = 0.1 h²/ν, over the plate speed (fixed steps of 0.0025 h²/ν)", 0.0, finest, 2e-4, true, src, "exact", ""));
+    match couette_start(32, end, &timed(end, 0.0, true, 1e-4)) {
+        Ok((e, n)) => rows.push(row(1, case, "Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed", 0.0, e, 1e-3, true, src, "exact",
+            &format!("{n} steps, from 10⁻⁵ h²/ν at the start (the plate starts at once) growing as the flow settles. The accuracy is per step; the errors of the steps add up, so the error at the end is a few times larger."))),
+        Err(e) => rows.extend(failed(1, case, e)),
+    }
+    rows
+}
+
+/// A channel started from rest by a pressure difference across it, through the app's own model
+/// (a pressure inlet, an outlet and two walls). Exact, with G = Δp/L:
+/// u(y, t) = (G/2μ) y (H − y) − Σ_{n odd} (4 G H²/(μ n³ π³)) sin(nπ y/H) exp(−n² π² ν t / H²),
+/// the flow rate Q(t) = G H³/(12 μ) − Σ_{n odd} (8 G H³/(μ n⁴ π⁴)) exp(−n² π² ν t / H²),
+/// and the friction on both walls 2 L μ ∂u/∂y(0) = G H L − Σ_{n odd} (8 G H L/(n² π²)) exp(…).
+pub fn channel_started() -> Vec<Check> {
+    let case = "Channel flow started from rest";
+    let src = "exact (Fourier series of the diffusion equation)";
+    let (h, l, dp) = (0.01, 0.02, 0.002);
+    let fluid = flow_core::fluid::preset("water", 293.15).expect("water");
+    let (mu, nu) = (fluid.mu, fluid.mu / fluid.rho);
+    let tau = h * h / nu;
+    let end = 0.05 * tau;
+    let mut m = Model { name: case.into(), shapes: vec![box_shape(0.0, 0.0, l, h)], fluid, solver: timed(end, 0.0, true, 1e-5), ..Default::default() };
+    m.boundaries = vec![
+        bnd(2, "In", 1, &[3], BcKind::PressureInlet { pressure: dp }, HeatBc::Insulated),
+        bnd(3, "Out", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
+        bnd(4, "Walls", 1, &[0, 2], BcKind::Wall { u: [0.0; 2] }, HeatBc::Insulated),
+    ];
+    m.mesh.size = h / 12.0;
+    let g = dp / l;
+    let series = |t: f64, f: &dyn Fn(f64) -> f64| (0..4000).map(|k| { let n = (2 * k + 1) as f64; f(n) * (-n * n * PI * PI * nu * t / (h * h)).exp() }).sum::<f64>();
+    let r = match solve_model(&m) { Ok(r) => r, Err(e) => return failed(1, case, e) };
+    let ue = (g / (2.0 * mu)) * (h / 2.0) * (h / 2.0) - series(end, &|n| 4.0 * g * h * h / (mu * n.powi(3) * PI.powi(3)) * (n * PI / 2.0).sin());
+    let at = flow_post::values::sample(&r.mesh, &r.solved.state, &r.locator(), [l / 2.0, h / 2.0]).u;
+    let q = g * h.powi(3) / (12.0 * mu) - series(end, &|n| 8.0 * g * h.powi(3) / (mu * n.powi(4) * PI.powi(4)));
+    let fw = g * h * l - series(end, &|n| 8.0 * g * h * l / (n * n * PI * PI));
+    let v = r.values();
+    let note = format!("Water, H = 1 cm, Δp = 2 mPa over 2 cm; read at t = 0.05 H²/ν = {:.1} s, while the flow is still rising (steady speed reached about 0.4 H²/ν). Steps chosen for an accuracy of 10⁻⁵.", end);
+    vec![
+        row(1, case, "Speed on the centre line at t = 0.05 H²/ν (m/s)", ue, at, 2e-4, false, src, "exact", &note),
+        row(1, case, "Flow through the channel at t = 0.05 H²/ν (m³/s per metre depth)", q, v.flow_rate(3), 2e-4, false, src, "exact", ""),
+        row(1, case, "Friction on the walls at t = 0.05 H²/ν (N per metre depth)", fw, v.drag_lift(4)[0], 1e-3, false, src, "exact", "From the reactions at the wall nodes, which include the fluid's inertia in a time step."),
+    ]
+}
+
+/// The Taylor–Green vortex decaying in a square: u = −cos x sin y F, v = sin x cos y F,
+/// p = −(ρ/4)(cos 2x + cos 2y) F², F = exp(−2νt). An exact solution of the full Navier–Stokes
+/// equations (convection included); its boundary values are set at every step.
+fn taylor_green(n: usize, dt: f64, end: f64) -> Result<(f64, State), String> {
+    let (rho, mu) = (1.0, 0.1);
+    let nu = mu / rho;
+    let mesh = Mesh::grid(0.0, 0.0, PI, PI, n, n, [1, 2, 3, 4]);
+    let f = |t: f64| (-2.0 * nu * t).exp();
+    let u = move |x: [f64; 2], t: f64| [-(x[0]).cos() * (x[1]).sin() * f(t), (x[0]).sin() * (x[1]).cos() * f(t)];
+    let p = move |x: [f64; 2], t: f64| -(rho / 4.0) * ((2.0 * x[0]).cos() + (2.0 * x[1]).cos()) * f(t) * f(t);
+    let mut s = Setup::new(&mesh, rho, mu);
+    s.enclose(&mesh, |x| u(x, 0.0));
+    let bnodes: Vec<usize> = { let mut v: Vec<usize> = mesh.edges.iter().flat_map(|e| e.n.map(|k| k as usize)).collect(); v.sort_unstable(); v.dedup(); v };
+    let start = State { u: mesh.nodes.iter().map(|x| u(*x, 0.0)).collect(), p: mesh.nodes[..mesh.nv].iter().map(|x| p(*x, 0.0)).collect(), t: vec![] };
+    let mut bc = |t: f64, s: &mut Setup| {
+        for &k in &bnodes {
+            let v = u(mesh.nodes[k], t);
+            s.vel[2 * k] = Some(v[0]);
+            s.vel[2 * k + 1] = Some(v[1]);
+        }
+    };
+    let opt = timed(end, dt, false, 1e-3);
+    let m = march(&mesh, &s, &opt, Some((&start, 0.0)), &mut SparseLu::default(), Hooks { iter: &mut |_| true, step: &mut |_| true, bc: Some(&mut bc) })?;
+    if !m.solved.converged {
+        return Err(m.solved.message);
+    }
+    let e = l2_errors(&mesh, &m.solved.state, &|x| u(x, end), &|x| p(x, end), None);
+    // Over the L2 norm of the exact velocity (π/√2 · F on the square).
+    Ok((e[0] / (PI / 2f64.sqrt() * f(end)), m.solved.state))
+}
+
+pub fn taylor_green_decay() -> Vec<Check> {
+    let case = "Taylor–Green vortex decaying";
+    let src = "exact (Taylor & Green 1937)";
+    let end = 1.0;
+    // The order in time is measured against a solve with steps eight times smaller on the same
+    // mesh, so the mesh's own (spatial) error, the same in every run, drops out.
+    let reference = match taylor_green(24, 0.0015625, end) { Ok(r) => r.1, Err(e) => return failed(2, case, e) };
+    let mut errors = vec![];
+    let mut exact = f64::NAN;
+    for dt in [0.05, 0.025, 0.0125] {
+        match taylor_green(24, dt, end) {
+            Ok((e, st)) => {
+                let diff = (st.u.iter().zip(&reference.u).map(|(a, b)| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sum::<f64>() / st.u.len() as f64).sqrt();
+                errors.push((dt, [diff, 0.0, 0.0]));
+                exact = e;
+            }
+            Err(e) => return failed(2, case, e),
+        }
+    }
+    let mut rows = order_rows(case, ["velocity, in time (fixed steps)", "", ""], &errors, [2.0, 0.0, 0.0], src,
+        "On the square 0 to π, ν = 0.1 (Re about 30 on the side), 24 × 24 squares; steps of 0.05, 0.025 and 0.0125 to t = 1, each compared with steps of 0.0015625 on the same mesh (larger steps show an order above 2 that falls towards 2: not yet the asymptotic range). Convection is in this flow, so the Newton steps are tested too.");
+    rows.push(row(1, case, "L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125)", 0.0, exact, 1e-4, true, src, "exact", "Mostly the mesh's error: the same with smaller steps."));
+    rows
+}

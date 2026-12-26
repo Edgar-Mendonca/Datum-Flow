@@ -1,7 +1,7 @@
 // The inspector: the values of whatever is selected in the tree or the view. Every change is one
 // edit sent to the engine (`act`); the window never works a result out itself.
 import { For, Show, Switch, Match, JSX, createSignal, createMemo } from "solid-js";
-import { Geom, Pt, Shape, Boundary, Fluid, MeshSettings, SolverSettings, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, Layers, Adapt, AdaptCycle, Out, num, invoke, listen } from "./api";
+import { Geom, Pt, Shape, Boundary, Fluid, MeshSettings, SolverSettings, TimeSettings, TIME_DEFAULT, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, Layers, Adapt, AdaptCycle, Out, num, invoke, listen } from "./api";
 import { out, M, sel, setSel, act, fmt, toU, fromU, ulabel, toast, setTool, tool, pickFor, setPickFor, boundaryOf, shapeOf, edgeInfo, KIND_NAME, sameEdge, snapOn, setSnapOn, opts, saveOpts, setupOpen, setRunning, setOut, say } from "./store";
 import { Icon, Num, Pick, Check, Text, Seg, askText, Dialog, Row } from "./ui";
 import type { FieldFormula } from "./api";
@@ -421,7 +421,19 @@ const runAdapt = async () => {
 
 const SolverCard = () => {
   const s = () => M().solver, put = (x: Partial<SolverSettings>) => act({ op: "set_solver", solver: { ...s(), ...x } });
+  const tm = () => s().time ?? TIME_DEFAULT, putT = (x: Partial<TimeSettings>) => put({ time: { ...tm(), ...x } });
   return <>
+    <Sec t="Time" h="time">
+      <F l="Solve"><Seg value={tm().on ? "time" : "steady"} set={v => putT({ on: v === "time" })} options={[["steady", "Steady flow"], ["time", "In time, from rest"]]} /></F>
+      <Show when={tm().on} fallback={<p class="muted">The flow that no longer changes. Choose In time to follow it from rest: a start-up, a flow that never settles, vortices shed behind a body.</p>}>
+        <F l="End time" hint="The time to reach, from rest at t = 0."><Num value={tm().end} kind="time" min={0} sig={5} set={v => putT({ end: v })} /></F>
+        <F l="Steps" hint="Chosen for accuracy: each step as long as its estimated error allows. Fixed: every step the same."><Seg value={tm().adaptive ? "auto" : "fixed"} set={v => putT({ adaptive: v === "auto" })} options={[["auto", "Chosen for accuracy"], ["fixed", "Fixed"]]} /></F>
+        <F l={tm().adaptive ? "First step" : "Step"} hint="0 chooses it: a ten-thousandth of the end time to start with (chosen steps), or a two-hundredth (fixed)."><Num value={tm().step} kind="time" min={0} sig={4} set={v => putT({ step: v })} /></F>
+        <Show when={tm().adaptive}><F l="Accuracy" hint="The error one step may make, as a share of the largest speed (and temperature difference). Smaller is more accurate and takes more steps."><Num value={tm().accuracy} min={1e-7} sig={3} set={v => putT({ accuracy: v })} /></F></Show>
+        <F l="Ramp" hint="The inlet speeds, pressures, moving walls and gravity rise smoothly from zero over this time; 0 starts them at once."><Num value={tm().ramp} kind="time" min={0} sig={4} set={v => putT({ ramp: v })} /></F>
+        <F l="Most steps"><Num value={tm().max_steps} min={1} sig={7} set={v => putT({ max_steps: Math.round(v) })} /></F>
+      </Show>
+    </Sec>
     <Sec t="Solver" h="solversettings" tools={<Show when={running()} fallback={<button class="btn sm pri" onClick={() => cmd("solve")}>{summary()?.stopped ? "Resume" : "Solve"}</button>}><button class="btn sm" onClick={() => cmd("stop")}>Stop</button></Show>}>
       <F l="Iterations" hint="The most steps of one solve (each continuation step gets this many)."><Num value={s().max_iter} min={1} sig={5} set={v => put({ max_iter: Math.round(v) })} /></F>
       <F l="Tolerance" hint="Stop when the residual has fallen by this factor."><Num value={s().tol} min={1e-14} sig={3} set={v => put({ tol: v })} /></F>

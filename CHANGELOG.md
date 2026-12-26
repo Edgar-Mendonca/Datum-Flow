@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0 — 2026-12-26
+
+Flow in time.
+
+- **Solve in time.** Solve › In Time follows the flow from rest at t = 0 to an end time, instead of solving the steady flow. Each step is a full Newton solve of the same equations, with the fluid's inertia added. The steps follow the second-order backward difference formula (BDF2).
+- **Steps chosen for accuracy.** The error of each step is estimated by comparing it with a prediction from the steps before. A step that is too inaccurate is taken again, shorter, and the next step is sized for the accuracy asked for. Steps are very short when a lid or an inlet starts at once, and grow as the flow settles. Fixed steps are there too.
+- **A gentle start.** Ramp raises the inlets, pressures, moving walls and gravity smoothly from zero over a time you choose.
+- **Following it.** While it runs, the Solve panel and the badge show the time reached, the step and its size. Monitors plot each value against time. Stop keeps the last step, and Solve carries on from there. The file keeps every step, and the PDF report and the command line list them.
+- **New example.** Cavity started from rest: the lid starts at once and the eddy forms and settles.
+- **Checked.** New rows in the verification report:
+  - Couette flow and a channel flow started from rest follow their exact series solutions. The channel's centre-line speed, flow rate and wall friction are within 10⁻⁴ while the flow is still rising.
+  - Fixed steps are second order in time on Couette flow and on a decaying Taylor–Green vortex, which has convection in it.
+  - Steps chosen for an accuracy of 10⁻⁴ keep the error at the end within 10⁻³.
+- **Good to know.** The accuracy is per step: errors of the steps add up, so the error at the end can be a few times the accuracy. Adaptive mesh refinement still works on the steady flow only. Boundary values are steady once the ramp ends; boundaries that change in time are not in yet.
+
 ## 0.1.15 — 2026-12-17
 
 A guide and a tutorial.

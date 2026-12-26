@@ -15,7 +15,7 @@ import { selectFor } from "./status";
 import { Hint } from "./hint";
 import { setTreeTab } from "./tree";
 import { setReportPages, setReportFlow, Block } from "./print";
-import { mesh, showQuality, setShowQuality, issues, runChecks, running, rows, monValues, monNames, summary, field, placing, lineStart, hoverSample, hoverAt, ui, exportProbes, exportLine, stop, Issue, Sample, ValueRow, Report, Check, Summary, ResRow, Across } from "./sim";
+import { mesh, showQuality, setShowQuality, issues, runChecks, running, rows, monValues, monNames, summary, times, inner, inTime, field, placing, lineStart, hoverSample, hoverAt, ui, exportProbes, exportLine, stop, Issue, Sample, ValueRow, Report, Check, Summary, ResRow, Across } from "./sim";
 import { lut, fieldRange, autoRange, QUALITY, meshPicture } from "./draw";
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, LogarithmicScale, Tooltip, Legend, Filler);
@@ -74,17 +74,26 @@ const residualSeries = (r: ResRow[], heat: boolean): Series[] => {
   const pts = (k: "momentum" | "continuity" | "energy") => r.map((x, i) => ({ x: i, y: Math.max(x[k], 1e-12) }));
   return [{ label: "Momentum", data: pts("momentum") }, { label: "Continuity", data: pts("continuity") }, ...(heat ? [{ label: "Energy", data: pts("energy") }] : [])];
 };
+/** Where a march in time stands: the time reached of the end, the step and its size. */
+const timeLine = () => {
+  const t = times(), last = t[t.length - 1], end = M().solver.time?.end ?? 0, it = inner();
+  if (!last) return `Starting the first step${it ? ` · iteration ${it.iter}` : ""}…`;
+  return `t = ${fmt("time", last.t, 4)} of ${fmt("time", end, 4)} · step ${last.step} · Δt ${fmt("time", last.dt, 3)}${it ? ` · iterating` : ""}`;
+};
 const RunLine = () => {
   const last = () => rows()[rows().length - 1];
   return <div class="srun" classList={{ on: running() }}>
-    <Show when={running()} fallback={<Show when={summary()}>{s => <><b classList={{ ok: s().converged, bad: !s().converged && !s().stopped }}>{s().converged ? "Converged" : s().stopped ? "Stopped" : "Not converged"}</b><span>{s().message}</span><span class="muted">{s().stats.unknowns.toLocaleString()} unknowns · {num(s().stats.seconds, 3)} s · {s().stats.linear_solver}</span></>}</Show>}>
+    <Show when={running()} fallback={<Show when={summary()}>{s => <><b classList={{ ok: s().converged, bad: !s().converged && !s().stopped }}>{s().t != null ? (s().converged ? "Done" : s().stopped ? "Stopped" : "Ended early") : s().converged ? "Converged" : s().stopped ? "Stopped" : "Not converged"}</b><span>{s().message}</span><span class="muted">{s().stats.unknowns.toLocaleString()} unknowns · {num(s().stats.seconds, 3)} s · {s().stats.linear_solver}</span></>}</Show>}>
       <i class="spin" /><b>Solving</b>
-      <Show when={last()} fallback={<span>Getting the mesh and the equations ready…</span>}>{l => <span>Iteration {rows().length - 1} · {l().kind}{l().load < 1 ? ` · at ${Math.round(l().load * 100)}% of the full flow (continuation)` : ""} · residual {num(Math.max(l().momentum, l().continuity, l().energy), 2)}</span>}</Show>
+      <Show when={!inTime()} fallback={<span data-timeline>{timeLine()}</span>}><Show when={last()} fallback={<span>Getting the mesh and the equations ready…</span>}>{l => <span>Iteration {rows().length - 1} · {l().kind}{l().load < 1 ? ` · at ${Math.round(l().load * 100)}% of the full flow (continuation)` : ""} · residual {num(Math.max(l().momentum, l().continuity, l().energy), 2)}</span>}</Show></Show>
       <button class="btn sm" onClick={stop}>Stop</button>
     </Show>
   </div>;
 };
-const ResidualPanel = () => <div class="spanel"><RunLine /><LineChart name="residuals" x="Iteration" y="" log series={() => residualSeries(rows(), !!M().physics.heat)} /></div>;
+// In time, a point per step: the residuals each step's Newton iterations ended at.
+const ResidualPanel = () => <div class="spanel"><RunLine /><LineChart name="residuals" x={inTime() && times().length ? "Step" : "Iteration"} y="" log series={() => residualSeries(rows(), !!M().physics.heat)} /></div>;
+/** The x of each monitor point: the iteration, or in time the time reached (s, shown in the model's units). */
+const monX = (k: number) => { const t = times(); return inTime() && t.length ? (t[k]?.t ?? NaN) : k; };
 /** Monitors: what unit each is shown in (known for sure once a solve has finished). */
 const KIND_OF: Record<string, string> = { drag: "force", lift: "force", flow_rate: "flow", pressure_drop: "pressure", mean_temperature: "temp", heat_flow: "power", nusselt: "ratio", speed: "speed" };
 const monKind = (i: number) => summary()?.monitor_kinds[i] ?? KIND_OF[M().monitors[i]?.kind.type ?? ""] ?? "ratio";
@@ -92,7 +101,7 @@ const MonitorPanel = () => <div class="spanel"><RunLine />
   <div class="smons"><For each={monNames()}>{(name, i) => {
     const last = () => { const v = monValues(); return v.length ? v[v.length - 1][i()] : NaN; };
     return <div class="smon"><header><b>{name}</b><span>{fmt(monKind(i()), last(), 5)}</span></header>
-      <LineChart name={name} x="Iteration" y={ulabel(monKind(i()))} legend={false} series={() => [{ label: name, data: monValues().map((v, k) => ({ x: k, y: toU(monKind(i()), v[i()]) })).filter(p => isFinite(p.y)) }]} /></div>;
+      <LineChart name={name} x={inTime() && times().length ? `Time (${ulabel("time")})` : "Iteration"} y={ulabel(monKind(i()))} legend={false} series={() => [{ label: name, data: monValues().map((v, k) => ({ x: monX(k), y: toU(monKind(i()), v[i()]) })).filter(p => isFinite(p.y) && isFinite(p.x)) }]} /></div>;
   }}</For></div></div>;
 
 // ---------------------------------------------------------------- checks
@@ -183,7 +192,7 @@ export const SimOverlay = () => (
       <Hint id="results-tip" cls="hint-tl" title="Reading the results"><span>The Results tab of the model tree lists each field with its range; click one to show it. Point at the view to read the values there, or add probes and lines (Results › Probe, Line Plot) and type them in the Tables tab below.</span>
         <div><button class="btn sm" onClick={() => setTreeTab("results")}>Show the Results tree</button></div></Hint>
     </Show>
-    <Show when={running()}><div class="sbusy"><i class="spin" />Solving · iteration {Math.max(0, rows().length - 1)}<button class="btn sm" onClick={stop}>Stop</button></div></Show>
+    <Show when={running()}><div class="sbusy"><i class="spin" />Solving · {inTime() ? (times().length ? `t = ${fmt("time", times()[times().length - 1].t, 3)}` : "first step") : `iteration ${Math.max(0, rows().length - 1)}`}<button class="btn sm" onClick={stop}>Stop</button></div></Show>
   </div>
 );
 /** The values under the pointer, for the status bar. */
@@ -337,9 +346,11 @@ const report = async () => {
       </Show></> }],
     [{ el: () => <><h2>3 · Convergence</h2>
       <Show when={s} fallback={<p>The model has not been solved.</p>}>
-        <table class="rtab"><tbody><tr><th>Outcome</th><td><b>{s!.converged ? "Converged" : s!.stopped ? "Stopped before it converged" : "Did not converge"}</b>. {s!.message}</td></tr>
-          <tr><th>Solve</th><td>{s!.history.length - 1} iterations{s!.stats.steps ? ` in ${s!.stats.steps} continuation steps` : ""}; {s!.stats.unknowns.toLocaleString()} unknowns; {num(s!.stats.seconds, 3)} s; {s!.stats.linear_solver}; tolerance {num(m.solver.tol, 2)}</td></tr>
-          <tr><th>Last residuals</th><td>momentum {num(s!.history[s!.history.length - 1].momentum, 2)}, continuity {num(s!.history[s!.history.length - 1].continuity, 2)}{m.physics.heat ? `, energy ${num(s!.history[s!.history.length - 1].energy, 2)}` : ""} (scaled by their largest value)</td></tr></tbody></table>
+        <table class="rtab"><tbody><tr><th>Outcome</th><td><b>{s!.t != null ? (s!.converged ? "Reached the end time" : "Stopped before the end time") : s!.converged ? "Converged" : s!.stopped ? "Stopped before it converged" : "Did not converge"}</b>. {s!.message}</td></tr>
+          <Show when={s!.t != null} fallback={<tr><th>Solve</th><td>{s!.history.length - 1} iterations{s!.stats.steps ? ` in ${s!.stats.steps} continuation steps` : ""}; {s!.stats.unknowns.toLocaleString()} unknowns; {num(s!.stats.seconds, 3)} s; {s!.stats.linear_solver}; tolerance {num(m.solver.tol, 2)}</td></tr>}>
+            <tr><th>In time</th><td>From rest to t = {fmt("time", s!.t!, 4)} in {(s!.times ?? []).length} steps of BDF2, {m.solver.time?.adaptive ? `each chosen for an accuracy of ${num(m.solver.time.accuracy, 2)}` : `fixed at ${fmt("time", (s!.times ?? [])[0]?.dt ?? 0, 3)}`}{m.solver.time?.ramp ? `; driving raised over ${fmt("time", m.solver.time.ramp, 3)}` : ""}; {s!.stats.unknowns.toLocaleString()} unknowns; {num(s!.stats.seconds, 3)} s; {s!.stats.linear_solver}; Newton tolerance {num(m.solver.tol, 2)} each step</td></tr>
+          </Show>
+          <tr><th>{s!.t != null ? "Last step's residuals" : "Last residuals"}</th><td>momentum {num(s!.history[s!.history.length - 1].momentum, 2)}, continuity {num(s!.history[s!.history.length - 1].continuity, 2)}{m.physics.heat ? `, energy ${num(s!.history[s!.history.length - 1].energy, 2)}` : ""} (scaled by their largest value)</td></tr></tbody></table>
         <div class="ppic"><img src={resPng!} alt="" /></div>
       </Show></> }],
     [{ el: () => <><h2>4 · Results</h2>

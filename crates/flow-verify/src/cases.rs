@@ -13,16 +13,16 @@ use flow_solve::{solve, Setup, SparseLu, State};
 use std::f64::consts::PI;
 use std::sync::Arc;
 
-const SECONDARY: &str = "secondary sources";
+pub(crate) const SECONDARY: &str = "secondary sources";
 /// Checked against the original paper (the source names the table or figure).
-const ORIGINAL: &str = "original paper";
+pub(crate) const ORIGINAL: &str = "original paper";
 
 #[allow(clippy::too_many_arguments)]
-fn row(tier: u8, case: &str, quantity: &str, reference: f64, result: f64, tolerance: f64, absolute: bool, source: &str, confirmed: &str, note: &str) -> Check {
+pub(crate) fn row(tier: u8, case: &str, quantity: &str, reference: f64, result: f64, tolerance: f64, absolute: bool, source: &str, confirmed: &str, note: &str) -> Check {
     let error = if absolute { (result - reference).abs() } else { (result - reference).abs() / reference.abs().max(1e-300) };
     Check { tier, case: case.into(), quantity: quantity.into(), reference, result, error, tolerance, absolute, pass: error.is_finite() && error <= tolerance, source: source.into(), confirmed: confirmed.into(), note: note.into(), steps: vec![] }
 }
-fn failed(tier: u8, case: &str, why: String) -> Vec<Check> {
+pub(crate) fn failed(tier: u8, case: &str, why: String) -> Vec<Check> {
     vec![Check { tier, case: case.into(), quantity: "The case ran".into(), reference: 1.0, result: 0.0, error: 1.0, tolerance: 0.0, absolute: true, pass: false, source: String::new(), confirmed: String::new(), note: why, steps: vec![] }]
 }
 fn tight() -> SolverSettings {
@@ -31,7 +31,7 @@ fn tight() -> SolverSettings {
 
 /// L2 norms of the errors of velocity, pressure (after removing the difference of the means,
 /// since a closed flow fixes pressure only up to a constant) and temperature.
-fn l2_errors(mesh: &Mesh, s: &State, u: &dyn Fn([f64; 2]) -> [f64; 2], p: &dyn Fn([f64; 2]) -> f64, t: Option<&dyn Fn([f64; 2]) -> f64>) -> [f64; 3] {
+pub(crate) fn l2_errors(mesh: &Mesh, s: &State, u: &dyn Fn([f64; 2]) -> [f64; 2], p: &dyn Fn([f64; 2]) -> f64, t: Option<&dyn Fn([f64; 2]) -> f64>) -> [f64; 3] {
     let (mut eu, mut et, mut area, mut dp_mean, mut pts) = (0.0, 0.0, 0.0, 0.0, vec![]);
     for tri in &mesh.tris {
         let xy = tri.map(|n| mesh.nodes[n as usize]);
@@ -141,7 +141,7 @@ pub fn conduction() -> Vec<Check> {
 
 /// The observed order of accuracy from errors on meshes each half the size of the last: the
 /// order between the two finest, with every mesh's error in the row's steps.
-fn order_rows(case: &str, what: [&str; 3], errors: &[(f64, [f64; 3])], formal: [f64; 3], source: &str, note: &str) -> Vec<Check> {
+pub(crate) fn order_rows(case: &str, what: [&str; 3], errors: &[(f64, [f64; 3])], formal: [f64; 3], source: &str, note: &str) -> Vec<Check> {
     let n = errors.len();
     (0..3).filter(|k| errors[n - 1].1[*k] > 0.0).map(|k| {
         let order = (errors[n - 2].1[k] / errors[n - 1].1[k]).ln() / (errors[n - 2].0 / errors[n - 1].0).ln();
@@ -417,6 +417,8 @@ pub fn quick() -> Vec<Check> {
     c.extend(hagen_poiseuille());
     c.extend(layered_channel());
     c.extend(lines_and_paths());
+    c.extend(crate::transient::couette_started());
+    c.extend(crate::transient::channel_started());
     c.extend(kovasznay(&[4, 8, 16]));
     c.extend(manufactured(&[8, 16, 32]));
     c.extend(cylinder());
@@ -439,16 +441,17 @@ pub fn full() -> Vec<Check> {
     c.extend(pipe_heat_t());
     c.extend(layered_heated());
     c.extend(adaptive_cylinder());
+    c.extend(crate::transient::taylor_green_decay());
     c.sort_by_key(|x| x.tier);
     c
 }
 
 // ---------------------------------------------------------------- 0.1.10: more boundaries
 
-fn bnd(id: u32, name: &str, shape: u32, edges: &[u32], kind: BcKind, heat: HeatBc) -> Boundary {
+pub(crate) fn bnd(id: u32, name: &str, shape: u32, edges: &[u32], kind: BcKind, heat: HeatBc) -> Boundary {
     Boundary { id, name: name.into(), edges: edges.iter().map(|e| EdgeRef { shape, edge: *e }).collect(), kind, heat }
 }
-fn box_shape(x0: f64, y0: f64, x1: f64, y1: f64) -> Shape {
+pub(crate) fn box_shape(x0: f64, y0: f64, x1: f64, y1: f64) -> Shape {
     Shape { id: 1, name: "Box".into(), hole: false, geom: Geom::rect(x0, y0, x1, y1), edges: vec!["Bottom".into(), "Right".into(), "Top".into(), "Left".into()] }
 }
 /// The largest velocity error over the mesh nodes, against `exact`, over `scale`.

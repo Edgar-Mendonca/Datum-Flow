@@ -59,3 +59,34 @@ fn the_cavity_example_converges_with_newton_in_a_few_steps() {
     let stopped = solve(&mesh, &s, &m.solver, None, &mut SparseLu::default(), &mut |_| { n += 1; n < 2 }).unwrap();
     assert!(stopped.stopped && !stopped.converged && stopped.message.contains("Stopped") && stopped.state.u.len() == mesh.nodes.len());
 }
+
+/// Couette flow started from rest, the lower plate at speed 1 from t = 0 (the full check is in
+/// flow-verify): fixed steps converge at second order, and adaptive steps track the solution.
+#[test]
+fn couette_started_from_rest_is_second_order_in_time() {
+    let run = |step: f64, adaptive: bool| {
+        let mesh = Mesh::grid(0.0, 0.0, 0.25, 1.0, 1, 16, [1, 2, 3, 4]);
+        let mut s = Setup::new(&mesh, 1.0, 1.0);
+        for (i, e) in mesh.edges.iter().enumerate() {
+            match e.edge {
+                0 | 2 => for n in e.n {
+                    s.vel[2 * n as usize] = Some(if e.edge == 0 { 1.0 } else { 0.0 });
+                    s.vel[2 * n as usize + 1] = Some(0.0);
+                },
+                _ => s.outlets.push((i, 0.0)),
+            }
+        }
+        let mut opt = SolverSettings { tol: 1e-10, ..Default::default() };
+        opt.time = flow_core::model::TimeSettings { on: true, end: 0.1, step, adaptive, accuracy: 1e-4, ..Default::default() };
+        let m = march(&mesh, &s, &opt, None, &mut SparseLu::default(), Hooks { iter: &mut |_| true, step: &mut |_| true, bc: None }).unwrap();
+        assert!(m.solved.converged, "{}", m.solved.message);
+        let exact = |y: f64| 1.0 - y - (1..400).map(|n| { let k = n as f64 * std::f64::consts::PI; 2.0 / k * (k * y).sin() * (-k * k * 0.1).exp() }).sum::<f64>();
+        (mesh.nodes.iter().zip(&m.solved.state.u).map(|(x, u)| (u[0] - exact(x[1])).abs().max(u[1].abs())).fold(0.0, f64::max), m.times.len())
+    };
+    let (e1, n1) = run(0.01, false);
+    let (e2, _) = run(0.005, false);
+    assert_eq!(n1, 10);
+    assert!((e1 / e2).log2() > 1.9, "{e1:e} {e2:e}");
+    let (ea, na) = run(0.0, true);
+    assert!(ea < 1e-3 && na < 200, "{ea:e} in {na} steps");
+}

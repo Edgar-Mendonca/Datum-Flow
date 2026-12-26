@@ -177,3 +177,20 @@ fn lines_paths_and_formulas_meet_their_exact_answers() {
     for r in &rows { println!("LINES {} | ref {} result {} err {:.2e} | {}", r.quantity, r.reference, r.result, r.error, r.note); }
     assert_pass(&rows);
 }
+
+#[test]
+fn flows_started_from_rest_meet_their_exact_answers() {
+    let mut rows = crate::transient::couette_started();
+    rows.extend(crate::transient::channel_started());
+    if let Some(r) = rows.iter().find(|r| !r.pass) {
+        panic!("{} | {}: {:e} against {:e} (tolerance {:e}) {}", r.case, r.quantity, r.result, r.reference, r.tolerance, r.note);
+    }
+}
+
+#[test]
+#[ignore = "about a minute in release mode: nightly and before a release"]
+fn the_decaying_vortex_is_second_order_in_time() {
+    if let Some(r) = crate::transient::taylor_green_decay().iter().find(|r| !r.pass) {
+        panic!("{} | {}: {:e} against {:e} (tolerance {:e})", r.case, r.quantity, r.result, r.reference, r.tolerance);
+    }
+}

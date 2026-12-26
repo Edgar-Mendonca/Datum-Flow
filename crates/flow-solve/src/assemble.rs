@@ -9,6 +9,8 @@
 //!   R_u = ∫ ρ (u·∇u)·v + μ ∇u:∇v − p ∇·v + γ (∇·u)(∇·v) + ρ β (T − T₀) g·v − F·v  +  ∫_out p_out n·v
 //!   R_p = −∫ q ∇·u
 //!   R_T = ∫ ρ cp (u·∇T) w + k ∇T·∇w − S w  −  ∫_flux q w
+//! During a time step (`Setup::inertia`) R_u gains ∫ ρ ∂u/∂t·v and R_T gains ∫ ρ cp ∂T/∂t w,
+//! with ∂x/∂t = a0 x + hist from the backward difference formula (a consistent mass matrix).
 
 use crate::fe::{edge_geo, geo, G3, QP};
 use crate::setup::Setup;
@@ -204,6 +206,7 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
     let buoy = if s.buoyancy { s.rho * s.beta } else { 0.0 };
     let rcp = s.rho * s.cp;
     let nl = if d.heat { 21 } else { 15 };
+    let (a0, hist) = match &s.inertia { Some(i) => (i.a0, Some(&i.hist)), None => (0.0, None) };
     let mut ke = vec![0.0f64; 21 * 21];
     let mut idx = [0usize; 21];
     for tri in &mesh.tris {
@@ -211,8 +214,14 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
         let mut ue = [[0.0; 2]; 6];
         let mut pe = [0.0; 3];
         let mut te = [0.0; 6];
+        // The history part of the time derivative at the nodes.
+        let (mut hu, mut ht) = ([[0.0; 2]; 6], [0.0; 6]);
         for a in 0..6 {
             let n = tri[a] as usize;
+            if let Some(h) = hist {
+                hu[a] = [h[d.u(n, 0)], h[d.u(n, 1)]];
+                if d.heat { ht[a] = h[d.t(n)]; }
+            }
             xy[a] = mesh.nodes[n];
             ue[a] = [x[d.u(n, 0)], x[d.u(n, 1)]];
             idx[2 * a] = d.u(n, 0);
@@ -249,6 +258,15 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
             }
             for b in 0..3 {
                 p += e.l[b] * pe[b];
+            }
+            // ∂u/∂t and ∂T/∂t here (zero when steady).
+            let (mut ut, mut tt) = ([a0 * u[0], a0 * u[1]], a0 * t);
+            if hist.is_some() {
+                for a in 0..6 {
+                    ut[0] += e.n[a] * hu[a][0];
+                    ut[1] += e.n[a] * hu[a][1];
+                    tt += e.n[a] * ht[a];
+                }
             }
             // The hoop strain u_r / r of a round body (zero in plane flow).
             let hoop = if s.axi { u[1] / rad } else { 0.0 };
@@ -292,7 +310,7 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
                     let dv = e.dn[a][i] + if s.axi && i == 1 { e.n[a] / rad } else { 0.0 };
                     let mut visc = if sym { muq * sa[a][i] } else { s.mu * (gu[i][0] * e.dn[a][0] + gu[i][1] * e.dn[a][1]) };
                     if s.axi && i == 1 && !sym { visc += s.mu * hoop * e.n[a] / rad; }
-                    re[2 * a + i] += w * (s.rho * conv[i] * e.n[a] + visc - p * dv + s.grad_div * div * dv + (buoy * dt * g[i] - body[i]) * e.n[a]);
+                    re[2 * a + i] += w * (s.rho * (conv[i] + ut[i]) * e.n[a] + visc - p * dv + s.grad_div * div * dv + (buoy * dt * g[i] - body[i]) * e.n[a]);
                 }
             }
             for b in 0..3 {
@@ -304,14 +322,14 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
                 let src = s.source.as_ref().map(|f| f(e.x)).unwrap_or(0.0);
                 let ugt = u[0] * gt[0] + u[1] * gt[1];
                 for a in 0..6 {
-                    re[15 + a] += w * (rcp * ugt * e.n[a] + s.k * (gt[0] * e.dn[a][0] + gt[1] * e.dn[a][1]) - src * e.n[a]);
+                    re[15 + a] += w * (rcp * (ugt + tt) * e.n[a] + s.k * (gt[0] * e.dn[a][0] + gt[1] * e.dn[a][1]) - src * e.n[a]);
                 }
             }
             if want {
                 for a in 0..6 {
                     for b in 0..6 {
                         let lap = e.dn[a][0] * e.dn[b][0] + e.dn[a][1] * e.dn[b][1];
-                        let same = w * (s.rho * adv[b] * e.n[a] + muq * lap);
+                        let same = w * (s.rho * (adv[b] + a0 * e.n[b]) * e.n[a] + muq * lap);
                         for i in 0..2 {
                             for j in 0..2 {
                                 let mut v = w * s.grad_div * dvf(a, i) * dvf(b, j);
@@ -335,7 +353,7 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
                             }
                         }
                         if d.heat {
-                            ke[(15 + a) * 21 + 15 + b] += w * (rcp * adv[b] * e.n[a] + s.k * lap);
+                            ke[(15 + a) * 21 + 15 + b] += w * (rcp * (adv[b] + a0 * e.n[b]) * e.n[a] + s.k * lap);
                         }
                     }
                     for b in 0..3 {

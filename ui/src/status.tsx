@@ -6,7 +6,7 @@ import { num } from "./api";
 import { out, M, call, fmt, setSel, setTab } from "./store";
 import { Icon } from "./ui";
 import { Help } from "./help";
-import { issues, summary, running, rows, probeData, setView as setViewModel } from "./sim";
+import { issues, summary, running, rows, times, inTime, probeData, setView as setViewModel } from "./sim";
 import type { ValueRow } from "./sim";
 import { openView } from "./side";
 
@@ -49,9 +49,11 @@ export const StatusBadges = () => {
   };
   const solve = (): Badge => {
     const go = () => openView("solve");
-    if (running()) return ["warn", `Solving · ${Math.max(0, rows().length - 1)}`, "A solve is running", go];
+    if (running()) return ["warn", inTime() ? (times().length ? `t = ${fmt("time", times()[times().length - 1].t, 3)}` : "Starting") : `Solving · ${Math.max(0, rows().length - 1)}`, "A solve is running", go];
     const s = summary();
     if (!out()!.has_results || !s) return ["none", "Not solved", "Solve › Solve meshes and solves", go];
+    // In time: the time reached (a march that stopped early is not "converged").
+    if (s.t != null) return s.converged ? ["ok", `t = ${fmt("time", s.t, 3)}`, s.message, go] : ["warn", `Stopped at t = ${fmt("time", s.t, 3)}`, s.message, go];
     if (s.converged) return ["ok", `Converged in ${s.history.length - 1}`, s.message, go];
     return s.stopped ? ["warn", "Stopped", s.message, go] : ["bad", "Did not converge", s.message, go];
   };
@@ -80,7 +82,9 @@ export const ResultsTree = () => {
   const monLast = (i: number) => { const m = s()?.monitors; return m && m.length ? m[m.length - 1][i] : NaN; };
   return <div class="tlist rtree">
     <Show when={out()?.has_results && s()} fallback={<div class="rtempty"><Icon n="contour" size={22} /><b>No results yet</b><span>Solve the model: what it found is listed here, each field with its range.</span></div>}>
-      <Row icon="solve" label={s()!.converged ? "Converged" : s()!.stopped ? "Stopped" : "Did not converge"} note={`${s()!.history.length - 1} it. · ${num(s()!.stats.seconds, 2)} s`} head title={s()!.message} run={() => openView("solve")} />
+      <Show when={s()!.t == null} fallback={<Row icon="clock" label={s()!.converged ? `At t = ${fmt("time", s()!.t!, 4)}` : `Stopped at t = ${fmt("time", s()!.t!, 4)}`} note={`${(s()!.times ?? []).length} steps · ${num(s()!.stats.seconds, 2)} s`} head title={s()!.message} run={() => openView("solve")} />}>
+        <Row icon="solve" label={s()!.converged ? "Converged" : s()!.stopped ? "Stopped" : "Did not converge"} note={`${s()!.history.length - 1} it. · ${num(s()!.stats.seconds, 2)} s`} head title={s()!.message} run={() => openView("solve")} />
+      </Show>
       <div class="rtmsg">{s()!.message}</div>
       <Row icon="contour" label="Fields" head />
       <For each={rangesNow() ?? []}>{r => <Row icon={r.id.startsWith("f:") ? "formula" : r.id === "stream" ? "stream" : r.id === "temperature" ? "temp" : r.id === "pressure" ? "pressure" : r.id === "vorticity" ? "vort" : "speed"} label={r.name} level={1}

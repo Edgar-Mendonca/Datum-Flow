@@ -28,7 +28,7 @@
     "Its own sketcher with dimensions and constraints: change a size and the region follows, with every boundary kept on its edges",
     "Parameters that drive speeds, temperatures and sketch dimensions, and sweeps with a table and a chart of the results",
     "Status badges, a results tree with each field's range, and tables typed into in place",
-    "2D steady laminar flow, with heat and natural convection",
+    "2D laminar flow, steady or followed in time with steps chosen for accuracy, with heat and natural convection",
     "Inlets by speed, flow rate, pressure, formula or table; slip walls at any slope; periodic sections; walls that lose heat to the outside",
     "Non-Newtonian fluids (power law, Carreau) and viscosity that follows the temperature",
     "Axisymmetric models for pipes, nozzles and expansions: the full round flow from half a section",
@@ -51,18 +51,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.2.0",
-      "title": "Time-dependent flow",
-      "when": "Next",
-      "items": [
-        "Time stepping, with the step size chosen for accuracy",
-        "Verified against flows that start from rest and have an exact answer"
-      ]
-    },
-    {
       "v": "0.2.1",
       "title": "Vortex shedding",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "The cylinder in a channel at Re 100: the benchmark's largest drag and lift and its Strouhal number in the verification report"
       ]

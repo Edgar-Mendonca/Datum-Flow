@@ -147,6 +147,7 @@ export const Ribbon = () => (
     <Show when={tab() === "solve"}>
       <G l="Run" h="solve"><B big i="solve" l="Solve" off={running()} run={() => cmd("solve")} /><B big i="stop" l="Stop" off={!running()} run={() => cmd("stop")} /><B big i="resume" l="Resume" off={running() || !out()?.has_results} run={() => cmd("resume")} title="Carry on from the last answer: after a stop, or with more iterations" /></G>
       <G l="Study" h="sweep"><B big i="param" l="Parameters" run={() => C.params()} title="Named values that drive the model: speeds, temperatures, sizes" /><B big i="sweep" l="Sweep" run={() => C.sweep()} title="Run the model over a range of one parameter, with a table and a chart" /></G>
+      <G l="Time" h="time"><B big i="clock" l="In Time" on={!!out()?.m.solver.time?.on} run={() => C.inTime(!out()?.m.solver.time?.on)} title="Follow the flow through time from rest, instead of solving the steady flow" /><S><B i="clock" l="Time steps…" run={() => C.go("solver")} /></S></G>
       <G l="Settings" h="solversettings"><B big i="opts" l="Solver Settings" run={() => C.go("solver")} /></G>
       <G l="Watch" h="bottom"><B big i="resid" l="Residuals" run={() => C.panel("residuals")} /><B big i="monitor" l="Monitors" run={() => C.panel("monitors")} /><S><B i="messages" l="Messages" run={() => C.panel("messages")} /><B i="wizard" l="Checks" run={() => { C.panel("checks"); cmd("check"); }} /></S></G>
     </Show>

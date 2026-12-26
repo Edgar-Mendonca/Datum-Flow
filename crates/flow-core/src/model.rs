@@ -559,10 +559,56 @@ pub struct SolverSettings {
     pub grad_div: f64,
     /// Solve even when the Reynolds or Rayleigh number says the flow is probably turbulent.
     pub allow_turbulent: bool,
+    /// Time-dependent solving (off: the steady flow). Left out of the file when off and unchanged,
+    /// so files and their stored results from before 0.2.0 read as they were.
+    #[serde(skip_serializing_if = "TimeSettings::is_default")]
+    pub time: TimeSettings,
 }
 impl Default for SolverSettings {
     fn default() -> Self {
-        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false }
+        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false, time: TimeSettings::default() }
+    }
+}
+
+/// How the flow is followed through time (0.2.0): from rest at t = 0 to `end`, in steps of the
+/// second-order backward difference formula (BDF2), each chosen from an estimate of its error.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TimeSettings {
+    /// Follow the flow through time instead of solving the steady flow.
+    pub on: bool,
+    /// The time to reach (s).
+    pub end: f64,
+    /// The first step (s), or every step when `adaptive` is off; 0 = chosen automatically.
+    pub step: f64,
+    /// Choose each step from an estimate of its error.
+    pub adaptive: bool,
+    /// The error one step may make, as a share of the largest speed (and temperature difference).
+    pub accuracy: f64,
+    /// The boundary speeds, pressures and gravity rise smoothly from zero over this time (s); 0 = at once.
+    pub ramp: f64,
+    /// The most steps.
+    pub max_steps: u32,
+}
+impl Default for TimeSettings {
+    fn default() -> Self {
+        TimeSettings { on: false, end: 1.0, step: 0.0, adaptive: true, accuracy: 1e-3, ramp: 0.0, max_steps: 5000 }
+    }
+}
+impl TimeSettings {
+    pub fn is_default(&self) -> bool {
+        *self == TimeSettings::default()
+    }
+    /// Why these settings cannot be used, if they cannot.
+    pub fn problem(&self) -> Option<&'static str> {
+        let ok = |v: f64| v.is_finite();
+        if !(ok(self.end) && ok(self.step) && ok(self.accuracy) && ok(self.ramp)) { return Some("Every time setting must be a number."); }
+        if self.end <= 0.0 || self.end > 1e9 { return Some("The end time must be above zero (and at most 10⁹ s)."); }
+        if self.step < 0.0 || self.step > self.end { return Some("The time step must be between zero (automatic) and the end time."); }
+        if !(1e-7..=0.5).contains(&self.accuracy) { return Some("The accuracy must be between 10⁻⁷ and 0.5."); }
+        if self.ramp < 0.0 { return Some("The ramp time cannot be negative."); }
+        if self.max_steps == 0 || self.max_steps > 1_000_000 { return Some("The most steps must be between 1 and 1 000 000."); }
+        None
     }
 }
 
@@ -847,6 +893,10 @@ impl Model {
         s.picard = s.picard.min(1000);
         fix(&mut s.tol, 1e-14, 1e-1, 1e-8, "The convergence tolerance", &mut notes);
         fix(&mut s.grad_div, 0.0, 1e9, 0.0, "The grad-div weight", &mut notes);
+        if s.time.problem().is_some() {
+            s.time = TimeSettings { on: s.time.on, ..TimeSettings::default() };
+            notes.push("The time settings could not be used and were set back to their defaults.".into());
+        }
         // Shapes: unique ids, an edge name per edge, no broken outlines kept silently.
         let mut seen = std::collections::HashSet::new();
         let before = self.shapes.len();

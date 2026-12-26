@@ -172,6 +172,19 @@ The mesh divides the region into small triangles; the solution is worked out on 
 
 The **Solve** badge then says **Converged**, **Stopped** or **Did not converge**, and the **Balance** badge how well mass and heat balance.
 
+### Solving in time
+
+By default Datum Flow solves the **steady** flow: the flow that no longer changes. **Solve › In Time** follows the flow instead from rest at t = 0 to an end time. Use it for a start-up, or for a flow that never settles.
+
+- **Solver Settings › Time** sets the **End time**. **Steps** are either **Chosen for accuracy** or **Fixed**.
+- **Chosen for accuracy:** each step is as long as its estimated error allows. **Accuracy** is the error one step may make, as a share of the largest speed. The steps are very short at an abrupt start and grow as the flow settles.
+- **Ramp** raises the inlets, pressures, moving walls and gravity smoothly from zero over that time, for a gentler start.
+- While it runs, the Solve panel shows the time reached, the step and its size. **Monitors** plots each monitor against time.
+- **Stop** keeps the last step; **Solve** again carries on from there. A run that reached its end time starts again from rest.
+- The results are the flow at the last time reached. Forces include the fluid's inertia.
+
+The steps follow the second-order backward difference formula (BDF2). The verification report checks it on flows started from rest whose history is known exactly, and on a decaying vortex. The example **Cavity started from rest** shows a lid starting at once and the eddy forming.
+
 ## Results
 
 ![The tutorial's temperature, with particle paths and a line across the wake.](img/results.png)

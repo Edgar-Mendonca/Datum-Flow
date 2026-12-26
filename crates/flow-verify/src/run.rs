@@ -29,7 +29,11 @@ impl Run {
 pub fn solve_model(m: &Model) -> Result<Run, String> {
     let mesh = flow_mesh::mesh(m)?;
     let setup = Setup::from_model(m, &mesh)?;
-    let solved = solve(&mesh, &setup, &m.solver, None, &mut SparseLu::default(), &mut |_| true)?;
+    let solved = if m.solver.time.on {
+        flow_solve::march(&mesh, &setup, &m.solver, None, &mut SparseLu::default(), flow_solve::Hooks { iter: &mut |_| true, step: &mut |_| true, bc: None })?.solved
+    } else {
+        solve(&mesh, &setup, &m.solver, None, &mut SparseLu::default(), &mut |_| true)?
+    };
     if !solved.converged {
         return Err(solved.message);
     }

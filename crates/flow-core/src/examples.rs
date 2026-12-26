@@ -5,10 +5,11 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 15] = [
+pub const EXAMPLES: [(&str, &str, &str); 16] = [
     ("tutorial", "Tutorial: a warm rod in a water channel", "The guided example: every view used, with a note on each saying how it was filled in."),
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
+    ("cavity-start", "Cavity started from rest (in time)", "The Re 100 box followed in time as its lid starts: the eddy forms and settles."),
     ("cavity-thinning", "Cavity, shear-thinning fluid", "The lid-driven box with a power-law fluid, n = 0.5: the eddy moves towards the lid."),
     ("channel", "Channel flow", "Water between two plates: the exact parabolic profile and pressure drop."),
     ("cylinder", "Flow past a cylinder, Re 20", "The standard benchmark: drag, lift and pressure difference."),
@@ -30,7 +31,7 @@ pub const FOLDERS: [&str; 3] = ["Flow in channels", "Closed boxes", "Heat"];
 pub fn folder(id: &str) -> &'static str {
     match id {
         "tutorial" | "channel" | "cylinder" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
-        "cavity-100" | "cavity-1000" | "cavity-thinning" => FOLDERS[1],
+        "cavity-100" | "cavity-1000" | "cavity-start" | "cavity-thinning" => FOLDERS[1],
         "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heatsink" => FOLDERS[2],
         _ => "",
     }
@@ -301,6 +302,14 @@ pub fn example(id: &str) -> Option<Model> {
     let mut m = match id {
         "cavity-100" => cavity(100.0),
         "cavity-1000" => cavity(1000.0),
+        "cavity-start" => {
+            let mut m = cavity(100.0);
+            m.name = "Cavity started from rest".into();
+            m.notes = "The lid-driven cavity at Re 100, followed in time: the fluid is at rest and the lid starts at 1 m/s at t = 0. Solve, then open Solve › Monitors: the speed at the centre rises, overshoots a little and settles on the steady value of the Lid-driven cavity, Re 100, after about 10 s. The steps are chosen for accuracy: very short at the start, longer as the flow settles.".into();
+            m.solver.time = TimeSettings { on: true, end: 12.0, ..Default::default() };
+            m.monitors.push(mon("Drag on the lid", MonitorKind::Drag { boundary: 2 }));
+            m
+        }
         "cavity-thinning" => {
             let mut m = cavity(100.0);
             m.name = "Cavity, shear-thinning fluid".into();

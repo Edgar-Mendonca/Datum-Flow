@@ -5,7 +5,7 @@ use flow_post::values::{along, arrows, monitor, sample, Sample, Values};
 use flow_post::paths::{self, Across, Path};
 use flow_post::{fields, Locator};
 use flow_core::pack;
-use flow_solve::{solve, Dofs, Row, Setup, Solved, SparseLu, State, Stats, Step};
+use flow_solve::{march, solve, Dofs, Hooks, Row, Setup, Solved, SparseLu, State, Stats, Step, TimeRow, TimeStep};
 use serde_json::{json, Value};
 use serde::Serialize;
 use std::sync::Arc;
@@ -76,14 +76,30 @@ pub struct Summary {
     /// The monitors' names, kinds of unit, and their value after every iteration.
     pub monitor_names: Vec<String>,
     pub monitor_kinds: Vec<&'static str>,
+    /// Steady: the monitors after every iteration. Time-dependent: after every step (`times`).
     pub monitors: Vec<Vec<f64>>,
+    /// Time-dependent: every accepted step, and the time reached (None: steady).
+    pub times: Vec<TimeRow>,
+    pub t: Option<f64>,
 }
 
-/// What the window is told after every iteration.
+/// What the window is told after every iteration, and, solving in time, after every step.
 #[derive(Clone, Debug, Serialize)]
 pub struct Progress {
     pub row: Row,
     pub monitors: Vec<f64>,
+    /// The step just taken (time-dependent).
+    pub time: Option<TimeRow>,
+    /// An iteration inside a time step: only for following the solve, not a point of its history.
+    pub inner: bool,
+}
+
+/// What a solve found: the state, the monitors' history and, in time, the steps.
+pub struct Ran {
+    pub solved: Solved,
+    pub monitors: Vec<Vec<f64>>,
+    pub times: Vec<TimeRow>,
+    pub t: Option<f64>,
 }
 
 struct Results {
@@ -111,24 +127,54 @@ pub struct Job {
     mesh: Arc<Mesh>,
     setup: Setup,
     start: Option<State>,
+    /// Solving in time: the time `start` was reached (a stopped march carries on from there).
+    t_start: Option<f64>,
 }
 
 impl Job {
     pub fn monitor_names(&self) -> Vec<String> {
         self.model.monitors.iter().map(|m| m.name.clone()).collect()
     }
-    /// Run the solve. `on` hears every iteration and stops it by returning false.
-    pub fn run(&self, on: &mut dyn FnMut(&Progress) -> bool) -> R<(Solved, Vec<Vec<f64>>)> {
+    /// Run the solve. `on` hears every iteration (and every time step) and stops it by returning false.
+    pub fn run(&self, on: &mut dyn FnMut(&Progress) -> bool) -> R<Ran> {
         let loc = Locator::new(&self.mesh);
         let mut history = vec![];
+        let monitors_at = |x: &[f64], residual: &[f64], d: Dofs| -> Vec<f64> {
+            let state = State::from_vec(d, x);
+            let v = Values::new(&self.model, &self.mesh, &state, residual, d);
+            self.model.monitors.iter().map(|m| monitor(&v, &loc, &m.kind).0).collect()
+        };
+        if self.model.solver.time.on {
+            // The residuals of each step's last iteration: the history the window plots.
+            let mut rows = vec![];
+            let start = self.start.as_ref().zip(self.t_start);
+            let marched = {
+                let on = std::cell::RefCell::new(&mut *on);
+                let last_row = std::cell::Cell::new(None::<Row>);
+                let mut iter = |s: &Step| {
+                    last_row.set(Some(s.row));
+                    (on.borrow_mut())(&Progress { row: s.row, monitors: vec![], time: None, inner: true })
+                };
+                let mut step = |s: &TimeStep| {
+                    let monitors = monitors_at(s.x, s.residual, s.dofs);
+                    history.push(monitors.clone());
+                    let mut row = last_row.get().unwrap_or(Row { iter: 0, kind: "Newton", load: 1.0, momentum: 0.0, continuity: 0.0, energy: 0.0 });
+                    row.iter = s.row.step;
+                    rows.push(row);
+                    (on.borrow_mut())(&Progress { row, monitors, time: Some(s.row), inner: false })
+                };
+                march(&self.mesh, &self.setup, &self.model.solver, start, &mut SparseLu::default(), Hooks { iter: &mut iter, step: &mut step, bc: None })?
+            };
+            let mut solved = marched.solved;
+            solved.history = rows;
+            return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t) });
+        }
         let solved = solve(&self.mesh, &self.setup, &self.model.solver, self.start.as_ref(), &mut SparseLu::default(), &mut |s: &Step| {
-            let state = State::from_vec(s.dofs, s.x);
-            let v = Values::new(&self.model, &self.mesh, &state, s.residual, s.dofs);
-            let monitors: Vec<f64> = self.model.monitors.iter().map(|m| monitor(&v, &loc, &m.kind).0).collect();
+            let monitors = monitors_at(s.x, s.residual, s.dofs);
             history.push(monitors.clone());
-            on(&Progress { row: s.row, monitors })
+            on(&Progress { row: s.row, monitors, time: None, inner: false })
         })?;
-        Ok((solved, history))
+        Ok(Ran { solved, monitors: history, times: vec![], t: None })
     }
 }
 
@@ -184,12 +230,21 @@ impl Engine {
             return Err(format!("{} {}", e.text, e.fix));
         }
         let setup = Setup::from_model(m, &mesh)?;
-        // Carry on from the last answer on this mesh, if there is one (resume).
-        let start = self.results.as_ref().map(|r| r.solved.state.clone());
-        Ok(Job { revision, model: m.clone(), mesh, setup, start })
+        // Carry on from the last answer on this mesh, if there is one (resume). In time, only a
+        // march that stopped before the end carries on; one that reached it starts again from rest.
+        let mut start = self.results.as_ref().map(|r| r.solved.state.clone());
+        let mut t_start = None;
+        if m.solver.time.on {
+            match self.results.as_ref().and_then(|r| r.summary.t) {
+                Some(t) if t < m.solver.time.end * (1.0 - 1e-12) => t_start = Some(t),
+                _ => start = None,
+            }
+        }
+        Ok(Job { revision, model: m.clone(), mesh, setup, start, t_start })
     }
     /// Keep what a job found. Ignored if the model has moved on since the job was made.
-    pub fn finish(&mut self, job: &Job, solved: Solved, monitors: Vec<Vec<f64>>) -> Option<Summary> {
+    pub fn finish(&mut self, job: &Job, ran: Ran) -> Option<Summary> {
+        let Ran { solved, monitors, times, t } = ran;
         self.axi = job.model.physics.axisymmetric;
         if self.revision != job.revision || !self.mesh.as_ref().is_some_and(|m| Arc::ptr_eq(&m.0, &job.mesh)) {
             return None;
@@ -200,15 +255,34 @@ impl Engine {
             let loc = Locator::new(&job.mesh);
             job.model.monitors.iter().map(|m| monitor(&v, &loc, &m.kind).1).collect()
         };
-        let summary = Summary { converged: solved.converged, stopped: solved.stopped, message: solved.message.clone(), advice, stats: solved.stats.clone(), history: solved.history.clone(), monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors };
+        // A march carried on from a stop keeps the steps before it.
+        let (times, monitors) = match (&self.results, job.t_start) {
+            (Some(r), Some(_)) if !r.summary.times.is_empty() => {
+                let mut tt = r.summary.times.clone();
+                let base = tt.last().map(|x| x.step).unwrap_or(0);
+                tt.extend(times.into_iter().map(|mut x| { x.step += base; x }));
+                let mut mm = r.summary.monitors.clone();
+                mm.extend(monitors);
+                (tt, mm)
+            }
+            _ => (times, monitors),
+        };
+        let history = match (&self.results, job.t_start) {
+            (Some(r), Some(_)) => {
+                let base = r.summary.times.last().map(|x| x.step).unwrap_or(0);
+                r.summary.history.iter().copied().chain(solved.history.iter().map(|h| Row { iter: h.iter + base, ..*h })).collect()
+            }
+            _ => solved.history.clone(),
+        };
+        let summary = Summary { converged: solved.converged, stopped: solved.stopped, message: solved.message.clone(), advice, stats: solved.stats.clone(), history, monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors, times, t };
         self.results = Some(Results { locator: Locator::new(&job.mesh), solved, psi: None, summary: summary.clone() });
         Some(summary)
     }
     /// Solve here and now (the command line and the tests; the window uses a worker thread).
     pub fn solve_now(&mut self, m: &Model, revision: u64, on: &mut dyn FnMut(&Progress) -> bool) -> R<Summary> {
         let job = self.job(m, revision)?;
-        let (solved, monitors) = job.run(on)?;
-        self.finish(&job, solved, monitors).ok_or_else(|| "The model changed while it was being solved.".into())
+        let ran = job.run(on)?;
+        self.finish(&job, ran).ok_or_else(|| "The model changed while it was being solved.".into())
     }
     pub fn summary(&self) -> Option<&Summary> {
         self.results.as_ref().map(|r| &r.summary)
@@ -241,6 +315,8 @@ impl Engine {
                 "unknowns": s.stats.unknowns, "nonzeros": s.stats.nonzeros, "seconds": s.stats.seconds, "steps": s.stats.steps,
                 "history": s.history.iter().map(|h| [h.iter as f64, (h.kind == "Newton") as u8 as f64, h.load, h.momentum, h.continuity, h.energy]).collect::<Vec<_>>(),
                 "monitor_names": s.monitor_names, "monitor_kinds": s.monitor_kinds, "monitors": s.monitors,
+                "times": s.times.iter().map(|r| [r.step as f64, r.t, r.dt, r.iters as f64, r.error, r.rejected as f64]).collect::<Vec<_>>(),
+                "t": s.t,
             },
         }))
     }
@@ -291,6 +367,11 @@ impl Engine {
             monitor_names: strs("monitor_names"),
             monitor_kinds: strs("monitor_kinds").iter().map(|k| KINDS.iter().find(|x| **x == k).copied().unwrap_or("ratio")).collect(),
             monitors: sv["monitors"].as_array().map(|a| a.iter().map(|r| r.as_array().map(|r| r.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect()).unwrap_or_default()).collect()).unwrap_or_default(),
+            times: sv["times"].as_array().map(|a| a.iter().filter_map(|h| {
+                let h: Vec<f64> = h.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
+                (h.len() == 6 && h.iter().all(|x| x.is_finite())).then(|| TimeRow { step: h[0] as u32, t: h[1], dt: h[2], iters: h[3] as u32, error: h[4], rejected: h[5] as u32 })
+            }).collect()).unwrap_or_default(),
+            t: sv["t"].as_f64().filter(|t| t.is_finite()),
         };
         let x = state.to_vec(dofs);
         let solved = Solved { state, x, residual, dofs, converged: summary.converged, stopped: summary.stopped, history, message: summary.message.clone(), stats };
@@ -702,5 +783,39 @@ mod tests {
         let mut shown = m.clone();
         shown.view.field = "speed".into();
         assert!(g.from_file(&shown, &stored, 1).is_ok());
+    }
+
+    #[test]
+    fn a_flow_followed_in_time_keeps_its_steps_stops_carries_on_and_reads_back() {
+        let mut m = examples::cavity(100.0);
+        m.mesh.size = 0.1;
+        m.solver.time = TimeSettings { on: true, end: 1.0, ..Default::default() };
+        // Stopped after the fifth step, then carried on to the end.
+        let mut e = Engine::default();
+        let mut steps = 0;
+        let s = e.solve_now(&m, 1, &mut |p| { if p.time.is_some() { steps += 1; } steps < 5 }).unwrap();
+        assert!(s.stopped && !s.converged && s.times.len() == 5 && s.t == Some(s.times[4].t), "{}", s.message);
+        assert!(s.message.contains("Stopped at t ="), "{}", s.message);
+        let (mut inner, mut outer) = (0, 0);
+        let s = e.solve_now(&m, 1, &mut |p| { if p.inner { inner += 1 } else { outer += 1 }; true }).unwrap();
+        assert!(s.converged && s.t == Some(1.0) && inner > outer && outer + 5 == s.times.len(), "{} {:?}", s.message, s.t);
+        assert!(s.times.windows(2).all(|w| w[1].t > w[0].t && w[1].step == w[0].step + 1), "the steps go on from the stop");
+        assert!(s.monitors.len() == s.times.len() && s.history.len() == s.times.len());
+        // The steps grow as the flow settles; the lid has set the centre moving.
+        assert!(s.times.last().unwrap().dt > 10.0 * s.times[0].dt);
+        assert!(s.monitors.last().unwrap()[0] > 0.05);
+        // A file keeps the steps; solving again from the end starts from rest.
+        let f = e.to_file(&m, 1).unwrap();
+        let mut back = Engine::default();
+        back.from_file(&m, &f, 1).unwrap();
+        let b = back.summary().unwrap();
+        assert!(b.times == s.times && b.t == Some(1.0) && b.monitors == s.monitors);
+        let again = back.solve_now(&m, 1, &mut |_| true).unwrap();
+        assert!(again.times[0].step == 1 && again.times[0].t < 0.01, "a march that reached its end starts again from rest");
+        // Steady models are unchanged: no steps, no time.
+        let mut st = examples::cavity(100.0);
+        st.mesh.size = 0.1;
+        let ss = Engine::default().solve_now(&st, 1, &mut |p| { assert!(p.time.is_none() && !p.inner); true }).unwrap();
+        assert!(ss.converged && ss.t.is_none() && ss.times.is_empty());
     }
 }
