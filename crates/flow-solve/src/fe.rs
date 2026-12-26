@@ -71,6 +71,18 @@ pub fn geo(xy: &[[f64; 2]; 6], xi: f64, eta: f64) -> Geo {
     Geo { n, dn, l: [1.0 - xi - eta, xi, eta], dl: [phys([-1.0, -1.0]), phys([1.0, 0.0]), phys([0.0, 1.0])], det, x }
 }
 
+/// The Laplacians of the six quadratic shape functions, from the element's corners (exact on a
+/// straight element, where they are constant: 4|∇Lᵢ|² at a corner, 8 ∇Lᵢ·∇Lⱼ at the middle of
+/// side ij), and the gradients of the three corner functions Lᵢ.
+pub fn laplacians(xy: &[[f64; 2]; 6]) -> ([f64; 6], [[f64; 2]; 3]) {
+    let (a, b, c) = (xy[0], xy[1], xy[2]);
+    let det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    // ∇Lᵢ = (y_j − y_k, x_k − x_j) / det, for (i, j, k) in turn.
+    let g = [[(b[1] - c[1]) / det, (c[0] - b[0]) / det], [(c[1] - a[1]) / det, (a[0] - c[0]) / det], [(a[1] - b[1]) / det, (b[0] - a[0]) / det]];
+    let dot = |p: [f64; 2], q: [f64; 2]| p[0] * q[0] + p[1] * q[1];
+    ([4.0 * dot(g[0], g[0]), 4.0 * dot(g[1], g[1]), 4.0 * dot(g[2], g[2]), 8.0 * dot(g[0], g[1]), 8.0 * dot(g[1], g[2]), 8.0 * dot(g[2], g[0])], g)
+}
+
 /// A point on a quadratic edge [start, middle, end] at s in [0, 1]: the point, its tangent
 /// (d/ds; its length is the stretch) and the three edge shape functions.
 pub fn edge_geo(a: [f64; 2], m: [f64; 2], b: [f64; 2], s: f64) -> ([f64; 2], [f64; 2], [f64; 3]) {
@@ -119,6 +131,9 @@ mod tests {
         // The linear functions reproduce x on a straight element.
         let g = geo(&straight, 0.3, 0.2);
         assert!(((0..3).map(|k| g.dl[k][0] * straight[k][0]).sum::<f64>() - 1.0).abs() < 1e-14);
+        // The Laplacian of f (2) from the shape functions' Laplacians.
+        let (lap, _) = laplacians(&straight);
+        assert!(((0..6).map(|k| lap[k] * f(straight[k])).sum::<f64>() - 2.0).abs() < 1e-12);
         // Area of the straight element from the quadrature.
         let area: f64 = QP.iter().map(|q| geo(&straight, q.0, q.1).det * q.2).sum();
         assert!((area - 0.5 * ((1.3 - 0.2) * (1.1 - 0.1) - (0.5 - 0.2) * (0.4 - 0.1))).abs() < 1e-14);

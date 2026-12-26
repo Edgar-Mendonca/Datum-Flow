@@ -1,6 +1,7 @@
 //! First checks of the solver against exact answers (the full set is in flow-verify).
 
 use crate::*;
+use crate::setup::Inertia;
 use flow_core::examples;
 use flow_core::model::SolverSettings;
 use flow_mesh::Mesh;
@@ -89,4 +90,42 @@ fn couette_started_from_rest_is_second_order_in_time() {
     assert!((e1 / e2).log2() > 1.9, "{e1:e} {e2:e}");
     let (ea, na) = run(0.0, true);
     assert!(ea < 1e-3 && na < 200, "{ea:e} in {na} steps");
+}
+
+/// The Newton Jacobian against central differences of the residual, with heat, buoyancy, a time
+/// step and streamline stabilisation. τ is held fixed, since the Jacobian leaves out how it
+/// changes with the velocity.
+#[test]
+fn the_newton_jacobian_matches_differences_of_the_residual() {
+    use crate::assemble::{assemble, free, pattern, Dofs, Load};
+    for supg in [false, true] {
+        let mesh = Mesh::grid(0.0, 0.0, 1.0, 0.7, 2, 2, [1, 2, 3, 4]);
+        let mut s = Setup::new(&mesh, 1.3, 0.02);
+        s.heat = true;
+        s.buoyancy = true;
+        s.beta = 0.3;
+        s.g = [0.2, -1.0];
+        s.k = 0.05;
+        s.cp = 1.7;
+        s.supg = supg;
+        s.tau_fixed = Some(0.08);
+        let d = Dofs::of(&mesh, true);
+        s.inertia = Some(Inertia { a0: 3.0, hist: (0..d.n()).map(|i| ((i * 7 % 11) as f64 - 5.0) * 0.1).collect() });
+        let fr = free(d, &s);
+        let mut j = pattern(&mesh, d, &fr);
+        let x: Vec<f64> = (0..d.n()).map(|i| ((i * 13 % 17) as f64 / 17.0 - 0.4) * if i >= 2 * d.nn + d.nv { 3.0 } else { 1.0 }).collect();
+        assemble(&mesh, &s, d, &x, Load(1.0), true, Some((&mut j, &fr)));
+        let v: Vec<f64> = (0..fr.n).map(|i| ((i * 5 % 9) as f64 - 4.0) / 4.0).collect();
+        let jv = j.mul(&v);
+        let eps = 1e-6;
+        let shifted = |sgn: f64| {
+            let y: Vec<f64> = x.iter().enumerate().map(|(i, xi)| if fr.map[i] != usize::MAX { xi + sgn * eps * v[fr.map[i]] } else { *xi }).collect();
+            fr.fold(&assemble(&mesh, &s, d, &y, Load(1.0), false, None), &s)
+        };
+        let (rp, rm) = (shifted(1.0), shifted(-1.0));
+        let fd: Vec<f64> = rp.iter().zip(&rm).map(|(a, b)| (a - b) / (2.0 * eps)).collect();
+        let scale = fd.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+        let err = jv.iter().zip(&fd).fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
+        assert!(err < 1e-6 * scale, "supg {supg}: {err:e} of {scale:e}");
+    }
 }

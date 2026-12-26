@@ -563,10 +563,14 @@ pub struct SolverSettings {
     /// so files and their stored results from before 0.2.0 read as they were.
     #[serde(skip_serializing_if = "TimeSettings::is_default")]
     pub time: TimeSettings,
+    /// Streamline-upwind/Petrov–Galerkin stabilisation (0.2.2): keeps fast flows and sharp
+    /// temperature fronts smooth on coarser meshes. Plane models only; off: plain Galerkin.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub supg: bool,
 }
 impl Default for SolverSettings {
     fn default() -> Self {
-        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false, time: TimeSettings::default() }
+        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false, time: TimeSettings::default(), supg: false }
     }
 }
 

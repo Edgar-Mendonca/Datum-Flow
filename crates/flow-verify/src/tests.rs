@@ -187,3 +187,9 @@ fn flows_started_from_rest_meet_their_exact_answers() {
     }
 }
 
+
+#[test]
+fn stabilisation_keeps_a_thin_layer_smooth() {
+    // The exact solutions with stabilisation (Kovasznay's order on fine meshes) are in the full suite.
+    assert_pass(&crate::stabilised::convection_layer());
+}

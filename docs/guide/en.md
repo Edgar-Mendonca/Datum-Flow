@@ -168,7 +168,7 @@ The mesh divides the region into small triangles; the solution is worked out on 
 2. **Residuals** plots how far the equations are from being satisfied, falling as the solve goes.
 3. **Monitors** plots the values you watch (a drag, a heat flow, an outlet temperature) as they settle. Add them under **Tables › Monitors**.
 
-**Solve › Solver Settings** sets the most iterations, the tolerance, the number of Picard steps, **Continuation** (raise the speed or heating step by step from an easy case, for hard flows) and **Grad-div** (a stabilisation that helps strong natural convection).
+**Solve › Solver Settings** sets the most iterations, the tolerance, the number of Picard steps, **Continuation** (raise the speed or heating step by step from an easy case, for hard flows), **Grad-div** (a stabilisation that helps strong natural convection) and **Stabilisation › Streamline (SUPG)**. SUPG is for fast flows and sharp temperature fronts on meshes too coarse for the plain method, which then shows wiggles. It adds a little smoothing along the flow, worked out from how far each element is from satisfying the equations, so an exact solution stays exact. It is for plane models only.
 
 The **Solve** badge then says **Converged**, **Stopped** or **Did not converge**, and the **Balance** badge how well mass and heat balance.
 

@@ -441,6 +441,7 @@ const SolverCard = () => {
       <F l="Picard steps" hint="Simple, robust steps before the fast (Newton) steps take over."><Num value={s().picard} min={0} sig={4} set={v => put({ picard: Math.round(v) })} /></F>
       <F l="Continuation" hint="Raise the Reynolds or Rayleigh number step by step from an easy case."><Pick value={s().continuation} set={v => put({ continuation: v as SolverSettings["continuation"] })} options={[["auto", "Only if needed"], ["always", "Always"], ["off", "Never"]]} /></F>
       <F l="Grad-div" hint="Stabilisation weight; 0 is off. It helps strong natural convection."><Num value={s().grad_div} min={0} sig={3} set={v => put({ grad_div: v })} /></F>
+      <F l="Stabilisation" hint="Streamline-upwind/Petrov–Galerkin (SUPG): keeps fast flows and sharp temperature fronts free of wiggles on coarser meshes. It leaves exact solutions exact. Plane models only."><Check label="Streamline (SUPG)" value={!!s().supg} set={v => put({ supg: v })} /></F>
     </Sec>
     <Sec t="Laminar flow only" h="numbers">
       <Show when={out()!.turbulent} fallback={<Note kind="ok">The Reynolds{M().physics.buoyancy ? " and Rayleigh numbers say" : " number says"} this flow should be laminar.</Note>}><Note kind="warn">{out()!.turbulent}</Note></Show>

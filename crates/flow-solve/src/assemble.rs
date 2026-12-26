@@ -11,8 +11,15 @@
 //!   R_T = ∫ ρ cp (u·∇T) w + k ∇T·∇w − S w  −  ∫_flux q w
 //! During a time step (`Setup::inertia`) R_u gains ∫ ρ ∂u/∂t·v and R_T gains ∫ ρ cp ∂T/∂t w,
 //! with ∂x/∂t = a0 x + hist from the backward difference formula (a consistent mass matrix).
+//! With `Setup::supg` (0.2.2), streamline-upwind/Petrov–Galerkin stabilisation (Brooks & Hughes
+//! 1982) adds Σ_e ∫ τ (u·∇v)·r_u and Σ_e ∫ τ_T (u·∇w) r_T, where r_u and r_T are the
+//! strong residuals of momentum and energy (so an exact solution is left unchanged) and
+//!   τ = [ (2/Δt)² + (2|u|/h)² + (4ν/h²)² ]^(−1/2)   (Tezduyar 1992; ν → κ = k/(ρ cp) for τ_T),
+//! h the element's length along the flow, halved for the quadratic elements. The Laplacian in the
+//! strong residual is exact on straight elements and taken from the corners on curved ones; the
+//! Jacobian leaves out how τ changes with the velocity.
 
-use crate::fe::{edge_geo, geo, G3, QP};
+use crate::fe::{edge_geo, geo, laplacians, G3, QP};
 use crate::setup::Setup;
 use crate::sparse::Csc;
 use flow_mesh::Mesh;
@@ -237,6 +244,8 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
         }
         let mut re = [0.0f64; 21];
         let want = jac.is_some();
+        // The shape functions' Laplacians and the corners' gradients, for the stabilisation.
+        let (lapn, gl) = if s.supg { laplacians(&xy) } else { ([0.0; 6], [[0.0; 2]; 3]) };
         if want {
             ke.iter_mut().for_each(|v| *v = 0.0);
         }
@@ -323,6 +332,78 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
                 let ugt = u[0] * gt[0] + u[1] * gt[1];
                 for a in 0..6 {
                     re[15 + a] += w * (rcp * (ugt + tt) * e.n[a] + s.k * (gt[0] * e.dn[a][0] + gt[1] * e.dn[a][1]) - src * e.n[a]);
+                }
+            }
+            // Streamline-upwind/Petrov–Galerkin terms.
+            if s.supg {
+                let speed = u[0].hypot(u[1]);
+                // The element's length along the flow, from the corners' gradients; halved for P2.
+                let along: f64 = (0..3).map(|k| (u[0] * gl[k][0] + u[1] * gl[k][1]).abs()).sum();
+                let area = 0.5 * e.det.abs();
+                let h = 0.5 * if along > 1e-300 * speed && speed > 0.0 { 2.0 * speed / along } else { (2.0 * area).sqrt() };
+                let rate = (4.0 / 3.0) * a0;
+                let tau_of = |diff: f64| if let Some(t) = s.tau_fixed { t } else { 1.0 / (rate * rate + (2.0 * speed / h).powi(2) + (4.0 * diff / (h * h)).powi(2)).sqrt() };
+                let tau = tau_of(muq / s.rho);
+                let mut lapu = [0.0; 2];
+                let mut gp = [0.0; 2];
+                for a in 0..6 {
+                    lapu[0] += lapn[a] * ue[a][0];
+                    lapu[1] += lapn[a] * ue[a][1];
+                }
+                for b in 0..3 {
+                    gp[0] += e.dl[b][0] * pe[b];
+                    gp[1] += e.dl[b][1] * pe[b];
+                }
+                let ru = [0, 1].map(|i| s.rho * (ut[i] + conv[i]) - muq * lapu[i] + gp[i] + buoy * dt * g[i] - body[i]);
+                for a in 0..6 {
+                    for i in 0..2 {
+                        re[2 * a + i] += w * tau * adv[a] * ru[i];
+                    }
+                }
+                let (tau_t, mut rt) = (if d.heat { tau_of(s.k / rcp) } else { 0.0 }, 0.0);
+                if d.heat {
+                    let lapt: f64 = (0..6).map(|a| lapn[a] * te[a]).sum();
+                    let src = s.source.as_ref().map(|f| f(e.x)).unwrap_or(0.0);
+                    rt = rcp * (tt + u[0] * gt[0] + u[1] * gt[1]) - s.k * lapt - src;
+                    for a in 0..6 {
+                        re[15 + a] += w * tau_t * adv[a] * rt;
+                    }
+                }
+                if want {
+                    for a in 0..6 {
+                        let wa = w * tau * adv[a];
+                        for b in 0..6 {
+                            let lin = s.rho * (a0 * e.n[b] + adv[b]) - muq * lapn[b];
+                            for i in 0..2 {
+                                for j in 0..2 {
+                                    let mut v = if i == j { wa * lin } else { 0.0 };
+                                    if newton {
+                                        v += wa * s.rho * e.n[b] * gu[i][j];
+                                        // The test function u·∇N_a changes with u too.
+                                        v += w * tau * e.n[b] * e.dn[a][j] * ru[i];
+                                    }
+                                    ke[(2 * a + i) * 21 + 2 * b + j] += v;
+                                }
+                                if d.heat {
+                                    ke[(2 * a + i) * 21 + 15 + b] += wa * buoy * g[i] * e.n[b];
+                                }
+                            }
+                            if d.heat {
+                                let wt = w * tau_t * adv[a];
+                                ke[(15 + a) * 21 + 15 + b] += wt * (rcp * (a0 * e.n[b] + adv[b]) - s.k * lapn[b]);
+                                if newton {
+                                    for j in 0..2 {
+                                        ke[(15 + a) * 21 + 2 * b + j] += wt * rcp * e.n[b] * gt[j] + w * tau_t * e.n[b] * e.dn[a][j] * rt;
+                                    }
+                                }
+                            }
+                        }
+                        for b in 0..3 {
+                            for i in 0..2 {
+                                ke[(2 * a + i) * 21 + 12 + b] += wa * e.dl[b][i];
+                            }
+                        }
+                    }
                 }
             }
             if want {

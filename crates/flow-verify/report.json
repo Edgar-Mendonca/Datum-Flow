@@ -1,5 +1,5 @@
 {
-  "version": "0.2.1",
+  "version": "0.2.2",
   "date": "2026-12-26",
   "checks": [
     {
@@ -543,6 +543,21 @@
       "steps": []
     },
     {
+      "tier": 1,
+      "case": "Exact solutions with stabilisation",
+      "quantity": "Plane Poiseuille flow: largest error of the velocity, over the mean speed",
+      "reference": 0.0,
+      "result": 2.131406017190798e-14,
+      "error": 2.131406017190798e-14,
+      "tolerance": 1e-8,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (u = 6 U (y/H)(1 − y/H))",
+      "confirmed": "exact",
+      "note": "The Channel example (Re 500) with stabilisation on: the strong residual is zero for the exact parabola and linear pressure, so the added terms vanish.",
+      "steps": []
+    },
+    {
       "tier": 2,
       "case": "Couette flow started from rest",
       "quantity": "Observed order of accuracy: velocity, in time (fixed steps)",
@@ -569,6 +584,51 @@
           0.00008695219828225298
         ]
       ]
+    },
+    {
+      "tier": 2,
+      "case": "Heat carried by a flow, Péclet 1000",
+      "quantity": "With stabilisation: largest overshoot (below 0 or above 1)",
+      "reference": 0.0,
+      "result": 0.028301180899209896,
+      "error": 0.028301180899209896,
+      "tolerance": 0.05,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (T = (e^{Pe (x − 1)} − e^{−Pe}) / (1 − e^{−Pe}))",
+      "confirmed": "exact",
+      "note": "Twenty elements along the flow, each fifty times longer than the conduction layer at the outlet is thick. Without stabilisation the temperature swings by 0.98 instead, all along the strip.",
+      "steps": []
+    },
+    {
+      "tier": 2,
+      "case": "Heat carried by a flow, Péclet 1000",
+      "quantity": "With stabilisation: the same answer with water's density and heat capacity (Péclet number unchanged)",
+      "reference": 0.0,
+      "result": 3.3306690738754696e-16,
+      "error": 3.3306690738754696e-16,
+      "tolerance": 1e-9,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (the answer depends on the Péclet number alone)",
+      "confirmed": "exact",
+      "note": "A guard on the stabilisation's units: it must scale with the equations.",
+      "steps": []
+    },
+    {
+      "tier": 2,
+      "case": "Heat carried by a flow, Péclet 1000",
+      "quantity": "With stabilisation: largest error five elements or more upstream of the outlet layer (x ≤ 0.75)",
+      "reference": 0.0,
+      "result": 0.0014192800930846097,
+      "error": 0.0014192800930846097,
+      "tolerance": 0.002,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (T = (e^{Pe (x − 1)} − e^{−Pe}) / (1 − e^{−Pe}))",
+      "confirmed": "exact",
+      "note": "Without stabilisation: 0.75. With it, small swings remain in the last few elements before the layer and die away upstream, by about three times per element: quadratic elements are not exact at the nodes under this stabilisation, as linear ones are in one dimension.",
+      "steps": []
     },
     {
       "tier": 2,
@@ -735,6 +795,62 @@
         [
           0.0125,
           1.1243593933118109e-7
+        ]
+      ]
+    },
+    {
+      "tier": 2,
+      "case": "Kovasznay flow, Re 40, with stabilisation",
+      "quantity": "Observed order of accuracy: velocity (L2 norm)",
+      "reference": 3.0,
+      "result": 3.0422197460767415,
+      "error": 0.042219746076741504,
+      "tolerance": 0.1,
+      "absolute": true,
+      "pass": true,
+      "source": "Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c); formal orders 3 and 2",
+      "confirmed": "exact",
+      "note": "The stabilisation is consistent: it keeps the formal orders of the quadratic and linear elements.",
+      "steps": [
+        [
+          0.0625,
+          0.00039248932250048225
+        ],
+        [
+          0.03125,
+          0.00004864213768891303
+        ],
+        [
+          0.015625,
+          5.90490963412842e-6
+        ]
+      ]
+    },
+    {
+      "tier": 2,
+      "case": "Kovasznay flow, Re 40, with stabilisation",
+      "quantity": "Observed order of accuracy: pressure (L2 norm)",
+      "reference": 2.0,
+      "result": 2.050879859143162,
+      "error": 0.050879859143162065,
+      "tolerance": 0.1,
+      "absolute": true,
+      "pass": true,
+      "source": "Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c); formal orders 3 and 2",
+      "confirmed": "exact",
+      "note": "The stabilisation is consistent: it keeps the formal orders of the quadratic and linear elements.",
+      "steps": [
+        [
+          0.0625,
+          0.0006046594358583004
+        ],
+        [
+          0.03125,
+          0.00013464263294402602
+        ],
+        [
+          0.015625,
+          0.0000324942292845961
         ]
       ]
     },
@@ -1806,77 +1922,17 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.2.0",
+      "case": "Compared with 0.2.1",
       "quantity": "Values unchanged since the last release, of those compared",
-      "reference": 92.0,
-      "result": 88.0,
-      "error": 4.0,
-      "tolerance": 92.0,
+      "reference": 95.0,
+      "result": 95.0,
+      "error": 0.0,
+      "tolerance": 95.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.0",
+      "source": "Datum Flow 0.2.1",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
-      "steps": []
-    },
-    {
-      "tier": 5,
-      "case": "Changed since 0.2.0",
-      "quantity": "Couette flow started from rest: Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed",
-      "reference": 0.0005328559264276,
-      "result": 0.00001918487028107485,
-      "error": 0.9639961398014374,
-      "tolerance": 0.001,
-      "absolute": false,
-      "pass": true,
-      "source": "Datum Flow 0.2.0",
-      "confirmed": "exact",
-      "note": "The value differs from the last release's. It passes if the new value is still within its own tolerance.",
-      "steps": []
-    },
-    {
-      "tier": 5,
-      "case": "Changed since 0.2.0",
-      "quantity": "Channel flow started from rest: Speed on the centre line at t = 0.05 H²/ν (m/s)",
-      "reference": 0.0004620722796929705,
-      "result": 0.00046205984858574623,
-      "error": 0.000026902949539696855,
-      "tolerance": 0.0002,
-      "absolute": false,
-      "pass": true,
-      "source": "Datum Flow 0.2.0",
-      "confirmed": "exact",
-      "note": "The value differs from the last release's. It passes if the new value is still within its own tolerance.",
-      "steps": []
-    },
-    {
-      "tier": 5,
-      "case": "Changed since 0.2.0",
-      "quantity": "Channel flow started from rest: Flow through the channel at t = 0.05 H²/ν (m³/s per metre depth)",
-      "reference": 3.3118799467246124e-6,
-      "result": 3.311642669360994e-6,
-      "error": 0.00007164431302929055,
-      "tolerance": 0.0002,
-      "absolute": false,
-      "pass": true,
-      "source": "Datum Flow 0.2.0",
-      "confirmed": "exact",
-      "note": "The value differs from the last release's. It passes if the new value is still within its own tolerance.",
-      "steps": []
-    },
-    {
-      "tier": 5,
-      "case": "Changed since 0.2.0",
-      "quantity": "Channel flow started from rest: Friction on the walls at t = 0.05 H²/ν (N per metre depth)",
-      "reference": 0.000010082911937180995,
-      "result": 0.000010081813843784889,
-      "error": 0.0001089063757521142,
-      "tolerance": 0.001,
-      "absolute": false,
-      "pass": true,
-      "source": "Datum Flow 0.2.0",
-      "confirmed": "exact",
-      "note": "The value differs from the last release's. It passes if the new value is still within its own tolerance.",
       "steps": []
     }
   ],
@@ -1887,8 +1943,9 @@
     "Time-dependent flow is checked on flows started from rest with exact histories, a decaying vortex, and vortex shedding behind a cylinder (Schäfer & Turek's case 2D-2: the Strouhal number and largest drag against the paper's intervals). Not checked: heating and cooling in time, and the ramp.",
     "Case 2D-2, the largest lift coefficient: Datum Flow gives 0.982 to 0.985, converged in mesh and step, against the paper's interval of 0.99 to 1.01. The interval was keyed in from later work quoting the paper, and the benchmark's later reference values (its results pages) could not be checked from here. It is given in the note of the largest-drag row and is not counted as a check until they are.",
     "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.",
+    "Streamline stabilisation (SUPG) is checked on a convected temperature with an exact answer and on exact flows (Poiseuille, Kovasznay). Not checked separately: its use with fluids whose viscosity varies (the strong residual then takes the local viscosity times the Laplacian), on curved elements (the Laplacian from the corners), and in time.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 1238.0,
+  "seconds": 1165.0,
   "machine": "4 threads, linux x86_64"
 }

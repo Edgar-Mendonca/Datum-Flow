@@ -33,6 +33,7 @@
     "Non-Newtonian fluids (power law, Carreau) and viscosity that follows the temperature",
     "Axisymmetric models for pipes, nozzles and expansions: the full round flow from half a section",
     "Its own finite-element solver, written in Rust, inside the app",
+    "Streamline (SUPG) stabilisation for fast flows and sharp temperature fronts on coarse meshes",
     "Automatic meshing with refinement at walls, corners and wakes, boundary layers, adaptive refinement from an error estimate, and a mesh quality report",
     "A setup check that refuses to solve and says why: no outlet, an edge with no boundary, a flow that is probably turbulent",
     "Contours, arrows and streamlines; probes and line plots; flow rate, pressure drop, drag and lift, heat flow and Nusselt number",
@@ -51,17 +52,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.2.2",
-      "title": "Faster flows",
-      "when": "Next",
-      "items": [
-        "Stabilisation for flows where convection dominates, so coarser meshes stay smooth"
-      ]
-    },
-    {
       "v": "0.2.3",
       "title": "Animations",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "Play the flow through time; monitors plotted over time",
         "Save frames as pictures"

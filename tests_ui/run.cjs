@@ -1029,6 +1029,8 @@ const shots = path.join(__dirname, "shots");
   check("the end time is typed in", (await state()).m.solver.time.end === 0.5);
   const lst = p.locator(".insp .ifield:has(label:has-text('Longest step')) input"); await lst.fill("0.02"); await lst.press("Enter"); await p.waitForTimeout(150);
   check("the longest step is typed in", (await state()).m.solver.time.max_step === 0.02);
+  await p.click(".insp .ifield:has(label:has-text('Stabilisation')) input[type=checkbox]"); await p.waitForTimeout(150);
+  check("streamline stabilisation is switched on in the solver settings", (await state()).m.solver.supg === true);
   await endIn.fill("-1"); await endIn.press("Enter"); await p.waitForTimeout(200);
   check("an end time below zero is refused", (await state()).m.solver.time.end === 0.5 && (await toastText()).includes("too small"), await toastText());
   await run("Solve"); await solved(300000);

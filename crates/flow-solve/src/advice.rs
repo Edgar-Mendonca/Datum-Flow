@@ -16,6 +16,9 @@ pub fn advice(m: &Model, mesh: &Mesh) -> Vec<String> {
     if cell > 40.0 {
         out.push(format!("The mesh is coarse for this speed (about {cell:.0} for the Reynolds number of one element): use a smaller element size, or more refinement at walls."));
     }
+    if cell > 20.0 && !m.solver.supg && !m.physics.axisymmetric {
+        out.push("Turn on streamline stabilisation (Solver settings › Stabilisation): it keeps a fast flow smooth on a mesh this coarse.".into());
+    }
     if m.solver.continuation != Continuation::Always && (n.re > 200.0 || n.ra > 1e5) {
         out.push(if n.ra > 1e5 && n.re <= 200.0 { "Raise Ra in steps: set Solve › Continuation to Always.".into() } else { "Raise Re in steps: set Solve › Continuation to Always.".to_string() });
     }

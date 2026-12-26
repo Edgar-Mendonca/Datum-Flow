@@ -72,6 +72,7 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `crates/flow-solve/src/solve.rs` | Picard, Newton with line search, continuation, residual history, stop |
 | `crates/flow-solve/src/time.rs` | Time-dependent flow: variable-step BDF2 marching, the predictor and Milne error estimate, step control, the ramp |
 | `crates/flow-verify/src/transient.rs` | The time-dependent verification cases: Couette and channel flow started from rest, the decaying Taylor–Green vortex, vortex shedding (2D-2) |
+| `crates/flow-verify/src/stabilised.rs` | SUPG checks: heat carried at Péclet 1000 (exact), the units guard, Poiseuille and Kovasznay with stabilisation |
 | `crates/flow-post/src/series.rs` | Time series: whether a monitor oscillates, its period (upward crossings of the middle value), and its extremes (parabolic peaks) and mean over the last full period |
 | `crates/flow-cli/examples/shed.rs` | Exploration of the Re 100 cylinder: coefficients against time and the oscillation measured, for any mesh and step |
 | `crates/flow-solve/src/advice.rs` | Plain advice when a solve does not converge |
@@ -213,6 +214,8 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.2.1 | **Steps reuse an earlier factorisation (chord Newton), factoring afresh when a step contracts by less than 4×; adaptive steps solve to max(tol, 10⁻³ × accuracy)** | The factorisation dominates; measured 3× faster with the same answers |
 | 0.2.1 | **A longest step (default a hundredth of the run) caps adaptive steps** | Without it the error estimate grows steps through the onset of shedding and BDF2 damps the instability: the flow settled on the unstable steady state |
 | 0.2.1 | **2D-2's largest lift is reported, not counted**: 0.982–0.985 (mesh and step converged) against the 1996 interval 0.99–1.01 as quoted by later work; the benchmark's results pages could not be reached (network) | Honest: no widened tolerance; counted once the later reference values are checked |
+| 0.2.2 | **SUPG (Brooks & Hughes 1982) on momentum and heat, residual-based, τ of Tezduyar (1992) with h = the element length along the flow halved for P2; strong residual with the exact P2 Laplacian on straight elements (corners on curved); Jacobian without τ's derivative; off by default; plane only** | Consistent (exact solutions stay exact, Kovasznay orders kept); default off keeps every earlier result; the full h over-smoothed the layer, h/2 left 3% swings that die away |
+| 0.2.2 | **The SUPG test function is τ (u·∇v), with no density (heat: no ρ cp)** | A units mistake found on the tutorial (water) is guarded by a verification row: same answer with water's density and heat capacity |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -239,7 +242,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.15 | **Guide and tutorial** | ✅ |
 | 0.2.0 | **Time-dependent flow:** time stepping, with the step size chosen for accuracy; verified against flows that start from rest and have an exact answer | ✅ |
 | 0.2.1 | **Vortex shedding:** the cylinder in a channel at Re 100: the benchmark's largest drag and lift and its Strouhal number in the verification report | ✅ (largest lift reported, not counted) |
-| 0.2.2 | **Faster flows:** stabilisation for flows where convection dominates, so coarser meshes stay smooth | ⬜ |
+| 0.2.2 | **Faster flows:** stabilisation for flows where convection dominates, so coarser meshes stay smooth | ✅ |
 | 0.2.3 | **Animations:** play the flow through time; monitors plotted over time; save frames as pictures | ⬜ |
 | 0.2.4 | **Transient heat:** heating and cooling over time, with natural convection | ⬜ |
 | 0.3.0 | **Heat through solids:** solid parts beside the fluid, heat passing through both | ⬜ |
@@ -410,6 +413,11 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Solver: chord Newton for time steps (`LinearSolver::again`, `SparseLu` keeps its last factors), per-step tolerance, `TimeSettings::max_step`.
 - Post: `series::oscillation`. Engine: values group "Oscillation" (period, frequency, lowest, highest, mean per swinging monitor; Strouhal number from the lift first); unit kind "freq" (Hz).
 - Example `cylinder-100`. Verification `cylinder_shedding` (tier 3, about 9 minutes): mesh 0.02 / 0.0025 at the cylinder, steps ≤ 0.005 s, to t = 7 s. Trials: coarse 34k unknowns: St 0.2977, cD 3.2168, cL 0.952; 66k: St 0.3007, cD 3.2266, cL 0.9826; steps halved: St 0.3015, cD 3.2270, cL 0.9840; 76k (cylinder 0.0015): 0.3007, 3.2265, 0.9824; 149k (finer wake): 0.3008, 3.2267, 0.9821.
+
+### 2026-12-26: Session 4, continued (0.2.2: streamline stabilisation)
+- Solver: `fe::laplacians`, `Setup::supg` (and `tau_fixed` for tests), SUPG terms in `assemble` for momentum and energy, residual and Jacobian; a finite-difference test of the whole Newton Jacobian (heat, buoyancy, time step, SUPG). Model: `SolverSettings::supg` (left out of the file while off). Check: warning on round models; advice on coarse fast flows.
+- Found while comparing examples with SUPG on: the tutorial (water) would not converge: the test function carried an extra ρ (and ρ cp). Fixed, with a guard row. With SUPG the examples' key numbers move by at most 10⁻³ (cylinder lift 2%).
+- Window: Solver settings › Stabilisation; help; guide text.
 
 ## 5. Known limits
 

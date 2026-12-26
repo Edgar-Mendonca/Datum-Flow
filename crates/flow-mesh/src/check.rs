@@ -72,6 +72,9 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
     if free.is_empty() && !moving && !pushed && !pressure_driven && !buoyant {
         out.push(issue("error", "Nothing drives the flow: no inlet speed, no moving wall, no pressure difference and no buoyancy.", "Give an inlet a speed, move a wall, or turn on heat and buoyancy with a temperature difference.", 0));
     }
+    if m.physics.axisymmetric && m.solver.supg {
+        out.push(issue("warning", "Streamline stabilisation is for plane models: it is left off for this round (axisymmetric) one.", "Untick it under Solver settings, or leave it: the model solves without it.", 0));
+    }
     if m.physics.axisymmetric {
         // The x-axis is the axis: the region is the half above it.
         if m.bounds().is_some_and(|b| b[1] < -1e-9 * (b[3] - b[1]).abs().max(1e-12)) {

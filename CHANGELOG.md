@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.2 — 2026-12-26
+
+Faster flows on coarser meshes.
+
+- **Streamline stabilisation (SUPG).** Solver settings › Stabilisation › Streamline (SUPG). In fast flows and sharp temperature fronts on meshes too coarse for them, the plain method swings above and below the true answer. SUPG adds a little smoothing along the flow, sized from how far each element is from satisfying the equations. It applies to momentum and heat, in steady flow and in time.
+- **Exact answers stay exact.** The added terms vanish where the equations hold. It is off by default, so existing models solve exactly as before. It is for plane models; on a round (axisymmetric) model it is left off and the check says so.
+- **Advice.** When a solve on a coarse mesh does not converge, the advice now suggests the stabilisation.
+- **Checked.** New rows in the verification report:
+  - Heat carried by a flow at a Péclet number of 1000, with an exact answer, on a mesh fifty times too coarse for its outlet layer. With stabilisation the temperature overshoots by 0.028 (0.98 without). Five elements upstream of the layer the error is 0.0014 (1.19 without).
+  - The answer is the same with water's density and heat capacity.
+  - Poiseuille flow stays exact to round-off with stabilisation on.
+  - Kovasznay flow keeps its orders of accuracy, 3.04 for velocity and 2.05 for pressure.
+- **Good to know.** With quadratic elements, small swings remain in the last few elements before a layer thinner than an element, and they die away upstream.
+
 ## 0.2.1 — 2026-12-26
 
 Vortex shedding.
