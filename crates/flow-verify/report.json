@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0",
+  "version": "0.2.1",
   "date": "2026-12-26",
   "checks": [
     {
@@ -442,8 +442,8 @@
       "case": "Couette flow started from rest",
       "quantity": "Largest error of the velocity at t = 0.1 h²/ν, over the plate speed (fixed steps of 0.0025 h²/ν)",
       "reference": 0.0,
-      "result": 0.00008695219754650818,
-      "error": 0.00008695219754650818,
+      "result": 0.00008695219828225298,
+      "error": 0.00008695219828225298,
       "tolerance": 0.0002,
       "absolute": true,
       "pass": true,
@@ -457,14 +457,14 @@
       "case": "Couette flow started from rest",
       "quantity": "Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed",
       "reference": 0.0,
-      "result": 0.0005328559264276,
-      "error": 0.0005328559264276,
+      "result": 0.00001918487028107485,
+      "error": 0.00001918487028107485,
       "tolerance": 0.001,
       "absolute": true,
       "pass": true,
       "source": "exact (Fourier series of the heat equation)",
       "confirmed": "exact",
-      "note": "73 steps, from 10⁻⁵ h²/ν at the start (the plate starts at once) growing as the flow settles. The accuracy is per step; the errors of the steps add up, so the error at the end is a few times larger.",
+      "note": "140 steps, from 10⁻⁵ h²/ν at the start (the plate starts at once) growing as the flow settles. The accuracy is per step; the errors of the steps add up, so the error at the end is a few times larger.",
       "steps": []
     },
     {
@@ -472,8 +472,8 @@
       "case": "Channel flow started from rest",
       "quantity": "Speed on the centre line at t = 0.05 H²/ν (m/s)",
       "reference": 0.00046205877979483385,
-      "result": 0.0004620722796929705,
-      "error": 0.00002921684150801776,
+      "result": 0.00046205984858574623,
+      "error": 2.3131059491081075e-6,
       "tolerance": 0.0002,
       "absolute": false,
       "pass": true,
@@ -487,8 +487,8 @@
       "case": "Channel flow started from rest",
       "quantity": "Flow through the channel at t = 0.05 H²/ν (m³/s per metre depth)",
       "reference": 3.3116260697833515e-6,
-      "result": 3.3118799467246124e-6,
-      "error": 0.00007666232114108267,
+      "result": 3.311642669360994e-6,
+      "error": 5.0125156924587366e-6,
       "tolerance": 0.0002,
       "absolute": false,
       "pass": true,
@@ -502,8 +502,8 @@
       "case": "Channel flow started from rest",
       "quantity": "Friction on the walls at t = 0.05 H²/ν (N per metre depth)",
       "reference": 0.000010081756404050972,
-      "result": 0.000010082911937180995,
-      "error": 0.00011461625174342191,
+      "result": 0.000010081813843784889,
+      "error": 5.697393550728049e-6,
       "tolerance": 0.001,
       "absolute": false,
       "pass": true,
@@ -532,8 +532,8 @@
       "case": "Taylor–Green vortex decaying",
       "quantity": "L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125)",
       "reference": 0.0,
-      "result": 0.00006628971071106193,
-      "error": 0.00006628971071106193,
+      "result": 0.00006628971071831089,
+      "error": 0.00006628971071831089,
       "tolerance": 0.0001,
       "absolute": true,
       "pass": true,
@@ -547,8 +547,8 @@
       "case": "Couette flow started from rest",
       "quantity": "Observed order of accuracy: velocity, in time (fixed steps)",
       "reference": 2.0,
-      "result": 2.0453009981451884,
-      "error": 0.0453009981451884,
+      "result": 2.045301016328273,
+      "error": 0.045301016328273214,
       "tolerance": 0.1,
       "absolute": true,
       "pass": true,
@@ -558,15 +558,15 @@
       "steps": [
         [
           0.01,
-          0.0015940469547795766
+          0.00159404695436699
         ],
         [
           0.005,
-          0.00035890335080240865
+          0.00035890335836272214
         ],
         [
           0.0025,
-          0.00008695219754650818
+          0.00008695219828225298
         ]
       ]
     },
@@ -715,8 +715,8 @@
       "case": "Taylor–Green vortex decaying",
       "quantity": "Observed order of accuracy: velocity, in time (fixed steps)",
       "reference": 2.0,
-      "result": 2.051882084504039,
-      "error": 0.05188208450403886,
+      "result": 2.051882101931569,
+      "error": 0.05188210193156895,
       "tolerance": 0.1,
       "absolute": true,
       "pass": true,
@@ -726,15 +726,15 @@
       "steps": [
         [
           0.05,
-          1.9714875632044432e-6
+          1.9714876432970437e-6
         ],
         [
           0.025,
-          4.6621176900042643e-7
+          4.66211747681732e-7
         ],
         [
           0.0125,
-          1.1243594583080328e-7
+          1.1243593933118109e-7
         ]
       ]
     },
@@ -1700,6 +1700,51 @@
       "steps": []
     },
     {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 100 (vortex shedding)",
+      "quantity": "Strouhal number f D / U, from the lift, within the paper's interval",
+      "reference": 0.3,
+      "result": 0.30071661454565857,
+      "error": 0.0007166145456585782,
+      "tolerance": 0.0050000000000000044,
+      "absolute": true,
+      "pass": true,
+      "source": "Schäfer & Turek (1996), case 2D-2: the interval the authors estimated from all the groups' results",
+      "confirmed": "secondary sources",
+      "note": "From rest to t = 7 s; 14882 elements at the cylinder 0.0025 m, steps chosen for an accuracy of 10⁻³ and at most 0.005 s (1409 steps). Read over the last full period of the lift (period 0.33254 s; the period before differed by 3.7e-7). The interval as quoted from the paper by later work; not yet checked against the paper's own table here.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 100 (vortex shedding)",
+      "quantity": "Largest drag coefficient, within the paper's interval",
+      "reference": 3.2300000000000004,
+      "result": 3.226577303571448,
+      "error": 0.0034226964285526407,
+      "tolerance": 0.010000000000000009,
+      "absolute": true,
+      "pass": true,
+      "source": "Schäfer & Turek (1996), case 2D-2: the interval the authors estimated from all the groups' results",
+      "confirmed": "secondary sources",
+      "note": "Over the last full period of the lift. Not counted as a check: the largest lift coefficient, 0.9824 (lowest -1.0175, mean -0.0181), against the paper's interval 0.99 to 1.01; see the notes on what is not verified.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 100 (vortex shedding)",
+      "quantity": "Net flow through all boundaries at t = 7 s, over the flow in",
+      "reference": 0.0,
+      "result": 2.166288828536891e-15,
+      "error": 2.166288828536891e-15,
+      "tolerance": 1e-8,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (mass is conserved)",
+      "confirmed": "exact",
+      "note": "",
+      "steps": []
+    },
+    {
       "tier": 4,
       "case": "Backward-facing step, Re 100",
       "quantity": "Reattachment length, in step heights",
@@ -1761,17 +1806,77 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.1.15",
+      "case": "Compared with 0.2.0",
       "quantity": "Values unchanged since the last release, of those compared",
-      "reference": 84.0,
-      "result": 84.0,
-      "error": 0.0,
-      "tolerance": 84.0,
+      "reference": 92.0,
+      "result": 88.0,
+      "error": 4.0,
+      "tolerance": 92.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.1.15",
+      "source": "Datum Flow 0.2.0",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
+      "steps": []
+    },
+    {
+      "tier": 5,
+      "case": "Changed since 0.2.0",
+      "quantity": "Couette flow started from rest: Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed",
+      "reference": 0.0005328559264276,
+      "result": 0.00001918487028107485,
+      "error": 0.9639961398014374,
+      "tolerance": 0.001,
+      "absolute": false,
+      "pass": true,
+      "source": "Datum Flow 0.2.0",
+      "confirmed": "exact",
+      "note": "The value differs from the last release's. It passes if the new value is still within its own tolerance.",
+      "steps": []
+    },
+    {
+      "tier": 5,
+      "case": "Changed since 0.2.0",
+      "quantity": "Channel flow started from rest: Speed on the centre line at t = 0.05 H²/ν (m/s)",
+      "reference": 0.0004620722796929705,
+      "result": 0.00046205984858574623,
+      "error": 0.000026902949539696855,
+      "tolerance": 0.0002,
+      "absolute": false,
+      "pass": true,
+      "source": "Datum Flow 0.2.0",
+      "confirmed": "exact",
+      "note": "The value differs from the last release's. It passes if the new value is still within its own tolerance.",
+      "steps": []
+    },
+    {
+      "tier": 5,
+      "case": "Changed since 0.2.0",
+      "quantity": "Channel flow started from rest: Flow through the channel at t = 0.05 H²/ν (m³/s per metre depth)",
+      "reference": 3.3118799467246124e-6,
+      "result": 3.311642669360994e-6,
+      "error": 0.00007164431302929055,
+      "tolerance": 0.0002,
+      "absolute": false,
+      "pass": true,
+      "source": "Datum Flow 0.2.0",
+      "confirmed": "exact",
+      "note": "The value differs from the last release's. It passes if the new value is still within its own tolerance.",
+      "steps": []
+    },
+    {
+      "tier": 5,
+      "case": "Changed since 0.2.0",
+      "quantity": "Channel flow started from rest: Friction on the walls at t = 0.05 H²/ν (N per metre depth)",
+      "reference": 0.000010082911937180995,
+      "result": 0.000010081813843784889,
+      "error": 0.0001089063757521142,
+      "tolerance": 0.001,
+      "absolute": false,
+      "pass": true,
+      "source": "Datum Flow 0.2.0",
+      "confirmed": "exact",
+      "note": "The value differs from the last release's. It passes if the new value is still within its own tolerance.",
       "steps": []
     }
   ],
@@ -1779,10 +1884,11 @@
     "The cylinder benchmark's ten-digit reference values come from the benchmark authors' later reference computation (their results pages), not from the 1996 paper, which gives intervals; the case's definitions and the intervals were checked against the paper, and Datum Flow is checked against both.",
     "The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.",
     "Flows that are turbulent, compressible or three-dimensional: this version does not solve them.",
-    "Time-dependent flow (0.2.0) is checked on flows started from rest with exact histories and on a decaying vortex; flows that shed vortices (a published benchmark of drag, lift and frequency) are not checked yet, nor heating and cooling in time, nor the ramp.",
+    "Time-dependent flow is checked on flows started from rest with exact histories, a decaying vortex, and vortex shedding behind a cylinder (Schäfer & Turek's case 2D-2: the Strouhal number and largest drag against the paper's intervals). Not checked: heating and cooling in time, and the ramp.",
+    "Case 2D-2, the largest lift coefficient: Datum Flow gives 0.982 to 0.985, converged in mesh and step, against the paper's interval of 0.99 to 1.01. The interval was keyed in from later work quoting the paper, and the benchmark's later reference values (its results pages) could not be checked from here. It is given in the note of the largest-drag row and is not counted as a check until they are.",
     "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 733.0,
+  "seconds": 1238.0,
   "machine": "4 threads, linux x86_64"
 }

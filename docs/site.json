@@ -51,17 +51,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.2.1",
-      "title": "Vortex shedding",
-      "when": "Next",
-      "items": [
-        "The cylinder in a channel at Re 100: the benchmark's largest drag and lift and its Strouhal number in the verification report"
-      ]
-    },
-    {
       "v": "0.2.2",
       "title": "Faster flows",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "Stabilisation for flows where convection dominates, so coarser meshes stay smooth"
       ]

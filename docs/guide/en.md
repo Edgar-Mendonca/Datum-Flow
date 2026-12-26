@@ -179,11 +179,13 @@ By default Datum Flow solves the **steady** flow: the flow that no longer change
 - **Solver Settings › Time** sets the **End time**. **Steps** are either **Chosen for accuracy** or **Fixed**.
 - **Chosen for accuracy:** each step is as long as its estimated error allows. **Accuracy** is the error one step may make, as a share of the largest speed. The steps are very short at an abrupt start and grow as the flow settles.
 - **Ramp** raises the inlets, pressures, moving walls and gravity smoothly from zero over that time, for a gentler start.
+- **Longest step** caps the steps. A flow that may start to swing, such as vortices shed behind a body, needs it well under the period (say a twentieth): long steps damp the swinging before it can grow. 0 is a hundredth of the end time.
+- **Values › Oscillation** gives, for each monitor that settles into a swing, its period, frequency, lowest, highest and mean over the last full period, and the Strouhal number.
 - While it runs, the Solve panel shows the time reached, the step and its size. **Monitors** plots each monitor against time.
 - **Stop** keeps the last step; **Solve** again carries on from there. A run that reached its end time starts again from rest.
 - The results are the flow at the last time reached. Forces include the fluid's inertia.
 
-The steps follow the second-order backward difference formula (BDF2). The verification report checks it on flows started from rest whose history is known exactly, and on a decaying vortex. The example **Cavity started from rest** shows a lid starting at once and the eddy forming.
+The steps follow the second-order backward difference formula (BDF2). The verification report checks it on flows started from rest whose history is known exactly, and on a decaying vortex. The example **Cavity started from rest** shows a lid starting at once and the eddy forming; **Vortex shedding behind a cylinder, Re 100** shows a vortex street forming behind the benchmark cylinder (it takes a few minutes).
 
 ## Results
 

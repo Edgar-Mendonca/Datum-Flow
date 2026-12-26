@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.1 — 2026-12-26
+
+Vortex shedding.
+
+- **New example: vortex shedding behind a cylinder, Re 100.** This is the benchmark cylinder of Schäfer & Turek (1996), case 2D-2, followed in time from rest. The wake starts to swing and vortices leave the cylinder from alternate sides, about three times a second. It takes a few minutes.
+- **Oscillation values.** For a model solved in time, Values › Oscillation gives every monitor that has settled into a swing:
+  - its period and frequency;
+  - its lowest, highest and mean value over the last full period;
+  - the Strouhal number (frequency × reference length / reference speed), taken from the lift when there is one.
+- **Longest step.** A new time setting caps the steps chosen for accuracy. By default the cap is a hundredth of the end time. A flow that may start to swing needs a cap well under the period: long steps damp the swinging before it can grow.
+- **Faster steps.** Each step reuses the factors of an earlier Jacobian while they keep converging, and factors afresh only when they do not. With steps chosen for accuracy, each step's equations are solved to a thousandth of the accuracy asked for. Together these make solving in time about three times faster.
+- **Checked.** Case 2D-2 is in the verification report. The Strouhal number is 0.3007 and the largest drag coefficient 3.2266, both inside the paper's intervals (0.295 to 0.305, and 3.22 to 3.24).
+- **Not yet checked.** The largest lift coefficient comes out 0.982 to 0.985. This value is settled: finer meshes and shorter steps no longer change it. The paper's interval is 0.99 to 1.01, keyed in from later work that quotes it. The report gives the value and lists it as not verified until the benchmark's later reference values can be checked.
+
 ## 0.2.0 — 2026-12-26
 
 Flow in time.

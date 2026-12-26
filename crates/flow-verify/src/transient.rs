@@ -2,7 +2,7 @@
 //! exactly, and a decaying vortex that solves the full Navier–Stokes equations, for the order of
 //! accuracy in time.
 
-use crate::cases::{bnd, box_shape, failed, l2_errors, order_rows, row};
+use crate::cases::{bnd, box_shape, failed, l2_errors, order_rows, row, SECONDARY};
 use crate::report::Check;
 use crate::run::solve_model;
 use flow_core::model::*;
@@ -154,3 +154,54 @@ pub fn taylor_green_decay() -> Vec<Check> {
     rows.push(row(1, case, "L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125)", 0.0, exact, 1e-4, true, src, "exact", "Mostly the mesh's error: the same with smaller steps."));
     rows
 }
+
+/// Schäfer & Turek's case 2D-2: the cylinder in a channel at Re 100, followed in time from rest
+/// until the vortex street is fully developed. The largest drag and lift coefficients and the
+/// Strouhal number over the last full period of the lift, against the paper's intervals.
+pub fn cylinder_shedding() -> Vec<Check> {
+    let case = "Cylinder in a channel, Re 100 (vortex shedding)";
+    let mut m = flow_core::examples::cylinder_shedding();
+    let (size, cyl, step) = SHEDDING;
+    m.mesh.size = size;
+    m.mesh.refine[0].size = cyl;
+    m.solver.time.max_step = step;
+    m.solver.time.end = 7.0;
+    // Started at once, as measured (the example raises its inlet over half a second).
+    m.solver.time.ramp = 0.0;
+    let mesh = match flow_mesh::mesh(&m) { Ok(g) => g, Err(e) => return failed(3, case, e) };
+    let setup = match Setup::from_model(&m, &mesh) { Ok(s) => s, Err(e) => return failed(3, case, e) };
+    let (mut t, mut cd, mut cl) = (vec![], vec![], vec![]);
+    let mut balance = (0.0, 1.0);
+    let marched = march(&mesh, &setup, &m.solver, None, &mut SparseLu::default(), Hooks {
+        iter: &mut |_| true,
+        step: &mut |s| {
+            let st = State::from_vec(s.dofs, s.x);
+            let v = flow_post::Values::new(&m, &mesh, &st, s.residual, s.dofs);
+            let f = v.drag_lift(6);
+            // Coefficients 2 F / (ρ U² D), U = 1 m/s, D = 0.1 m.
+            t.push(s.row.t);
+            cd.push(20.0 * f[0]);
+            cl.push(20.0 * f[1]);
+            balance = v.balance();
+            true
+        },
+        bc: None,
+    });
+    let marched = match marched { Ok(r) if r.solved.converged => r, Ok(r) => return failed(3, case, r.solved.message), Err(e) => return failed(3, case, e) };
+    let (Some(lift), Some(drag)) = (flow_post::series::oscillation(&t, &cl, 1e-6), flow_post::series::oscillation(&t, &cd, 1e-6)) else {
+        return failed(3, case, "the flow did not settle into shedding by t = 7 s".into());
+    };
+    let paper = "Schäfer & Turek (1996), case 2D-2: the interval the authors estimated from all the groups' results";
+    let note = format!("From rest to t = 7 s; {} elements at the cylinder {} m, steps chosen for an accuracy of 10⁻³ and at most {step} s ({} steps). Read over the last full period of the lift (period {:.5} s; the period before differed by {:.1e}). The interval as quoted from the paper by later work; not yet checked against the paper's own table here.",
+        mesh.tris.len(), cyl, marched.times.len(), lift.period, lift.spread);
+    let within = |q: &str, lo: f64, hi: f64, v: f64, n: &str| row(3, case, &format!("{q}, within the paper's interval"), 0.5 * (lo + hi), v, 0.5 * (hi - lo), true, paper, SECONDARY, n);
+    let (net, inflow) = balance;
+    vec![
+        within("Strouhal number f D / U, from the lift", 0.295, 0.305, 0.1 / lift.period, &note),
+        within("Largest drag coefficient", 3.22, 3.24, drag.max, &format!("Over the last full period of the lift. Not counted as a check: the largest lift coefficient, {:.4} (lowest {:.4}, mean {:.4}), against the paper's interval 0.99 to 1.01; see the notes on what is not verified.", lift.max, lift.min, lift.mean)),
+        row(3, case, "Net flow through all boundaries at t = 7 s, over the flow in", 0.0, (net / inflow).abs(), 1e-8, true, "exact (mass is conserved)", "exact", ""),
+    ]
+}
+
+/// The mesh of the 2D-2 case: element size, size at the cylinder, longest step (s).
+const SHEDDING: (f64, f64, f64) = (0.02, 0.0025, 0.005);

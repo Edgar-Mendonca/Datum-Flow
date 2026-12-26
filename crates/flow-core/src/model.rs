@@ -589,10 +589,14 @@ pub struct TimeSettings {
     pub ramp: f64,
     /// The most steps.
     pub max_steps: u32,
+    /// The longest step chosen for accuracy (s); 0 = a hundredth of the time to go. A flow that
+    /// may start to oscillate (vortex shedding) needs it well under the period: long steps damp
+    /// the oscillation before it can grow.
+    pub max_step: f64,
 }
 impl Default for TimeSettings {
     fn default() -> Self {
-        TimeSettings { on: false, end: 1.0, step: 0.0, adaptive: true, accuracy: 1e-3, ramp: 0.0, max_steps: 5000 }
+        TimeSettings { on: false, end: 1.0, step: 0.0, adaptive: true, accuracy: 1e-3, ramp: 0.0, max_steps: 5000, max_step: 0.0 }
     }
 }
 impl TimeSettings {
@@ -602,7 +606,8 @@ impl TimeSettings {
     /// Why these settings cannot be used, if they cannot.
     pub fn problem(&self) -> Option<&'static str> {
         let ok = |v: f64| v.is_finite();
-        if !(ok(self.end) && ok(self.step) && ok(self.accuracy) && ok(self.ramp)) { return Some("Every time setting must be a number."); }
+        if !(ok(self.end) && ok(self.step) && ok(self.accuracy) && ok(self.ramp) && ok(self.max_step)) { return Some("Every time setting must be a number."); }
+        if self.max_step < 0.0 { return Some("The longest step cannot be negative."); }
         if self.end <= 0.0 || self.end > 1e9 { return Some("The end time must be above zero (and at most 10⁹ s)."); }
         if self.step < 0.0 || self.step > self.end { return Some("The time step must be between zero (automatic) and the end time."); }
         if !(1e-7..=0.5).contains(&self.accuracy) { return Some("The accuracy must be between 10⁻⁷ and 0.5."); }

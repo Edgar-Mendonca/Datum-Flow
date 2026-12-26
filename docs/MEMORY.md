@@ -71,7 +71,9 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `crates/flow-solve/src/sparse.rs` | Sparse matrix, `LinearSolver`, the faer LU |
 | `crates/flow-solve/src/solve.rs` | Picard, Newton with line search, continuation, residual history, stop |
 | `crates/flow-solve/src/time.rs` | Time-dependent flow: variable-step BDF2 marching, the predictor and Milne error estimate, step control, the ramp |
-| `crates/flow-verify/src/transient.rs` | The time-dependent verification cases: Couette and channel flow started from rest, the decaying Taylor–Green vortex |
+| `crates/flow-verify/src/transient.rs` | The time-dependent verification cases: Couette and channel flow started from rest, the decaying Taylor–Green vortex, vortex shedding (2D-2) |
+| `crates/flow-post/src/series.rs` | Time series: whether a monitor oscillates, its period (upward crossings of the middle value), and its extremes (parabolic peaks) and mean over the last full period |
+| `crates/flow-cli/examples/shed.rs` | Exploration of the Re 100 cylinder: coefficients against time and the oscillation measured, for any mesh and step |
 | `crates/flow-solve/src/advice.rs` | Plain advice when a solve does not converge |
 | `crates/flow-post/src/fields.rs` | Nodal fields: speed, pressure, temperature, vorticity, stream function |
 | `crates/flow-post/src/locate.rs` | Finding the element that holds a point |
@@ -208,6 +210,9 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.2.0 | **The time settings sit inside the solver settings (`SolverSettings::time`), left out of the file while default** | Files and stored results from before 0.2.0 keep their fingerprint; one op (`set_solver`) edits them |
 | 0.2.0 | **A march that stopped carries on from its last step (BDF1 again); one that reached its end starts from rest**; the summary keeps one residual row and one monitor row per step, `times` and `t` | Resume works as it does for steady solves; charts plot against time |
 | 0.2.0 | **Boundary values are steady after an optional smooth ramp** (½(1 − cos πt/τ) on the driving share) | The Load machinery already scales every driving; time-varying boundaries wait for a use |
+| 0.2.1 | **Steps reuse an earlier factorisation (chord Newton), factoring afresh when a step contracts by less than 4×; adaptive steps solve to max(tol, 10⁻³ × accuracy)** | The factorisation dominates; measured 3× faster with the same answers |
+| 0.2.1 | **A longest step (default a hundredth of the run) caps adaptive steps** | Without it the error estimate grows steps through the onset of shedding and BDF2 damps the instability: the flow settled on the unstable steady state |
+| 0.2.1 | **2D-2's largest lift is reported, not counted**: 0.982–0.985 (mesh and step converged) against the 1996 interval 0.99–1.01 as quoted by later work; the benchmark's results pages could not be reached (network) | Honest: no widened tolerance; counted once the later reference values are checked |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -233,7 +238,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.1.14 | **Results:** formulas over fields, flow across any line, particle paths | ✅ |
 | 0.1.15 | **Guide and tutorial** | ✅ |
 | 0.2.0 | **Time-dependent flow:** time stepping, with the step size chosen for accuracy; verified against flows that start from rest and have an exact answer | ✅ |
-| 0.2.1 | **Vortex shedding:** the cylinder in a channel at Re 100: the benchmark's largest drag and lift and its Strouhal number in the verification report | ⬜ |
+| 0.2.1 | **Vortex shedding:** the cylinder in a channel at Re 100: the benchmark's largest drag and lift and its Strouhal number in the verification report | ✅ (largest lift reported, not counted) |
 | 0.2.2 | **Faster flows:** stabilisation for flows where convection dominates, so coarser meshes stay smooth | ⬜ |
 | 0.2.3 | **Animations:** play the flow through time; monitors plotted over time; save frames as pictures | ⬜ |
 | 0.2.4 | **Transient heat:** heating and cooling over time, with natural convection | ⬜ |
@@ -399,6 +404,12 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Window: Solver settings › Time; Solve › In Time and Time steps…; run line, badge, results tree and PDF report in time; monitors against time; help card and glossary.
 - Verification: Couette start-up (order 2.05 with fixed steps, error 8.7e-5; adaptive 10⁻⁴ gives 5.3e-4 at the end), channel start-up through the model (centre speed 3e-5, flow 8e-5, wall friction 1.1e-4 relative), Taylor–Green decay (order 2.05 against a run with 8× smaller steps, L2 error 6.6e-5, all spatial). Larger Taylor–Green steps (0.2 to 0.05) gave orders 2.4 → 2.2: pre-asymptotic, so the measured steps are 0.05 to 0.0125.
 - 9 new UI checks (272 in all). Real app: the cavity started from rest to 3 s, 39 steps, monitors against time.
+
+### 2026-12-26: Session 4, continued (0.2.1: vortex shedding)
+- 0.2.0 released (run 51900937524) after one failed run: the release-mode examples test counted time steps as continuation steps. Fixed the test; the full release-mode suite (`--include-ignored`) now runs locally before every release.
+- Solver: chord Newton for time steps (`LinearSolver::again`, `SparseLu` keeps its last factors), per-step tolerance, `TimeSettings::max_step`.
+- Post: `series::oscillation`. Engine: values group "Oscillation" (period, frequency, lowest, highest, mean per swinging monitor; Strouhal number from the lift first); unit kind "freq" (Hz).
+- Example `cylinder-100`. Verification `cylinder_shedding` (tier 3, about 9 minutes): mesh 0.02 / 0.0025 at the cylinder, steps ≤ 0.005 s, to t = 7 s. Trials: coarse 34k unknowns: St 0.2977, cD 3.2168, cL 0.952; 66k: St 0.3007, cD 3.2266, cL 0.9826; steps halved: St 0.3015, cD 3.2270, cL 0.9840; 76k (cylinder 0.0015): 0.3007, 3.2265, 0.9824; 149k (finer wake): 0.3008, 3.2267, 0.9821.
 
 ## 5. Known limits
 

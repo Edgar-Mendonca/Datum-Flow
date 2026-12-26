@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.2.0**, run on 2026-12-26 (4 threads, linux x86_64; 733 s). **93 of 93 checks pass**.
+Version **0.2.1**, run on 2026-12-26 (4 threads, linux x86_64; 1238 s). **100 of 100 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -48,10 +48,10 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Flow across lines, particle paths, formulas | Flow across a slanting line in a round pipe (m³/s) | 2.44947031998e-7 | 2.44947e-7 | 1.1e-15 | 1.0e-8 | **PASS** | exact (Q = π R⁴ Δp / (8 μ L)) |
 | Flow across lines, particle paths, formulas | Flow across a line behind the cylinder, over the flow in | 1 | 1.000006 | 6.5e-6 | 1.0e-4 | **PASS** | exact (mass is conserved) |
 | Couette flow started from rest | Largest error of the velocity at t = 0.1 h²/ν, over the plate speed (fixed steps of 0.0025 h²/ν) | 0 | 8.69522e-5 | 8.7e-5 abs | 2.0e-4 abs | **PASS** | exact (Fourier series of the heat equation) |
-| Couette flow started from rest | Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed | 0 | 0.0005328559 | 5.3e-4 abs | 1.0e-3 abs | **PASS** | exact (Fourier series of the heat equation) |
-| Channel flow started from rest | Speed on the centre line at t = 0.05 H²/ν (m/s) | 0.000462058779795 | 0.0004620723 | 2.9e-5 | 2.0e-4 | **PASS** | exact (Fourier series of the diffusion equation) |
-| Channel flow started from rest | Flow through the channel at t = 0.05 H²/ν (m³/s per metre depth) | 3.31162606978e-6 | 3.31188e-6 | 7.7e-5 | 2.0e-4 | **PASS** | exact (Fourier series of the diffusion equation) |
-| Channel flow started from rest | Friction on the walls at t = 0.05 H²/ν (N per metre depth) | 1.00817564041e-5 | 1.008291e-5 | 1.1e-4 | 1.0e-3 | **PASS** | exact (Fourier series of the diffusion equation) |
+| Couette flow started from rest | Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed | 0 | 1.918487e-5 | 1.9e-5 abs | 1.0e-3 abs | **PASS** | exact (Fourier series of the heat equation) |
+| Channel flow started from rest | Speed on the centre line at t = 0.05 H²/ν (m/s) | 0.000462058779795 | 0.0004620598 | 2.3e-6 | 2.0e-4 | **PASS** | exact (Fourier series of the diffusion equation) |
+| Channel flow started from rest | Flow through the channel at t = 0.05 H²/ν (m³/s per metre depth) | 3.31162606978e-6 | 3.311643e-6 | 5.0e-6 | 2.0e-4 | **PASS** | exact (Fourier series of the diffusion equation) |
+| Channel flow started from rest | Friction on the walls at t = 0.05 H²/ν (N per metre depth) | 1.00817564041e-5 | 1.008181e-5 | 5.7e-6 | 1.0e-3 | **PASS** | exact (Fourier series of the diffusion equation) |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
 | Taylor–Green vortex decaying | L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125) | 0 | 6.628971e-5 | 6.6e-5 abs | 1.0e-4 abs | **PASS** | exact (Taylor & Green 1937) |
 
@@ -83,7 +83,7 @@ Notes:
 - **Flow across lines, particle paths, formulas: Largest value of the formula u − 6U(y/H)(1 − y/H), over the mean speed.** A formula over the fields with a parameter U, worked out at every node.
 - **Flow across lines, particle paths, formulas: Flow across a slanting line in a round pipe (m³/s).** Axisymmetric: the line sweeps a cone; the flow through it is 2π ∫ u·n r ds.
 - **Flow across lines, particle paths, formulas: Flow across a line behind the cylinder, over the flow in.** The Cylinder example. Taylor–Hood elements conserve mass only weakly (on average against the pressure's shape functions), so across a line inside the fluid the flow matches to the discretization, not to round-off.
-- **Couette flow started from rest: Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed.** 73 steps, from 10⁻⁵ h²/ν at the start (the plate starts at once) growing as the flow settles. The accuracy is per step; the errors of the steps add up, so the error at the end is a few times larger.
+- **Couette flow started from rest: Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed.** 140 steps, from 10⁻⁵ h²/ν at the start (the plate starts at once) growing as the flow settles. The accuracy is per step; the errors of the steps add up, so the error at the end is a few times larger.
 - **Channel flow started from rest: Speed on the centre line at t = 0.05 H²/ν (m/s).** Water, H = 1 cm, Δp = 2 mPa over 2 cm; read at t = 0.05 H²/ν = 5.0 s, while the flow is still rising (steady speed reached about 0.4 H²/ν). Steps chosen for an accuracy of 10⁻⁵.
 - **Channel flow started from rest: Friction on the walls at t = 0.05 H²/ν (N per metre depth).** From the reactions at the wall nodes, which include the fluid's inertia in a time step.
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
@@ -109,7 +109,7 @@ Notes:
 - **Manufactured solution: flow, heat and buoyancy: Observed order of accuracy: velocity (L2 norm).** Regular meshes of the unit square, each half the size of the last; the order is taken from the two finest. Meshes, coarse to fine (element size → value): 0.125 → 0.003640752; 0.0625 → 0.0004706877; 0.0312 → 6.008477e-5.
 - **Manufactured solution: flow, heat and buoyancy: Observed order of accuracy: pressure (L2 norm).** Regular meshes of the unit square, each half the size of the last; the order is taken from the two finest. Meshes, coarse to fine (element size → value): 0.125 → 0.01039228; 0.0625 → 0.002303076; 0.0312 → 0.0005610195.
 - **Manufactured solution: flow, heat and buoyancy: Observed order of accuracy: temperature (L2 norm).** Regular meshes of the unit square, each half the size of the last; the order is taken from the two finest. Meshes, coarse to fine (element size → value): 0.125 → 0.0005724902; 0.0625 → 7.295222e-5; 0.0312 → 9.192319e-6.
-- **Taylor–Green vortex decaying: Observed order of accuracy: velocity, in time (fixed steps).** On the square 0 to π, ν = 0.1 (Re about 30 on the side), 24 × 24 squares; steps of 0.05, 0.025 and 0.0125 to t = 1, each compared with steps of 0.0015625 on the same mesh (larger steps show an order above 2 that falls towards 2: not yet the asymptotic range). Convection is in this flow, so the Newton steps are tested too. Meshes, coarse to fine (element size → value): 0.05 → 1.971488e-6; 0.025 → 4.662118e-7; 0.0125 → 1.124359e-7.
+- **Taylor–Green vortex decaying: Observed order of accuracy: velocity, in time (fixed steps).** On the square 0 to π, ν = 0.1 (Re about 30 on the side), 24 × 24 squares; steps of 0.05, 0.025 and 0.0125 to t = 1, each compared with steps of 0.0015625 on the same mesh (larger steps show an order above 2 that falls towards 2: not yet the asymptotic range). Convection is in this flow, so the Newton steps are tested too. Meshes, coarse to fine (element size → value): 0.05 → 1.971488e-6; 0.025 → 4.662117e-7; 0.0125 → 1.124359e-7.
 
 ## 3. Benchmarks
 
@@ -160,6 +160,9 @@ Notes:
 | Heat transfer in a round pipe | Nusselt number, wall at one temperature (T) | 3.6567935 | 3.65965 | 7.8e-4 | 2.0e-3 | **PASS** | Shah & London (1978), Chapter V, eq. 172: Nu = 3.6567935 *(original paper)* |
 | Heated cavity, Ra 10⁶, boundary layers | Average Nusselt number on the hot wall | 8.8 | 8.820962 | 2.4e-3 | 1.0e-2 | **PASS** | de Vahl Davis (1983), Table V; its error, Table VII: 1% *(original paper)* |
 | Cylinder in a channel, Re 20, adaptive refinement | Drag coefficient after four cycles | 5.57953523384 | 5.579536 | 1.2e-7 | 1.0e-5 | **PASS** | Schäfer & Turek, the authors' later reference computation (ten digits) *(secondary sources)* |
+| Cylinder in a channel, Re 100 (vortex shedding) | Strouhal number f D / U, from the lift, within the paper's interval | 0.3 | 0.3007166 | 7.2e-4 abs | 5.0e-3 abs | **PASS** | Schäfer & Turek (1996), case 2D-2: the interval the authors estimated from all the groups' results *(secondary sources)* |
+| Cylinder in a channel, Re 100 (vortex shedding) | Largest drag coefficient, within the paper's interval | 3.23 | 3.226577 | 3.4e-3 abs | 1.0e-2 abs | **PASS** | Schäfer & Turek (1996), case 2D-2: the interval the authors estimated from all the groups' results *(secondary sources)* |
+| Cylinder in a channel, Re 100 (vortex shedding) | Net flow through all boundaries at t = 7 s, over the flow in | 0 | 2.166289e-15 | 2.2e-15 abs | 1.0e-8 abs | **PASS** | exact (mass is conserved) |
 
 Notes:
 
@@ -205,6 +208,8 @@ Notes:
 - **Heat transfer in a round pipe: Nusselt number, wall at one temperature (T).** Axisymmetric pipe, water, Re 40, Pe 280: the developed flow enters at 310 K, the wall at 300 K; read from the decay of the mixed-mean temperature between 20 and 32 diameters.
 - **Heated cavity, Ra 10⁶, boundary layers: Average Nusselt number on the hot wall.** The heated cavity example meshed three times coarser, with 8 layers on the walls (first 0.002 of the side, growing 1.3 times): 3740 elements, 2241 of them in the layers. The quadratic elements resolve these laminar layers well without them too; the row checks the layered mesh.
 - **Cylinder in a channel, Re 20, adaptive refinement: Drag coefficient after four cycles.** Started from a mesh three times coarser than the example's (37723 elements after the fourth cycle). Uniform refinement of the example's mesh stays near 1e-5 up to 24 000 elements; adaptive refinement goes well below.
+- **Cylinder in a channel, Re 100 (vortex shedding): Strouhal number f D / U, from the lift, within the paper's interval.** From rest to t = 7 s; 14882 elements at the cylinder 0.0025 m, steps chosen for an accuracy of 10⁻³ and at most 0.005 s (1409 steps). Read over the last full period of the lift (period 0.33254 s; the period before differed by 3.7e-7). The interval as quoted from the paper by later work; not yet checked against the paper's own table here.
+- **Cylinder in a channel, Re 100 (vortex shedding): Largest drag coefficient, within the paper's interval.** Over the last full period of the lift. Not counted as a check: the largest lift coefficient, 0.9824 (lowest -1.0175, mean -0.0181), against the paper's interval 0.99 to 1.01; see the notes on what is not verified.
 
 ## 4. Validation against experiment
 
@@ -226,18 +231,27 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.1.15 | Values unchanged since the last release, of those compared | 84 | 84 | 0 abs | 8.4e1 abs | **PASS** | Datum Flow 0.1.15 |
+| Compared with 0.2.0 | Values unchanged since the last release, of those compared | 92 | 88 | 4.0e0 abs | 9.2e1 abs | **PASS** | Datum Flow 0.2.0 |
+| Changed since 0.2.0 | Couette flow started from rest: Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed | 0.000532855926428 | 1.918487e-5 | 9.6e-1 | 1.0e-3 | **PASS** | Datum Flow 0.2.0 |
+| Changed since 0.2.0 | Channel flow started from rest: Speed on the centre line at t = 0.05 H²/ν (m/s) | 0.000462072279693 | 0.0004620598 | 2.7e-5 | 2.0e-4 | **PASS** | Datum Flow 0.2.0 |
+| Changed since 0.2.0 | Channel flow started from rest: Flow through the channel at t = 0.05 H²/ν (m³/s per metre depth) | 3.31187994672e-6 | 3.311643e-6 | 7.2e-5 | 2.0e-4 | **PASS** | Datum Flow 0.2.0 |
+| Changed since 0.2.0 | Channel flow started from rest: Friction on the walls at t = 0.05 H²/ν (N per metre depth) | 1.00829119372e-5 | 1.008181e-5 | 1.1e-4 | 1.0e-3 | **PASS** | Datum Flow 0.2.0 |
 
 Notes:
 
-- **Compared with 0.1.15: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.2.0: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Changed since 0.2.0: Couette flow started from rest: Largest error of the velocity at t = 0.1 h²/ν with steps chosen for an accuracy of 10⁻⁴, over the plate speed.** The value differs from the last release's. It passes if the new value is still within its own tolerance.
+- **Changed since 0.2.0: Channel flow started from rest: Speed on the centre line at t = 0.05 H²/ν (m/s).** The value differs from the last release's. It passes if the new value is still within its own tolerance.
+- **Changed since 0.2.0: Channel flow started from rest: Flow through the channel at t = 0.05 H²/ν (m³/s per metre depth).** The value differs from the last release's. It passes if the new value is still within its own tolerance.
+- **Changed since 0.2.0: Channel flow started from rest: Friction on the walls at t = 0.05 H²/ν (N per metre depth).** The value differs from the last release's. It passes if the new value is still within its own tolerance.
 
 ## Not verified
 
 - The cylinder benchmark's ten-digit reference values come from the benchmark authors' later reference computation (their results pages), not from the 1996 paper, which gives intervals; the case's definitions and the intervals were checked against the paper, and Datum Flow is checked against both.
 - The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.
 - Flows that are turbulent, compressible or three-dimensional: this version does not solve them.
-- Time-dependent flow (0.2.0) is checked on flows started from rest with exact histories and on a decaying vortex; flows that shed vortices (a published benchmark of drag, lift and frequency) are not checked yet, nor heating and cooling in time, nor the ramp.
+- Time-dependent flow is checked on flows started from rest with exact histories, a decaying vortex, and vortex shedding behind a cylinder (Schäfer & Turek's case 2D-2: the Strouhal number and largest drag against the paper's intervals). Not checked: heating and cooling in time, and the ramp.
+- Case 2D-2, the largest lift coefficient: Datum Flow gives 0.982 to 0.985, converged in mesh and step, against the paper's interval of 0.99 to 1.01. The interval was keyed in from later work quoting the paper, and the benchmark's later reference values (its results pages) could not be checked from here. It is given in the note of the largest-drag row and is not counted as a check until they are.
 - Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.
 - The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points.
 

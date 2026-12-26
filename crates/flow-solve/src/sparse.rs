@@ -64,6 +64,11 @@ impl Csc {
 pub trait LinearSolver: Send {
     fn solve(&mut self, a: &Csc, b: &[f64]) -> Result<Vec<f64>, String>;
     fn name(&self) -> &'static str;
+    /// Solve with the factors of the last matrix `solve` was given (a chord step of Newton's
+    /// method); None when the solver keeps none.
+    fn again(&mut self, _b: &[f64]) -> Option<Vec<f64>> {
+        None
+    }
 }
 
 /// Sparse direct LU with partial pivoting (faer). The symbolic analysis (ordering and fill) is
@@ -71,6 +76,8 @@ pub trait LinearSolver: Send {
 #[derive(Default)]
 pub struct SparseLu {
     symbolic: Option<(usize, usize, SymbolicLu<usize>)>,
+    /// The factors of the last matrix, for `again`.
+    last: Option<(usize, Lu<usize, f64>)>,
 }
 
 impl LinearSolver for SparseLu {
@@ -113,7 +120,21 @@ impl LinearSolver for SparseLu {
                 *o += dx[(i, 0)];
             }
         }
+        self.last = Some((a.n, lu));
         Ok(out)
+    }
+    fn again(&mut self, b: &[f64]) -> Option<Vec<f64>> {
+        let (n, lu) = self.last.as_ref()?;
+        if *n != b.len() || !b.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let mut rhs = Mat::<f64>::zeros(*n, 1);
+        for (i, v) in b.iter().enumerate() {
+            rhs[(i, 0)] = *v;
+        }
+        let x = lu.solve(&rhs);
+        let out: Vec<f64> = (0..*n).map(|i| x[(i, 0)]).collect();
+        out.iter().all(|v| v.is_finite()).then_some(out)
     }
 }
 

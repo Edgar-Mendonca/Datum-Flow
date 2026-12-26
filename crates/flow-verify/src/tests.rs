@@ -187,10 +187,3 @@ fn flows_started_from_rest_meet_their_exact_answers() {
     }
 }
 
-#[test]
-#[ignore = "about a minute in release mode: nightly and before a release"]
-fn the_decaying_vortex_is_second_order_in_time() {
-    if let Some(r) = crate::transient::taylor_green_decay().iter().find(|r| !r.pass) {
-        panic!("{} | {}: {:e} against {:e} (tolerance {:e})", r.case, r.quantity, r.result, r.reference, r.tolerance);
-    }
-}

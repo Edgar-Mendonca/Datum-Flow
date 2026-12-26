@@ -8,6 +8,7 @@ pub mod export;
 pub mod fields;
 pub mod locate;
 pub mod paths;
+pub mod series;
 pub mod values;
 
 #[cfg(test)]

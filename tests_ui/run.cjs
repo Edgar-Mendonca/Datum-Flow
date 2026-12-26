@@ -1027,6 +1027,8 @@ const shots = path.join(__dirname, "shots");
   check("the solver settings show the time settings", (await text(".insp")).includes("End time") && (await text(".insp")).includes("Accuracy"));
   const endIn = p.locator(".insp .ifield:has(label:has-text('End time')) input"); await endIn.fill("0.5"); await endIn.press("Enter"); await p.waitForTimeout(150);
   check("the end time is typed in", (await state()).m.solver.time.end === 0.5);
+  const lst = p.locator(".insp .ifield:has(label:has-text('Longest step')) input"); await lst.fill("0.02"); await lst.press("Enter"); await p.waitForTimeout(150);
+  check("the longest step is typed in", (await state()).m.solver.time.max_step === 0.02);
   await endIn.fill("-1"); await endIn.press("Enter"); await p.waitForTimeout(200);
   check("an end time below zero is refused", (await state()).m.solver.time.end === 0.5 && (await toastText()).includes("too small"), await toastText());
   await run("Solve"); await solved(300000);

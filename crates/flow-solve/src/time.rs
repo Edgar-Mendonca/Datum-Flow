@@ -16,7 +16,7 @@
 
 use crate::assemble::{assemble, Dofs, Load};
 use crate::setup::{Inertia, Setup};
-use crate::solve::{prepare, End, Solved, State, Stats, Step};
+use crate::solve::{prepare, End, Row, Run, Solved, State, Stats, Step};
 use crate::sparse::LinearSolver;
 use flow_core::model::SolverSettings;
 use flow_mesh::Mesh;
@@ -115,6 +115,8 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
     let span = end - t0;
     let mut dt = if ts.step > 0.0 { ts.step } else if ts.adaptive { span * 1e-4 } else { span / 200.0 };
     let dt_min = span * 1e-12;
+    let dt_max = if ts.max_step > 0.0 { ts.max_step } else { span / 100.0 };
+    if ts.adaptive { dt = dt.min(dt_max); }
     // The accepted states, newest first: (time, unknowns), at most three.
     let mut past: Vec<(f64, Vec<f64>)> = vec![(t0, x.clone())];
     let mut times: Vec<TimeRow> = vec![];
@@ -127,8 +129,13 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
     let mut dtemp = 0.0f64;
     let mut message = String::new();
     let mut stopped = false;
-    let tol = opt.tol;
-    let max_iter = opt.max_iter.min(15);
+    // Each step's equations are solved well past the error the step itself makes: to a
+    // thousandth of the accuracy asked for (steps chosen for accuracy), or to the solver's
+    // tolerance (fixed steps).
+    let tol = if ts.adaptive { opt.tol.max(1e-3 * ts.accuracy) } else { opt.tol };
+    let max_iter = opt.max_iter.min(25);
+    // Factors of an earlier Jacobian are at hand for chord steps.
+    let mut have = false;
     while t < end - dt_min {
         if times.len() as u32 >= ts.max_steps {
             message = format!("Stopped at the most steps allowed ({}), at t = {}.", ts.max_steps, short(t));
@@ -169,11 +176,12 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
         let iter0 = run.iter;
         let mut xt = pred.clone();
         let lam = ramp(tn, ts.ramp);
-        let out = run.level(&mut xt, &mut r, lam, tol, max_iter, 0, solver, on_iter)?;
+        let out = step_solve(&mut run, &mut xt, &mut r, lam, tol, max_iter, solver, &mut have, on_iter)?;
         match out {
             End::Stopped => { stopped = true; break; }
             End::Failed(why) => {
                 rejected += 1;
+                have = false;
                 dt *= 0.25;
                 if dt < dt_min || rejected > 40 {
                     message = format!("Stopped at t = {}: a step would not converge ({why}).", short(t));
@@ -224,7 +232,7 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
         }
         if ts.adaptive && past.len() >= 3 {
             let f = if error > 0.0 { 0.9 * error.powf(-1.0 / 3.0) } else { 2.0 };
-            dt *= f.clamp(0.2, 2.0);
+            dt = (dt * f.clamp(0.2, 2.0)).min(dt_max);
         }
     }
     let reached = t >= end - dt_min;
@@ -239,6 +247,79 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
     stats.seconds = clock.elapsed().as_secs_f64();
     let solved = Solved { state: State::from_vec(d, &x), x, residual: r_ok, dofs: d, converged: reached, stopped, history: std::mem::take(&mut run.history), message, stats };
     Ok(Marched { solved, times, t })
+}
+
+/// One step's nonlinear solve: Newton's method from the predicted state, reusing the factors of
+/// an earlier Jacobian (a chord step) while they keep the residual falling fast, and factoring
+/// afresh when they do not. Over a short step the Jacobian changes little, so most iterations
+/// need no new factorisation, by far the dearest part of a step.
+#[allow(clippy::too_many_arguments)]
+fn step_solve(run: &mut Run, x: &mut Vec<f64>, r: &mut Vec<f64>, lam: f64, tol: f64, max_iter: u32, solver: &mut dyn LinearSolver, have: &mut bool, on: &mut dyn FnMut(&Step) -> bool) -> Result<End, String> {
+    let (mesh, d) = (run.mesh, run.d);
+    let s = run.s.clone();
+    run.fix(x, lam);
+    *r = assemble(mesh, &s, d, x, Load(lam), false, None);
+    let mut fresh_next = !*have;
+    let merit_of = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    for it in 0..=max_iter {
+        let sc = run.scaled(r, x, true);
+        let merit = merit_of(sc);
+        if !merit.is_finite() {
+            return Ok(End::Failed("the numbers grew without limit".into()));
+        }
+        let row = Row { iter: run.iter, kind: if it == 0 { "Picard" } else { "Newton" }, load: lam, momentum: sc[0], continuity: sc[1], energy: sc[2] };
+        run.history.push(row);
+        if !on(&Step { row, dofs: d, x, residual: r }) {
+            return Ok(End::Stopped);
+        }
+        if row.worst() <= tol {
+            return Ok(End::Converged);
+        }
+        if it == max_iter {
+            break;
+        }
+        run.iter += 1;
+        let b: Vec<f64> = run.fr.fold(r, &s).into_iter().map(|v| -v).collect();
+        let mut fresh = fresh_next;
+        let mut dx = if fresh { None } else { solver.again(&b) };
+        if dx.is_none() {
+            assemble(mesh, &s, d, x, Load(lam), true, Some((&mut run.jac, &run.fr)));
+            dx = Some(solver.solve(&run.jac, &b)?);
+            fresh = true;
+            *have = true;
+        }
+        let dx = dx.expect("set above");
+        let step = |a: f64, run: &Run| -> Vec<f64> {
+            let fr = &run.fr;
+            let mut y: Vec<f64> = x.iter().enumerate().map(|(i, v)| if fr.map[i] != usize::MAX { v + a * dx[fr.map[i]] } else { *v }).collect();
+            fr.apply(&mut y, &s, lam);
+            y
+        };
+        // A full step; with fresh factors, halved until the residual falls.
+        let mut a = 1.0;
+        let mut taken = false;
+        for _ in 0..(if fresh { 6 } else { 1 }) {
+            let xt = step(a, run);
+            let rt = assemble(mesh, &s, d, &xt, Load(lam), false, None);
+            let mt = merit_of(run.scaled(&rt, &xt, false));
+            if mt.is_finite() && (mt < merit || merit < 1e-11) {
+                // Slow progress with old factors: factor afresh next time.
+                fresh_next = !fresh && mt > 0.25 * merit;
+                *x = xt;
+                *r = rt;
+                taken = true;
+                break;
+            }
+            a *= 0.5;
+        }
+        if !taken {
+            if fresh {
+                return Ok(End::Failed("Newton's steps stopped making progress".into()));
+            }
+            fresh_next = true;
+        }
+    }
+    Ok(End::Failed(format!("the step did not converge in {max_iter} iterations")))
 }
 
 /// A time in seconds, short.

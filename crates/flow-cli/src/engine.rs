@@ -487,9 +487,40 @@ impl Engine {
         let v = Values::new(m, mesh, &r.solved.state, &r.solved.residual, r.solved.dofs);
         let mut out = vec![];
         let mut row = |group: &'static str, name: String, value: f64, kind: &'static str, note: &'static str| out.push(ValueRow { group, name, value, kind, note });
+        let mut kinds = vec![];
         for mon in &m.monitors {
             let (value, kind) = monitor(&v, &r.locator, &mon.kind);
             row("Monitors", mon.name.clone(), value, kind, "");
+            kinds.push(kind);
+        }
+        // In time: each monitor that has settled into an oscillation, over its last full period,
+        // and the Strouhal number f L / U (the lift's frequency first, as a body sheds vortices).
+        let sm = &r.summary;
+        if sm.t.is_some() && sm.times.len() == sm.monitors.len() {
+            let t: Vec<f64> = sm.times.iter().map(|x| x.t).collect();
+            let mut strouhal: Option<(usize, f64)> = None;
+            for (i, mon) in m.monitors.iter().enumerate() {
+                let y: Vec<f64> = sm.monitors.iter().map(|v| v.get(i).copied().unwrap_or(f64::NAN)).collect();
+                if !y.iter().all(|x| x.is_finite()) { continue; }
+                let scale = y.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+                let Some(o) = flow_post::series::oscillation(&t, &y, 1e-6 * scale.max(1e-300)) else { continue };
+                let kind = kinds.get(i).copied().unwrap_or("ratio");
+                row("Oscillation", format!("{}: period", mon.name), o.period, "time", "from the last two upward crossings of its middle value");
+                row("Oscillation", format!("{}: frequency", mon.name), o.frequency, "freq", "");
+                row("Oscillation", format!("{}: lowest", mon.name), o.min, kind, "over the last full period");
+                row("Oscillation", format!("{}: highest", mon.name), o.max, kind, "over the last full period");
+                row("Oscillation", format!("{}: mean", mon.name), o.mean, kind, "over the last full period");
+                let lift = matches!(mon.kind, MonitorKind::Lift { .. });
+                if strouhal.is_none() || (lift && !matches!(m.monitors[strouhal.expect("set").0].kind, MonitorKind::Lift { .. })) {
+                    strouhal = Some((i, o.frequency));
+                }
+            }
+            let n = numbers(m);
+            if let Some((i, f)) = strouhal {
+                if n.speed > 0.0 && n.length > 0.0 {
+                    row("Oscillation", format!("Strouhal number (from {})", m.monitors[i].name), f * n.length / n.speed, "ratio", "frequency × reference length / reference speed");
+                }
+            }
         }
         let heat = r.solved.dofs.heat;
         for b in m.boundaries.iter().filter(|b| mesh.edges.iter().any(|e| e.boundary == b.id)) {
@@ -689,10 +720,11 @@ mod tests {
         let scale = get("Flow in").max(n.speed.max(get("Largest speed")) * n.length * 1e-3);
         assert!(get("Net flow through all boundaries").abs() <= 1e-9 * scale, "{id}: net {} of {}", get("Net flow through all boundaries"), scale);
         // Newton takes over after the Picard start and finishes in a few steps. A model solved in
-        // time instead reaches its end time, every step converged.
+        // time instead reaches its end time (a step whose prediction already meets the tolerance
+        // needs no iteration).
         let newton = s.history.iter().filter(|h| h.kind == "Newton").count();
         if m.solver.time.on {
-            assert!(s.t == Some(m.solver.time.end) && !s.times.is_empty() && s.times.iter().all(|r| r.iters >= 1), "{id}: {}", s.message);
+            assert!(s.t == Some(m.solver.time.end) && !s.times.is_empty(), "{id}: {}", s.message);
         } else {
             assert!(newton <= most_newton && s.stats.steps == 0, "{id}: {newton} Newton steps, {} continuation steps", s.stats.steps);
         }
@@ -712,7 +744,8 @@ mod tests {
     fn every_example_solves_in_under_a_minute_and_conserves_mass() {
         for (id, _, _) in examples::EXAMPLES {
             // Ra 10⁶ needs damped Newton steps at first: more of them, still no continuation.
-            if id != "empty" { conserves(id, 60.0, if id == "heated-1e6" { 20 } else { 10 }); }
+            // The vortex-shedding example takes minutes; the verification's 2D-2 case solves it.
+            if id != "empty" && id != "cylinder-100" { conserves(id, 60.0, if id == "heated-1e6" { 20 } else { 10 }); }
         }
     }
 
@@ -822,5 +855,34 @@ mod tests {
         st.mesh.size = 0.1;
         let ss = Engine::default().solve_now(&st, 1, &mut |p| { assert!(p.time.is_none() && !p.inner); true }).unwrap();
         assert!(ss.converged && ss.t.is_none() && ss.times.is_empty());
+    }
+
+    #[test]
+    fn a_monitor_that_swings_gets_its_period_extremes_and_strouhal_number() {
+        let mut m = examples::cavity(100.0);
+        m.mesh.size = 0.1;
+        m.solver.time = TimeSettings { on: true, end: 2.0, max_step: 0.01, ..Default::default() };
+        m.monitors = vec![Monitor { name: "Drag".into(), kind: MonitorKind::Drag { boundary: 2 } }, Monitor { name: "Lift".into(), kind: MonitorKind::Lift { boundary: 2 } }];
+        let mut e = Engine::default();
+        e.solve_now(&m, 1, &mut |_| true).unwrap();
+        // The march here barely swings; give its history a known swing to read back.
+        let r = e.results.as_mut().unwrap();
+        let t: Vec<f64> = r.summary.times.iter().map(|x| x.t).collect();
+        r.summary.monitors = t.iter().map(|t| vec![2.0 + 0.1 * (2.0 * std::f64::consts::PI * t / 0.4).cos(), 0.5 * (2.0 * std::f64::consts::PI * t / 0.2).sin()]).collect();
+        let rows = e.values(&m).unwrap();
+        let get = |n: &str| rows.iter().find(|r| r.name == n).unwrap_or_else(|| panic!("{n}: {:?}", rows.iter().map(|r| &r.name).collect::<Vec<_>>())).value;
+        assert!((get("Lift: period") - 0.2).abs() < 1e-3 && (get("Lift: frequency") - 5.0).abs() < 0.05);
+        assert!((get("Lift: highest") - 0.5).abs() < 2e-3 && (get("Lift: lowest") + 0.5).abs() < 2e-3, "{} {}", get("Lift: highest"), get("Lift: lowest"));
+        assert!((get("Drag: period") - 0.4).abs() < 2e-3 && (get("Drag: mean") - 2.0).abs() < 1e-2);
+        // f L / U with the lid's speed (1 m/s) and the box's size (1 m), from the lift.
+        let n = numbers(&m);
+        assert!((get("Strouhal number (from Lift)") - 5.0 * n.length / n.speed).abs() < 0.05 * n.length / n.speed);
+        assert!(rows.iter().find(|r| r.name == "Lift: frequency").unwrap().kind == "freq");
+        // A steady model has no oscillation group.
+        let mut st = m.clone();
+        st.solver.time.on = false;
+        let mut es = Engine::default();
+        es.solve_now(&st, 1, &mut |_| true).unwrap();
+        assert!(es.values(&st).unwrap().iter().all(|r| r.group != "Oscillation"));
     }
 }

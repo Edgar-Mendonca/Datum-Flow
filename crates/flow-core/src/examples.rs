@@ -5,7 +5,7 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 16] = [
+pub const EXAMPLES: [(&str, &str, &str); 17] = [
     ("tutorial", "Tutorial: a warm rod in a water channel", "The guided example: every view used, with a note on each saying how it was filled in."),
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
@@ -13,6 +13,7 @@ pub const EXAMPLES: [(&str, &str, &str); 16] = [
     ("cavity-thinning", "Cavity, shear-thinning fluid", "The lid-driven box with a power-law fluid, n = 0.5: the eddy moves towards the lid."),
     ("channel", "Channel flow", "Water between two plates: the exact parabolic profile and pressure drop."),
     ("cylinder", "Flow past a cylinder, Re 20", "The standard benchmark: drag, lift and pressure difference."),
+    ("cylinder-100", "Vortex shedding behind a cylinder, Re 100", "The benchmark cylinder five times faster, followed in time: vortices shed from alternate sides."),
     ("step", "Backward-facing step", "Air over a step: how far the recirculation reaches."),
     ("pipe-expansion", "Pipe with a sudden expansion", "A round pipe that doubles in diameter, solved as axisymmetric: the ring eddy past the step."),
     ("cylinder-row", "Row of cylinders, one section", "A repeating section of an endless row: periodic ends, slip lines between the rows."),
@@ -30,7 +31,7 @@ pub const FOLDERS: [&str; 3] = ["Flow in channels", "Closed boxes", "Heat"];
 /// The folder an example belongs to ("" for the empty model).
 pub fn folder(id: &str) -> &'static str {
     match id {
-        "tutorial" | "channel" | "cylinder" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
+        "tutorial" | "channel" | "cylinder" | "cylinder-100" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
         "cavity-100" | "cavity-1000" | "cavity-start" | "cavity-thinning" => FOLDERS[1],
         "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heatsink" => FOLDERS[2],
         _ => "",
@@ -110,6 +111,18 @@ pub fn cylinder() -> Model {
         lines: vec![Line { name: "Wake centre line".into(), a: [0.25, 0.2], b: [2.2, 0.2], n: 201 }],
         ..Default::default()
     }
+}
+
+/// Schäfer & Turek's case 2D-2: the cylinder in a channel at Re 100 (mean inlet speed 1 m/s),
+/// followed in time from rest until the vortex street is fully developed.
+pub fn cylinder_shedding() -> Model {
+    let mut m = cylinder();
+    m.name = "Vortex shedding behind a cylinder, Re 100".into();
+    m.notes = "The benchmark of Schäfer & Turek (1996), case 2D-2: the cylinder of the Re 20 example with the inlet five times faster (mean 1 m/s, Re 100), followed in time from rest. The wake soon starts to swing and vortices leave the cylinder from alternate sides, about three times a second. Solve, then open Solve › Monitors: the lift swings between about −1 and +1 (coefficients are the force × 20 here, 2 F / (ρ U² D) with U = 1 m/s), and the drag swings twice as fast. Values › Oscillation gives the period, the extremes and the Strouhal number (published interval 0.295 to 0.305). The inlet rises to its full speed over the first half second (Time › Ramp). The longest step is held at 0.01 s, a thirtieth of the period: longer steps would damp the swinging before it could grow. It takes a few minutes.".into();
+    m.boundaries[0].kind = BcKind::inlet(1.0, Profile::Parabolic);
+    m.solver.time = TimeSettings { on: true, end: 8.0, max_step: 0.01, ramp: 0.5, ..Default::default() };
+    m.probes.push(Probe { name: "In the wake".into(), x: 0.5, y: 0.2 });
+    m
 }
 
 /// The tutorial (Help › Tutorial): water at 20 °C flows slowly past a rod kept at 40 °C, in a
@@ -321,6 +334,7 @@ pub fn example(id: &str) -> Option<Model> {
         "tutorial" => tutorial(),
         "channel" => channel(),
         "cylinder" => cylinder(),
+        "cylinder-100" => cylinder_shedding(),
         "step" => step(100.0),
         "cylinder-row" => cylinder_row(),
         "pipe-expansion" => pipe_expansion(),

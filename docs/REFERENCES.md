@@ -51,6 +51,7 @@ Example rows to use: n = 1.5, Re 100, ψ_c = −0.11522 at (0.5628, 0.7282); n =
 
 ## Still missing
 
-- John (2004), *Int. J. Numer. Meth. Fluids* 44, 777–788: tighter reference values for the time-dependent cylinder (2D-3). Not essential: the Schäfer & Turek report already gives the intervals for 2D-2 and 2D-3 (0.2.1).
+- Schäfer & Turek (1996), case 2D-2: the intervals used in 0.2.1 (c_D,max 3.22–3.24, c_L,max 0.99–1.01, St 0.295–0.305) were keyed in from later work quoting the paper, not from the paper's own table; to be checked against it. The benchmark's later reference values for 2D-2 (its results pages) are wanted too: Datum Flow's largest lift, 0.982–0.985, lies under the paper's interval.
+- John (2004), *Int. J. Numer. Meth. Fluids* 44, 777–788: tighter reference values for the time-dependent cylinder (2D-3).
 - Salari & Knupp (2000), SAND2000-1444: the method of manufactured solutions (optional; the method is used and cited from secondary descriptions).
 - For large eddy simulation (0.7.3): Smagorinsky (1963), Germano et al. (1991), Lilly (1992), Moser, Kim & Mansour (1999).

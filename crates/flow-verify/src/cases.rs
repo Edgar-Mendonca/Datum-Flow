@@ -442,6 +442,7 @@ pub fn full() -> Vec<Check> {
     c.extend(layered_heated());
     c.extend(adaptive_cylinder());
     c.extend(crate::transient::taylor_green_decay());
+    c.extend(crate::transient::cylinder_shedding());
     c.sort_by_key(|x| x.tier);
     c
 }
