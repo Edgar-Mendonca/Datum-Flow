@@ -192,7 +192,7 @@ const STEPS: Step[] = [
     <label class="chk"><input type="checkbox" checked={M().physics.buoyancy} onChange={e => C.buoyancy(e.currentTarget.checked)} /> Buoyancy: warm fluid rises</label>
   </> },
   { t: "Boundaries", icon: "bc", done: () => out()!.edges.length > 0 && out()!.edges.every(e => e.boundary), body: () => {
-    const free = () => out()!.edges.filter(e => !e.boundary).length;
+    const free = () => out()!.edges.filter(e => !e.boundary && !e.interface).length;
     return <>
       <p>Say what every edge is: where the fluid comes in, where it leaves, the walls, and any symmetry line. Add one, then click its edges in the view.</p>
       <div class="srow"><button class="btn" onClick={C.inlet}>Inlet</button><button class="btn" onClick={C.outlet}>Outlet</button><button class="btn" onClick={C.wall}>Wall</button><button class="btn" onClick={C.symmetry}>Symmetry</button><button class="btn" disabled={!free()} onClick={C.wallRest}>Wall the rest</button></div>

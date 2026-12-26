@@ -422,6 +422,7 @@ pub fn quick() -> Vec<Check> {
     c.extend(crate::stabilised::convection_layer());
     c.extend(crate::transient::conduction_started());
     c.extend(crate::transient::convective_slab());
+    c.extend(crate::solids::composite_wall());
     c.extend(kovasznay(&[4, 8, 16]));
     c.extend(manufactured(&[8, 16, 32]));
     c.extend(cylinder());
@@ -449,6 +450,8 @@ pub fn full() -> Vec<Check> {
     c.extend(crate::stabilised::stabilised_exact());
     c.extend(crate::transient::heating_box());
     c.extend(crate::transient::cylinder_unsteady_inflow());
+    c.extend(crate::solids::kaminski_prakash());
+    c.extend(crate::solids::counterflow_exchanger());
     c.sort_by_key(|x| x.tier);
     c
 }
@@ -459,7 +462,7 @@ pub(crate) fn bnd(id: u32, name: &str, shape: u32, edges: &[u32], kind: BcKind, 
     Boundary { id, name: name.into(), edges: edges.iter().map(|e| EdgeRef { shape, edge: *e }).collect(), kind, heat }
 }
 pub(crate) fn box_shape(x0: f64, y0: f64, x1: f64, y1: f64) -> Shape {
-    Shape { id: 1, name: "Box".into(), hole: false, geom: Geom::rect(x0, y0, x1, y1), edges: vec!["Bottom".into(), "Right".into(), "Top".into(), "Left".into()] }
+    Shape { id: 1, name: "Box".into(), hole: false, geom: Geom::rect(x0, y0, x1, y1), edges: vec!["Bottom".into(), "Right".into(), "Top".into(), "Left".into()], solid: None }
 }
 /// The largest velocity error over the mesh nodes, against `exact`, over `scale`.
 fn vel_error(r: &Run, exact: impl Fn([f64; 2]) -> [f64; 2], scale: f64) -> f64 {
@@ -492,7 +495,7 @@ pub fn slip_slope() -> Vec<Check> {
     let (c, s) = ((PI / 6.0).cos(), (PI / 6.0).sin());
     let rot = |x: f64, y: f64| [x * c - y * s, x * s + y * c];
     let pts = vec![rot(0.0, 0.0), rot(l, 0.0), rot(l, h), rot(0.0, h)];
-    let shape = Shape { id: 1, name: "Channel".into(), hole: false, geom: Geom::poly(&pts), edges: vec!["Lower".into(), "Out".into(), "Upper".into(), "In".into()] };
+    let shape = Shape { id: 1, name: "Channel".into(), hole: false, geom: Geom::poly(&pts), edges: vec!["Lower".into(), "Out".into(), "Upper".into(), "In".into()], solid: None };
     let mut m = Model { name: case.into(), shapes: vec![shape], fluid: flow_core::fluid::preset("water", 293.15).expect("water"), solver: tight(), ..Default::default() };
     m.boundaries = vec![
         bnd(2, "In", 1, &[3], BcKind::inlet(u, Profile::Uniform), HeatBc::Insulated),

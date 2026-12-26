@@ -29,6 +29,7 @@
     "Parameters that drive speeds, temperatures and sketch dimensions, and sweeps with a table and a chart of the results",
     "Status badges, a results tree with each field's range, and tables typed into in place",
     "2D laminar flow and heat, steady or followed in time with steps chosen for accuracy: start-ups, vortex shedding, heating and cooling, natural convection",
+    "Heat through solid parts beside the fluid: walls, fins and heaters, meshed with the fluid and checked against exact and published cases",
     "Inlets by speed, flow rate, pressure, formula or table; slip walls at any slope; periodic sections; walls that lose heat to the outside",
     "Non-Newtonian fluids (power law, Carreau) and viscosity that follows the temperature",
     "Axisymmetric models for pipes, nozzles and expansions: the full round flow from half a section",
@@ -53,17 +54,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.2.6",
-      "title": "Heat through solids",
-      "when": "Next",
-      "items": [
-        "Solid parts beside the fluid, heat passing through both"
-      ]
-    },
-    {
       "v": "0.2.7",
       "title": "Heat-sink cases",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "Fins with their own conduction, and their benchmarks"
       ]

@@ -326,16 +326,48 @@ impl Values<'_> {
             return 0.0;
         }
         let (t, t0) = (&self.state.t, self.m.physics.t_ref);
+        let fluid = self.m.fluid.rho * self.m.fluid.cp;
         let mut sum = 0.0;
-        for tri in &self.mesh.tris {
+        for (k, tri) in self.mesh.tris.iter().enumerate() {
+            // A solid part's elements hold heat with their own material.
+            let rc = match self.mesh.solid.get(k).copied().unwrap_or(0) {
+                0 => fluid,
+                id => self.m.shape(id).and_then(|s| s.solid.as_ref()).map(|x| x.rho * x.cp).unwrap_or(fluid),
+            };
             let xy = tri.map(|n| self.mesh.nodes[n as usize]);
             for q in QP {
                 let g = geo(&xy, q.0, q.1);
                 let tt: f64 = (0..6).map(|a| g.n[a] * t[tri[a] as usize]).sum();
-                sum += g.det * q.2 * self.radius(g.x) * (tt - t0);
+                sum += rc * g.det * q.2 * self.radius(g.x) * (tt - t0);
             }
         }
-        self.m.fluid.rho * self.m.fluid.cp * self.scale() * sum
+        self.scale() * sum
+    }
+    /// A solid part's lowest, highest and mean temperature (K), the mean over its area (or volume,
+    /// round); None when no element is in it or there is no temperature.
+    pub fn solid_temperatures(&self, id: u32) -> Option<[f64; 3]> {
+        if !self.dofs.heat {
+            return None;
+        }
+        let t = &self.state.t;
+        let (mut lo, mut hi, mut sum, mut vol) = (f64::INFINITY, f64::NEG_INFINITY, 0.0, 0.0);
+        for (k, tri) in self.mesh.tris.iter().enumerate() {
+            if self.mesh.solid.get(k).copied().unwrap_or(0) != id {
+                continue;
+            }
+            for n in tri {
+                lo = lo.min(t[*n as usize]);
+                hi = hi.max(t[*n as usize]);
+            }
+            let xy = tri.map(|n| self.mesh.nodes[n as usize]);
+            for q in QP {
+                let g = geo(&xy, q.0, q.1);
+                let w = g.det * q.2 * self.radius(g.x);
+                sum += w * (0..6).map(|a| g.n[a] * t[tri[a] as usize]).sum::<f64>();
+                vol += w;
+            }
+        }
+        (vol > 0.0).then(|| [lo, hi, sum / vol])
     }
     /// Heat balance (W): conducted in through walls, carried out by the flow (net).
     pub fn heat_balance(&self) -> (f64, f64) {

@@ -236,10 +236,43 @@ pub struct Shape {
     pub geom: Geom,
     /// A name for every edge (shown on the view and in the boundary lists).
     pub edges: Vec<String>,
+    /// A solid part (0.2.6): heat conducts through it, nothing flows. It takes its place out of
+    /// the flow region and is meshed with it, the two sharing nodes along their interface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solid: Option<Solid>,
 }
+
+/// A solid part's material, with its properties at one temperature (SI).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Solid {
+    pub material: String,
+    /// Thermal conductivity (W/m·K), density (kg/m³), specific heat (J/kg·K).
+    pub k: f64,
+    pub rho: f64,
+    pub cp: f64,
+}
+impl Solid {
+    pub fn problem(&self) -> Option<&'static str> {
+        if !(self.k.is_finite() && self.rho.is_finite() && self.cp.is_finite()) { return Some("A solid's properties must be numbers."); }
+        if self.k <= 0.0 || self.rho <= 0.0 || self.cp <= 0.0 { return Some("A solid's conductivity, density and specific heat must be above zero."); }
+        None
+    }
+}
+
+/// Solid materials to pick from: rounded handbook values at about 300 K (k W/m·K, ρ kg/m³, cp J/kg·K).
+/// Check them against the data sheet of the material actually used.
+pub const MATERIALS: [(&str, f64, f64, f64); 7] = [
+    ("Copper", 401.0, 8933.0, 385.0),
+    ("Aluminium", 237.0, 2702.0, 903.0),
+    ("Carbon steel", 60.5, 7854.0, 434.0),
+    ("Stainless steel", 14.9, 7900.0, 477.0),
+    ("Glass", 1.4, 2225.0, 835.0),
+    ("Concrete", 1.4, 2300.0, 880.0),
+    ("Polymer (nylon)", 0.25, 1140.0, 1670.0),
+];
 impl Default for Shape {
     fn default() -> Self {
-        Shape { id: 0, name: String::new(), hole: false, geom: Geom::rect(0.0, 0.0, 1.0, 1.0), edges: vec![] }
+        Shape { id: 0, name: String::new(), hole: false, geom: Geom::rect(0.0, 0.0, 1.0, 1.0), edges: vec![], solid: None }
     }
 }
 
@@ -816,6 +849,34 @@ impl Model {
         let first = it.next()?;
         Some(it.fold(first, |b, c| [b[0].min(c[0]), b[1].min(c[1]), b[2].max(c[2]), b[3].max(c[3])]))
     }
+    /// Whether an edge lies along the outline of a shape of the other kind, fluid against solid
+    /// (0.2.6): an interface inside the region, which needs no boundary.
+    pub fn interface(&self, e: EdgeRef) -> bool {
+        let Some(s) = self.shape(e.shape) else { return false };
+        if s.hole || self.bounds().is_none() { return false; }
+        let b = self.bounds().unwrap_or([0.0; 4]);
+        let tol = 1e-9 * (b[2] - b[0]).hypot(b[3] - b[1]).max(1e-300);
+        let span = (b[2] - b[0]).hypot(b[3] - b[1]);
+        let (o, st) = s.geom.outline(span / 256.0, 64);
+        let i = e.edge as usize;
+        let (a, z) = (st.get(i).copied().unwrap_or(0), st.get(i + 1).copied().unwrap_or(o.len()));
+        let mut pts: Vec<[f64; 2]> = o[a..z].to_vec();
+        pts.push(o[z % o.len()]);
+        if pts.len() < 2 { return false; }
+        // Three points inside the edge, along its points.
+        let at = |f: f64| { let x = f * (pts.len() - 1) as f64; let k = (x.floor() as usize).min(pts.len() - 2); let r = x - k as f64; [pts[k][0] + r * (pts[k + 1][0] - pts[k][0]), pts[k][1] + r * (pts[k + 1][1] - pts[k][1])] };
+        let probes = [at(0.25), at(0.5), at(0.75)];
+        self.shapes.iter().filter(|t| t.id != s.id && !t.hole && t.solid.is_some() != s.solid.is_some()).any(|t| {
+            let (q, _) = t.geom.outline(span / 256.0, 64);
+            probes.iter().all(|p| (0..q.len()).any(|k| {
+                let (u, v) = (q[k], q[(k + 1) % q.len()]);
+                let (dx, dy) = (v[0] - u[0], v[1] - u[1]);
+                let l2 = dx * dx + dy * dy;
+                let f = if l2 > 0.0 { (((p[0] - u[0]) * dx + (p[1] - u[1]) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+                (u[0] + f * dx - p[0]).hypot(u[1] + f * dy - p[1]) <= tol.max(span * 1e-6)
+            }))
+        })
+    }
     /// Every edge of every shape.
     pub fn all_edges(&self) -> Vec<EdgeRef> {
         self.shapes.iter().flat_map(|s| (0..s.geom.edges() as u32).map(move |e| EdgeRef { shape: s.id, edge: e })).collect()
@@ -916,6 +977,12 @@ impl Model {
         if s.time.problem().is_some() {
             s.time = TimeSettings { on: s.time.on, ..TimeSettings::default() };
             notes.push("The time settings could not be used and were set back to their defaults.".into());
+        }
+        for sh in &mut self.shapes {
+            if sh.solid.as_ref().is_some_and(|x| x.problem().is_some()) {
+                sh.solid = None;
+                notes.push(format!("The material of {} could not be used and was removed.", sh.name));
+            }
         }
         // Shapes: unique ids, an edge name per edge, no broken outlines kept silently.
         let mut seen = std::collections::HashSet::new();

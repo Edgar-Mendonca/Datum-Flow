@@ -205,7 +205,10 @@ export const Canvas = () => {
         f.globalCompositeOperation = "source-over"; f.fillStyle = css("--pale");
         for (const s of o.m.shapes) if (!s.hole) { f.beginPath(); path(f, outline(geomOf(s)), true, moved(s)); f.fill(); }
         f.globalCompositeOperation = "destination-out";
-        for (const s of o.m.shapes) if (s.hole) { f.beginPath(); path(f, outline(geomOf(s)), true, moved(s)); f.fill(); }
+        for (const s of o.m.shapes) if (s.hole || s.solid) { f.beginPath(); path(f, outline(geomOf(s)), true, moved(s)); f.fill(); }
+        // Solid parts (0.2.6): grey, over the place they take out of the fluid.
+        f.globalCompositeOperation = "source-over"; f.fillStyle = css("--solid");
+        for (const s of o.m.shapes) if (s.solid) { f.beginPath(); path(f, outline(geomOf(s)), true, moved(s)); f.fill(); }
         ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(fills, 0, 0); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
       for (const l of ls) if (l.z < 0) { ctx.save(); l.draw(ctx, env); ctx.restore(); }
@@ -222,8 +225,10 @@ export const Canvas = () => {
           const on = (s0.kind === "edge" && sameEdge(s0, ref)) || (s0.kind === "boundary" && b?.id === s0.id) || (picking !== null && b?.id === picking);
           const hot = hover() && sameEdge(hover()!, ref);
           if (on || hot) { ctx.strokeStyle = css(on ? "--sel2" : "--sel"); ctx.lineWidth = 9; ctx.setLineDash([]); ctx.beginPath(); path(ctx, pts, false, off); ctx.stroke(); }
-          ctx.strokeStyle = colour; ctx.lineWidth = s0.kind === "shape" && s0.id === s.id ? 2.6 : 1.8;
-          ctx.setLineDash(!b ? [6, 4] : b.kind.type === "symmetry" ? [10, 4, 2, 4] : []);
+          // An interface between the fluid and a solid part needs no boundary: a plain grey line.
+          const between = !b && !!info?.interface;
+          ctx.strokeStyle = between ? css("--muted") : colour; ctx.lineWidth = s0.kind === "shape" && s0.id === s.id ? 2.6 : 1.8;
+          ctx.setLineDash(between ? [] : !b ? [6, 4] : b.kind.type === "symmetry" ? [10, 4, 2, 4] : []);
           ctx.beginPath(); path(ctx, pts, false, off); ctx.stroke(); ctx.setLineDash([]);
           const mid = pts[Math.floor(pts.length / 2)], prev = pts[Math.max(0, Math.floor(pts.length / 2) - 1)];
           const a = toScreen([mid[0] + off[0], mid[1] + off[1]]), p0 = toScreen([prev[0] + off[0], prev[1] + off[1]]);

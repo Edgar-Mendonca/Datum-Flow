@@ -20,6 +20,8 @@ pub enum Op {
     /// Change a shape's outline (boundaries on edges that remain are kept).
     SetGeom { id: u32, geom: Geom },
     SetShape { id: u32, name: String, hole: bool },
+    /// Make a shape a solid part with a material, or (None) a plain shape again (0.2.6).
+    SetSolid { id: u32, solid: Option<Solid> },
     /// Make a polygon's side an arc through a point (a point on the side's line makes it straight).
     ArcThrough { shape: u32, edge: u32, through: [f64; 2] },
     /// Round a polygon's corner with an arc of the given radius, between its two straight sides.
@@ -143,7 +145,7 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
             let n = if n.is_empty() { format!("{kind} {id}") } else { n };
             let mut e: Vec<String> = edges.iter().map(|x| name(x)).collect();
             e.resize(geom.edges(), String::new());
-            m.shapes.push(Shape { id, name: n, hole, geom, edges: e });
+            m.shapes.push(Shape { id, name: n, hole, geom, edges: e, solid: None });
         }
         Op::AddShapes { shapes } => {
             if shapes.is_empty() { return Err("There is nothing to add.".into()); }
@@ -250,6 +252,14 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
             let n = name(&n);
             if !n.is_empty() { s.name = n; }
             s.hole = hole;
+        }
+        Op::SetSolid { id, solid } => {
+            if let Some(x) = &solid {
+                if let Some(e) = x.problem() { return Err(e.into()); }
+            }
+            let s = m.shapes.iter_mut().find(|s| s.id == id).ok_or("That shape no longer exists.")?;
+            s.solid = solid.map(|x| Solid { material: name(&x.material), ..x });
+            if s.solid.is_some() { s.hole = false; }
         }
         Op::MoveShape { id, dx, dy } => {
             finite(&[dx, dy], "The distance")?;

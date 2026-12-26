@@ -8,6 +8,7 @@ pub mod cases;
 pub mod gci;
 pub mod report;
 pub mod run;
+pub mod solids;
 pub mod stabilised;
 pub mod transient;
 

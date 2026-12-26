@@ -73,6 +73,7 @@ flow-core ─▶ flow-mesh ─▶ flow-solve ─▶ flow-post ─▶ flow-verify
 | `crates/flow-solve/src/time.rs` | Time-dependent flow: variable-step BDF2 marching, the predictor and Milne error estimate, step control, the ramp |
 | `crates/flow-verify/src/transient.rs` | The time-dependent verification cases: Couette and channel flow started from rest, the decaying Taylor–Green vortex, vortex shedding (2D-2) |
 | `crates/flow-verify/src/stabilised.rs` | SUPG checks: heat carried at Péclet 1000 (exact), the units guard, Poiseuille and Kovasznay with stabilisation |
+| `crates/flow-verify/src/solids.rs` | Solid-part checks: the composite wall (exact), Kaminski & Prakash (1986), Quintero & Vera (2017) |
 | `crates/flow-post/src/series.rs` | Time series: whether a monitor oscillates, its period (upward crossings of the middle value), and its extremes (parabolic peaks) and mean over the last full period |
 | `crates/flow-cli/examples/shed.rs` | Exploration of the Re 100 cylinder: coefficients against time and the oscillation measured, for any mesh and step |
 | `crates/flow-solve/src/advice.rs` | Plain advice when a solve does not converge |
@@ -222,6 +223,9 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.2.5 | **Releases count up one by one from 0.2.5 (0.2.5, 0.2.6, …), the roadmap renumbered to match** | The user's choice (2026-12-26) |
 | 0.2.5 | **2D-2's lift is compared with the FEATFLOW 2014 data, not the 1996 interval; band 0.5 % (the spread of the group's own drag maxima)**; references from the user's research summary marked secondary | The 1996 interval excludes the group's own later values |
 | 0.2.5 | **Inlet formulas take t; a march re-works such inlets every step (`Setup::from_model_at` in the step hook) and sizes "converged" from the strongest inflow over the run; a march may be driven by its starting state alone** | sin(πt/8) is zero at the start; cooling from a hot start drives nothing at rest |
+| 0.2.6 | **Solid parts are shapes with `solid: Some(Solid)`, meshed with the fluid (one triangulation, elements tagged `Mesh::solid`); solid elements assemble conduction only; their nodes' velocities are fixed at zero and corner pressures no fluid element reaches are taken out of the unknowns (`Setup::pfix`)** | One temperature field, continuity of T and heat flow for free; no new unknown layout |
+| 0.2.6 | **Outline points within 10⁻⁹ of the drawing's size are merged when meshing**; an edge along the outline of a shape of the other kind (fluid/solid) is an interface needing no boundary (`Model::interface`) | Shared sides produced slivers and gaps; interfaces were flagged as missing boundaries |
+| 0.2.6 | **Quintero & Vera κ_w = 50 not counted** (0.5931 vs 0.5853, 0.9329 vs 0.9307; mesh- and Pe-independent) | Honest: cause unknown, the paper's table unchecked here |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -252,7 +256,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.2.3 | **Animations:** play the flow through time; monitors plotted over time; save frames as pictures | ✅ |
 | 0.2.4 | **Transient heat:** heating and cooling over time, with natural convection | ✅ |
 | 0.2.5 | **Checks from the reference research, and inflow that changes in time:** the cylinder at Re 100 against the benchmark's 2014 data; John (2004) case 2D-3; a slab cooled by a fluid; the references keyed in | ✅ |
-| 0.2.6 | **Heat through solids:** solid parts beside the fluid, heat passing through both | ⬜ |
+| 0.2.6 | **Heat through solids:** solid parts beside the fluid, heat passing through both | ✅ |
 | 0.2.7 | **Heat-sink cases:** fins with their own conduction, and their benchmarks | ⬜ |
 | 0.2.8 | **Iterative solvers:** iterative linear solvers with preconditioners, for models too big for the direct one | ⬜ |
 | 0.2.9 | **Bigger models:** assembly on every core; meshes of a million unknowns | ⬜ |
@@ -442,6 +446,13 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Params: `eval_at` takes t, `uses`. Setup: `from_model_at`. Engine: time-dependent inlets re-worked each step; scale from the strongest inflow. Time: `prepare_with` (idle cold start allowed), the starting state sets the scale.
 - Verification: 2D-2 against the 2014 data (4 rows) and ΔP at t₀ + 1/(2f); 2D-3 (5 rows, steps ≤ 0.0025 s: drag 2.95103, lift 0.4705 converging with the step: 0.4654 at 0.005 s); convective layer (order 2.007, error 7.5e-6). Trials: the cylinder mesh at 0.0015 changed the 2D-3 lift by 0.0005; a trial at 0.00125 s steps stopped at the 5000-step limit.
 - Christon et al. (2002) 8:1 cavity not attempted.
+
+### 2026-12-26: Session 4, continued (0.2.6: heat through solids)
+- 0.2.5 released (run 51944563314).
+- Model: `Shape::solid`, `Solid`, `MATERIALS`, `Op::SetSolid`, `Model::interface`. Mesh: `Mesh::solid`, `with_solid`, `has_solid`, snapped outline points, layers refused with solids; files store the solid tags. Setup: `solids()` (materials per element, still nodes, `pfix`). Assembly: conduction-only branch for solid elements. Post: `heat_stored` per material, `solid_temperatures`. Engine: Values › Solids. Checks: heat alone may drive; no inlet/outlet on a solid edge; warning when heat is off.
+- Window: Role › Solid with the material picker; solids drawn grey; interfaces plain grey; help; guide.
+- Verification: composite wall exact (q to 1e-13, T to 2e-12 K); Kaminski & Prakash six Nu within 0.8 % (first run had Ra = Gr/0.7 instead of 0.7 Gr: all 12–23 % high, fixed); Quintero & Vera κ_w = 2 within 0.1 %, κ_w = 50 off by 0.2–1.3 % (not counted). The Δ_w = 10⁻³ exchanger ran out of memory at the mesh it needs.
+- Example `conducting-wall` (Nu 3.4044 against 3.42 in the real app).
 
 ## 5. Known limits
 

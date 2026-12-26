@@ -43,7 +43,7 @@ type Badge = [string, string, string, () => void];
 export const StatusBadges = () => {
   const model = (): Badge => {
     const o = out()!, found = issues();
-    const errors = found ? found.filter(i => i.level === "error").length : (o.geometry_problem && o.m.shapes.length ? 1 : 0) + (o.edges.some(e => !e.boundary) ? 1 : 0);
+    const errors = found ? found.filter(i => i.level === "error").length : (o.geometry_problem && o.m.shapes.length ? 1 : 0) + (o.edges.some(e => !e.boundary && !e.interface) ? 1 : 0);
     const go = () => openView("checks");
     if (!o.m.shapes.length) return ["none", "Empty", "Draw the flow region first", go];
     return errors ? ["bad", `${errors} to fix`, "The setup check found what stops a solve: see Checks", go] : ["ok", "Ready", found ? "The setup check found nothing that stops a solve" : "Nothing missing that the model shows; Checks runs the full list", go];
@@ -114,7 +114,7 @@ export const ResultsTree = () => {
 export const selectFor = (text: string, boundary: number) => {
   const o = out(); if (!o) return;
   if (boundary) { setSel({ kind: "boundary", id: boundary }); setTab("physics"); return; }
-  const free = o.edges.find(e => !e.boundary);
+  const free = o.edges.find(e => !e.boundary && !e.interface);
   if (/no boundary/i.test(text) && free) { setSel({ kind: "edge", shape: free.shape, edge: free.edge }); setTab("physics"); return; }
   const named = o.m.shapes.find(sh => text.includes(`"${sh.name}"`));
   if (named) { setSel({ kind: "shape", id: named.id }); setTab("geometry"); return; }

@@ -42,7 +42,7 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
             v.dedup();
             v
         }
-        None => m.all_edges().into_iter().filter(|e| m.boundary_of(*e).is_none()).collect(),
+        None => m.all_edges().into_iter().filter(|e| m.boundary_of(*e).is_none() && !m.interface(*e)).collect(),
     };
     if !free.is_empty() {
         let names: Vec<String> = free.iter().take(4).map(|e| format!("\"{}\"", m.edge_name(*e))).collect();
@@ -69,8 +69,20 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
     let periodic_drop = m.boundaries.iter().filter(used).any(|b| matches!(b.kind, BcKind::Periodic { pressure_drop, .. } if pressure_drop != 0.0));
     let pressure_driven = pressures.iter().any(|p| *p != pressures[0]) || periodic_drop;
     let buoyant = m.physics.heat && m.physics.buoyancy && n.ra > 0.0;
-    if free.is_empty() && !moving && !pushed && !pressure_driven && !buoyant {
+    // Heat alone may drive a model: conduction through solid parts and still fluid, or a body
+    // cooling from its starting temperature.
+    let heated = m.physics.heat && (m.boundaries.iter().filter(used).any(|b| !matches!(b.heat, HeatBc::Insulated)) || (m.solver.time.on && m.solver.time.start_temperature > 0.0));
+    if free.is_empty() && !moving && !pushed && !pressure_driven && !buoyant && !heated {
         out.push(issue("error", "Nothing drives the flow: no inlet speed, no moving wall, no pressure difference and no buoyancy.", "Give an inlet a speed, move a wall, or turn on heat and buoyancy with a temperature difference.", 0));
+    }
+    // A solid part's edges can hold a temperature or pass heat, but no flow crosses them.
+    for b in m.boundaries.iter().filter(used) {
+        if matches!(b.kind, BcKind::Inlet { .. } | BcKind::Outlet { .. } | BcKind::PressureInlet { .. } | BcKind::Periodic { .. }) && b.edges.iter().any(|e| m.shape(e.shape).is_some_and(|s| s.solid.is_some())) {
+            out.push(issue("error", format!("{} is on the edge of a solid part, where nothing flows in or out.", b.name), "Make the solid's edges walls (their heat can be anything), or give the flow its own edge.", b.id));
+        }
+    }
+    if m.shapes.iter().any(|s| s.solid.is_some()) && !m.physics.heat {
+        out.push(issue("warning", "The model has solid parts but heat is off: they are only bodies the flow goes round.", "Turn on heat (Physics) to work out the temperature through them.", 0));
     }
     if m.physics.axisymmetric && m.solver.supg {
         out.push(issue("warning", "Streamline stabilisation is for plane models: it is left off for this round (axisymmetric) one.", "Untick it under Solver settings, or leave it: the model solves without it.", 0));

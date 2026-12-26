@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.6 — 2026-12-26
+
+Heat through solid parts.
+
+- **Solid parts.** A shape's Role can now be Solid, with a material: copper, aluminium, carbon or stainless steel, glass, concrete, nylon, or your own conductivity, density and specific heat. Nothing flows in a solid part; heat conducts through it.
+- **One mesh for fluid and solid.** The part is meshed together with the fluid around it, sharing nodes along their interface. Temperature and heat flow carry on across the interface, with no boundary needed there (the edge is drawn as a plain grey line).
+- **Boundaries on a solid.** Its outer edges are walls to the flow and take any heat condition: a temperature, a flux, heat to the outside, or insulated. The checks refuse an inlet or outlet on a solid's edge.
+- **Steady and in time.** In time, the solid stores heat with its own density and heat capacity, and the heat balance counts it. Solids also work in round (axisymmetric) models, but neither that nor solids in time has been checked against a known answer yet.
+- **Values › Solids.** Each solid's lowest, highest and mean temperature.
+- **Conduction alone.** A model with nothing flowing, heated through its walls, can now be solved; before, the checks refused it as "nothing drives the flow".
+- **New example.** Cavity with a conducting wall (Kaminski & Prakash 1986).
+- **Checked.** New rows in the verification report:
+  - A wall of solid, still fluid and solid layers with convection on both sides is exact to round-off.
+  - Kaminski & Prakash's cavity with a conducting wall: six Nusselt numbers (Gr 10⁵ and 10⁶, three wall conductivities), all within 0.8% of the paper.
+  - Quintero & Vera's counterflow exchanger with a low-conductivity wall: outlet temperatures within 0.1% of the exact solution.
+- **Not yet checked.** The same exchanger with a highly conducting wall comes out 0.2–1.3% higher than the paper's values. A finer mesh or a higher Péclet number does not change that, and the cause is not known yet, so the report lists it as not verified.
+- **Good to know.**
+  - Boundary layers cannot be combined with solid parts yet.
+  - Points that two shapes share are now made exactly the same when meshing. This removes slivers where shapes touch, and can change a mesh slightly.
+
 ## 0.2.5 — 2026-12-26
 
 Checks against newer reference values, and inflow that changes in time.

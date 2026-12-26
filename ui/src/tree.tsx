@@ -20,7 +20,7 @@ export const Tree = () => {
       <Icon n={p.icon} /><span>{p.label}</span>{p.note && <small>{p.note}</small>}
     </button>
   );
-  const free = () => o().edges.filter(e => !e.boundary).length;
+  const free = () => o().edges.filter(e => !e.boundary && !e.interface).length;
   return (
     <aside class="tree">
       <header class="ttabs"><button classList={{ on: treeTab() === "model" }} data-ttab="model" onClick={() => setTreeTab("model")}>Model</button><button classList={{ on: treeTab() === "results" }} data-ttab="results" onClick={() => setTreeTab("results")}>Results{o().has_results && <b class="dot ok" />}</button><span class="grow" /><Help k={treeTab() === "model" ? "tree" : "resultstree"} /></header>

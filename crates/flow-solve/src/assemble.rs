@@ -104,7 +104,7 @@ pub fn free(d: Dofs, s: &Setup) -> Free {
     let mut n = 0;
     let mut block = vec![];
     for (i, slot) in map.iter_mut().enumerate() {
-        let fixed = if i < 2 * d.nn { s.vel[i].is_some() } else if i < 2 * d.nn + d.nv { s.pin == Some(i - 2 * d.nn) } else { s.temp[i - 2 * d.nn - d.nv].is_some() };
+        let fixed = if i < 2 * d.nn { s.vel[i].is_some() } else if i < 2 * d.nn + d.nv { s.pin == Some(i - 2 * d.nn) || s.pfix.get(i - 2 * d.nn).copied().unwrap_or(false) } else { s.temp[i - 2 * d.nn - d.nv].is_some() };
         if !fixed && tie_of[i] == u32::MAX {
             *slot = n;
             n += 1;
@@ -216,7 +216,7 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
     let (a0, hist) = match &s.inertia { Some(i) => (i.a0, Some(&i.hist)), None => (0.0, None) };
     let mut ke = vec![0.0f64; 21 * 21];
     let mut idx = [0usize; 21];
-    for tri in &mesh.tris {
+    for (ei, tri) in mesh.tris.iter().enumerate() {
         let mut xy = [[0.0; 2]; 6];
         let mut ue = [[0.0; 2]; 6];
         let mut pe = [0.0; 3];
@@ -244,6 +244,52 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
         }
         let mut re = [0.0f64; 21];
         let want = jac.is_some();
+        // A solid element (0.2.6): heat conduction only, ρ cp ∂T/∂t − k ∇²T = S in weak form.
+        if let Some([ks, rhos, cps]) = s.solid.get(ei).copied().flatten() {
+            if !d.heat { continue; }
+            if want { ke.iter_mut().for_each(|v| *v = 0.0); }
+            let rcs = rhos * cps;
+            for q in QP {
+                let e = geo(&xy, q.0, q.1);
+                let w = e.det * q.2 * if s.axi { e.x[1].max(1e-300) } else { 1.0 };
+                let (mut t, mut gt, mut th) = (0.0, [0.0; 2], 0.0);
+                for a in 0..6 {
+                    t += e.n[a] * te[a];
+                    gt[0] += e.dn[a][0] * te[a];
+                    gt[1] += e.dn[a][1] * te[a];
+                    th += e.n[a] * ht[a];
+                }
+                let tt = a0 * t + th;
+                let src = s.source.as_ref().map(|f| f(e.x)).unwrap_or(0.0);
+                for a in 0..6 {
+                    re[15 + a] += w * (rcs * tt * e.n[a] + ks * (gt[0] * e.dn[a][0] + gt[1] * e.dn[a][1]) - src * e.n[a]);
+                    if want {
+                        for b in 0..6 {
+                            ke[(15 + a) * 21 + 15 + b] += w * (rcs * a0 * e.n[b] * e.n[a] + ks * (e.dn[a][0] * e.dn[b][0] + e.dn[a][1] * e.dn[b][1]));
+                        }
+                    }
+                }
+            }
+            for a in 15..21 {
+                r[idx[a]] += re[a];
+            }
+            if let Some((j, f)) = jac.as_mut() {
+                for a in 15..21 {
+                    let (ra, na) = f.spread(idx[a]);
+                    for b in 15..21 {
+                        let v = ke[a * 21 + b];
+                        if v == 0.0 { continue; }
+                        let (cb, nb) = f.spread(idx[b]);
+                        for &(row, wa) in &ra[..na] {
+                            for &(col, wb) in &cb[..nb] {
+                                j.add(row, col, v * wa * wb);
+                            }
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         // The shape functions' Laplacians and the corners' gradients, for the stabilisation.
         let (lapn, gl) = if s.supg { laplacians(&xy) } else { ([0.0; 6], [[0.0; 2]; 3]) };
         if want {

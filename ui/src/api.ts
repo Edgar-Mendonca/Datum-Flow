@@ -10,7 +10,11 @@ export const listen = (e: string, f: (p: any) => void) => window.__TAURI__?.even
 
 export type Pt = [number, number];
 export type Geom = { type: "poly"; pts: Pt[]; bulge: number[] } | { type: "circle"; c: Pt; r: number };
-export interface Shape { id: number; name: string; hole: boolean; geom: Geom; edges: string[] }
+export interface Shape { id: number; name: string; hole: boolean; geom: Geom; edges: string[]; solid?: Solid | null }
+/** A solid part's material (SI): conductivity W/m·K, density kg/m³, specific heat J/kg·K. */
+export interface Solid { material: string; k: number; rho: number; cp: number }
+/** The materials to pick from (crates/flow-core/src/model.rs MATERIALS): rounded handbook values at about 300 K. */
+export const MATERIALS: [string, number, number, number][] = [["Copper", 401, 8933, 385], ["Aluminium", 237, 2702, 903], ["Carbon steel", 60.5, 7854, 434], ["Stainless steel", 14.9, 7900, 477], ["Glass", 1.4, 2225, 835], ["Concrete", 1.4, 2300, 880], ["Polymer (nylon)", 0.25, 1140, 1670]];
 export interface EdgeRef { shape: number; edge: number }
 /** How the viscosity depends on the shear rate (absent: Newtonian, `mu`). */
 export type Viscosity = { type: "newtonian" } | { type: "power_law"; k: number; n: number } | { type: "carreau"; mu0: number; mu_inf: number; lambda: number; n: number };
@@ -61,7 +65,7 @@ export interface SweepTable { param: string; kind: string; monitor_names: string
 export interface SweepProgress { done: number; total: number; value: number; row: SweepRow | null; iteration: number }
 export interface Unit { factor: number; offset: number; label: string }
 export interface Numbers { speed: number; length: number; dt: number; re: number; ra: number; pr: number; through: boolean }
-export interface EdgeInfo { shape: number; edge: number; name: string; boundary: number; length: number }
+export interface EdgeInfo { shape: number; edge: number; name: string; boundary: number; length: number; interface?: boolean }
 export interface Named { id: string; title: string; about: string; folder: string }
 /** What the window gets after every action. */
 export interface Out {
@@ -72,7 +76,7 @@ export interface Out {
 /** One edit (crates/flow-core/src/doc.rs `Op`). */
 export type Op =
   | { op: "set_name"; name: string } | { op: "set_notes"; notes: string } | { op: "set_units"; units: "SI" | "US" } | { op: "set_grid"; grid: number }
-  | { op: "add_shape"; name: string; hole: boolean; geom: Geom; edges?: string[] } | { op: "set_geom"; id: number; geom: Geom } | { op: "set_shape"; id: number; name: string; hole: boolean }
+  | { op: "add_shape"; name: string; hole: boolean; geom: Geom; edges?: string[] } | { op: "set_geom"; id: number; geom: Geom } | { op: "set_solid"; id: number; solid: Solid | null } | { op: "set_shape"; id: number; name: string; hole: boolean }
   | { op: "arc_through"; shape: number; edge: number; through: Pt } | { op: "round_corner"; shape: number; corner: number; radius: number }
   | { op: "move_shape"; id: number; dx: number; dy: number } | { op: "remove_shape"; id: number } | { op: "name_edge"; shape: number; edge: number; name: string }
   | { op: "set_fluid"; fluid: Fluid } | { op: "set_physics"; physics: Physics } | { op: "set_boundary"; boundary: Boundary } | { op: "remove_boundary"; id: number } | { op: "wall_the_rest" }

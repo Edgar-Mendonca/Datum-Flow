@@ -819,7 +819,7 @@ fn shape_of(lp: &regions::Loop, hole: bool) -> Option<Shape> {
     let m = |p: Vec2| [nm(p.x / MM), nm(p.y / MM)];
     if let [(regions::Seg::Arc { c, r, sweep, .. }, id)] = lp.segs.as_slice() {
         if (sweep.abs() - std::f64::consts::TAU).abs() < 1e-9 {
-            return Some(Shape { id: 0, name: String::new(), hole, geom: Geom::Circle { c: m(*c), r: nm(r / MM) }, edges: vec![id.clone()] });
+            return Some(Shape { id: 0, name: String::new(), hole, geom: Geom::Circle { c: m(*c), r: nm(r / MM) }, edges: vec![id.clone()], solid: None });
         }
     }
     let (mut pts, mut bulge, mut edges) = (vec![], vec![], vec![]);
@@ -841,7 +841,7 @@ fn shape_of(lp: &regions::Loop, hole: bool) -> Option<Shape> {
             }
         }
     }
-    (pts.len() >= 2 && !(pts.len() == 2 && bulge.iter().all(|b| *b == 0.0))).then_some(Shape { id: 0, name: String::new(), hole, geom: Geom::Poly { pts, bulge }, edges })
+    (pts.len() >= 2 && !(pts.len() == 2 && bulge.iter().all(|b| *b == 0.0))).then_some(Shape { id: 0, name: String::new(), hole, geom: Geom::Poly { pts, bulge }, edges, solid: None })
 }
 
 #[cfg(test)]

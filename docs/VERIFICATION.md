@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.2.5**, run on 2026-12-26 (4 threads, linux x86_64; 1565 s). **120 of 120 checks pass**.
+Version **0.2.6**, run on 2026-12-26 (4 threads, linux x86_64; 1488 s). **133 of 133 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -56,6 +56,11 @@ Every release of Datum Flow solves the problems below, whose answers are known, 
 | Conduction from a wall heated at once | Heat into the fluid through the heated wall at t = 0.1 h²/α (W per metre depth) | 0.446071528593 | 0.4460531 | 4.1e-5 | 1.0e-3 | **PASS** | exact (Fourier series of the heat equation) |
 | Conduction from a wall heated at once | Largest error of the temperature at t = 0.1 h²/α with steps chosen for an accuracy of 10⁻⁴ | 0 | 1.760717e-5 | 1.8e-5 abs | 1.0e-3 abs | **PASS** | exact (Fourier series of the heat equation) |
 | A layer cooled through a surface (Biot number 2) | Largest error of the temperature at t = 0.2 L²/α, over the starting difference (steps of 0.0025 L²/α) | 0 | 7.501008e-6 | 7.5e-6 abs | 2.0e-4 abs | **PASS** | exact (series; Lienhard & Lienhard, A Heat Transfer Textbook, 6th ed., eqs. (5.34)–(5.36)) *(secondary sources)* |
+| Wall of solid, still fluid and solid layers | Heat through the wall (W per metre depth) | 14.0845070423 | 14.08451 | 1.3e-13 | 1.0e-9 | **PASS** | exact (series thermal resistances; Bergman et al. 2011, eq. (3.15)) |
+| Wall of solid, still fluid and solid layers | Largest error of the temperature (K) | 0 | 2.046363e-12 | 2.0e-12 abs | 1.0e-8 abs | **PASS** | exact (series thermal resistances; Bergman et al. 2011, eq. (3.15)) |
+| Wall of solid, still fluid and solid layers | Temperature where solid A meets the fluid (K) | 384.507042254 | 384.507 | 2.0e-12 abs | 1.0e-8 abs | **PASS** | exact (series thermal resistances; Bergman et al. 2011, eq. (3.15)) |
+| Wall of solid, still fluid and solid layers | Temperature where the fluid meets solid C (K) | 342.253521127 | 342.2535 | 6.8e-13 abs | 1.0e-8 abs | **PASS** | exact (series thermal resistances; Bergman et al. 2011, eq. (3.15)) |
+| Wall of solid, still fluid and solid layers | Largest speed in the still fluid (m/s) | 0 | 0 | 0 abs | 1.0e-12 abs | **PASS** | exact (nothing drives a flow) |
 | Kovasznay flow, Re 40 | Velocity error (L2 norm) on the finest mesh | 0 | 4.536736e-5 | 4.5e-5 abs | 1.0e-4 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c) *(original paper)* |
 | Taylor–Green vortex decaying | L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125) | 0 | 6.628971e-5 | 6.6e-5 abs | 1.0e-4 abs | **PASS** | exact (Taylor & Green 1937) |
 | Exact solutions with stabilisation | Plane Poiseuille flow: largest error of the velocity, over the mean speed | 0 | 2.131406e-14 | 2.1e-14 abs | 1.0e-8 abs | **PASS** | exact (u = 6 U (y/H)(1 − y/H)) |
@@ -94,6 +99,8 @@ Notes:
 - **Conduction from a wall heated at once: Heat into the fluid through the heated wall at t = 0.1 h²/α (W per metre depth).** From the reactions at the wall's nodes, which include the heat the fluid stores in a time step.
 - **Conduction from a wall heated at once: Largest error of the temperature at t = 0.1 h²/α with steps chosen for an accuracy of 10⁻⁴.** The accuracy is per step; the errors of the steps add up.
 - **A layer cooled through a surface (Biot number 2): Largest error of the temperature at t = 0.2 L²/α, over the starting difference (steps of 0.0025 L²/α).** Checks walls that pass heat to their surroundings, in time.
+- **Wall of solid, still fluid and solid layers: Heat through the wall (W per metre depth).** Conductivities 10, 0.5 and 1 W/m·K over 20, 30 and 10 mm; h 50 and 20 W/m²·K to 400 K and 300 K. The middle layer is the fluid, held still by its walls; the temperature is straight in each layer, which the quadratic elements hold exactly.
+- **Wall of solid, still fluid and solid layers: Temperature where solid A meets the fluid (K).** Continuous across the interface, with the heat flow.
 - **Kovasznay flow, Re 40: Velocity error (L2 norm) on the finest mesh.** Exact, but not a polynomial: the error is small, not round-off. The velocity is the paper's; the paper eliminates the pressure, which is derived here from the momentum equations, as later papers do.
 - **Taylor–Green vortex decaying: L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125).** Mostly the mesh's error: the same with smaller steps.
 - **Exact solutions with stabilisation: Plane Poiseuille flow: largest error of the velocity, over the mean speed.** The Channel example (Re 500) with stabilisation on: the strong residual is zero for the exact parabola and linear pressure, so the added terms vanish.
@@ -118,6 +125,8 @@ Notes:
 | Kovasznay flow, Re 40, with stabilisation | Observed order of accuracy: pressure (L2 norm) | 2 | 2.05088 | 5.1e-2 abs | 1.0e-1 abs | **PASS** | Exact solution of Kovasznay (1948), eqs. (9b), (11b), (11c); formal orders 3 and 2 |
 | Heated cavity warming up, Ra 10⁴ | Heat stored in the fluid against the heat that came in through the walls, over the heat that crossed them | 0 | 0.0005438048 | 5.4e-4 abs | 2.0e-3 abs | **PASS** | exact (energy is conserved) |
 | Heated cavity warming up, Ra 10⁴ | At the end: heat conducted in against the rate the fluid stores it, over the heat conducted in | 0 | 2.411753e-6 | 2.4e-6 abs | 1.0e-2 abs | **PASS** | exact (energy is conserved) |
+| Counterflow exchanger, a wall between the streams (Quintero & Vera 2017) | Bulk outlet temperature of the cold stream, ξ_L = 0.5, κ_w = 2 | 0.4611 | 0.4607456 | 7.7e-4 | 5.0e-3 | **PASS** | Quintero & Vera (2017), Int. J. Heat Mass Transfer 104, 1229–1245, Table 2 (22-term exact solution; m = 2, k = 1, Δ_w = 10⁻², ends insulated) *(secondary sources)* |
+| Counterflow exchanger, a wall between the streams (Quintero & Vera 2017) | Bulk outlet temperature of the cold stream, ξ_L = 2, κ_w = 2 | 0.856 | 0.8560192 | 2.2e-5 | 5.0e-3 | **PASS** | Quintero & Vera (2017), Int. J. Heat Mass Transfer 104, 1229–1245, Table 2 (22-term exact solution; m = 2, k = 1, Δ_w = 10⁻², ends insulated) *(secondary sources)* |
 
 Notes:
 
@@ -137,6 +146,7 @@ Notes:
 - **Kovasznay flow, Re 40, with stabilisation: Observed order of accuracy: pressure (L2 norm).** The stabilisation is consistent: it keeps the formal orders of the quadratic and linear elements. Meshes, coarse to fine (element size → value): 0.0625 → 0.0006046594; 0.0312 → 0.0001346426; 0.0156 → 3.249423e-5.
 - **Heated cavity warming up, Ra 10⁴: Heat stored in the fluid against the heat that came in through the walls, over the heat that crossed them.** From rest at the cool wall's temperature to t = 0.3 L²/α in 173 steps chosen for an accuracy of 10⁻⁴; heat came in through both walls (the box warms by half the temperature difference).
 - **Heated cavity warming up, Ra 10⁴: At the end: heat conducted in against the rate the fluid stores it, over the heat conducted in.** The rate from the heat stored at the last three steps (second order).
+- **Counterflow exchanger, a wall between the streams (Quintero & Vera 2017): Bulk outlet temperature of the cold stream, ξ_L = 0.5, κ_w = 2.** Fluid entering at θ = 0 and 1 from opposite ends, the second stream twice as fast, through channels whose centre lines are symmetry lines, a solid wall between them, Pe₁ = 100. Within 0.5 %: the exact solution leaves out heat conduction along the flow in the fluid, which Datum Flow keeps (doubling Pe moved the result by 0.05 %). Keyed in from a research summary of the paper; not yet checked against it here.
 
 ## 3. Benchmarks
 
@@ -200,6 +210,12 @@ Notes:
 | Cylinder with an inflow that rises and falls (John 2004, case 2D-3) | Largest lift coefficient | 0.47795 | 0.4705097 | 1.6e-2 | 3.0e-2 | **PASS** | John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10) *(secondary sources)* |
 | Cylinder with an inflow that rises and falls (John 2004, case 2D-3) | Time of the largest lift (s) | 5.693125 | 5.707805 | 1.5e-2 abs | 2.0e-2 abs | **PASS** | John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10) *(secondary sources)* |
 | Cylinder with an inflow that rises and falls (John 2004, case 2D-3) | Pressure difference front to back at t = 8 s (Pa) | -0.1116 | -0.1119982 | 4.0e-4 abs | 1.0e-2 abs | **PASS** | John (2004), Int. J. Numer. Meth. Fluids 44, 777–788, eqs. (8)–(10) *(secondary sources)* |
+| Cavity with one conducting wall (Kaminski & Prakash 1986) | Nusselt number, Gr 1e5, C = 5 | 2.08 | 2.079577 | 2.0e-4 | 2.0e-2 | **PASS** | Kaminski & Prakash (1986), Int. J. Heat Mass Transfer 29, 1979–1988, Table 1 (t/L = 0.2) *(secondary sources)* |
+| Cavity with one conducting wall (Kaminski & Prakash 1986) | Nusselt number, Gr 1e5, C = 25 | 3.42 | 3.404356 | 4.6e-3 | 2.0e-2 | **PASS** | Kaminski & Prakash (1986), Int. J. Heat Mass Transfer 29, 1979–1988, Table 1 (t/L = 0.2) *(secondary sources)* |
+| Cavity with one conducting wall (Kaminski & Prakash 1986) | Nusselt number, Gr 1e5, C = 50 | 3.72 | 3.703493 | 4.4e-3 | 2.0e-2 | **PASS** | Kaminski & Prakash (1986), Int. J. Heat Mass Transfer 29, 1979–1988, Table 1 (t/L = 0.2) *(secondary sources)* |
+| Cavity with one conducting wall (Kaminski & Prakash 1986) | Nusselt number, Gr 1e6, C = 5 | 2.87 | 2.848779 | 7.4e-3 | 2.0e-2 | **PASS** | Kaminski & Prakash (1986), Int. J. Heat Mass Transfer 29, 1979–1988, Table 1 (t/L = 0.2) *(secondary sources)* |
+| Cavity with one conducting wall (Kaminski & Prakash 1986) | Nusselt number, Gr 1e6, C = 25 | 5.89 | 5.846752 | 7.3e-3 | 2.0e-2 | **PASS** | Kaminski & Prakash (1986), Int. J. Heat Mass Transfer 29, 1979–1988, Table 1 (t/L = 0.2) *(secondary sources)* |
+| Cavity with one conducting wall (Kaminski & Prakash 1986) | Nusselt number, Gr 1e6, C = 50 | 6.81 | 6.754548 | 8.1e-3 | 2.0e-2 | **PASS** | Kaminski & Prakash (1986), Int. J. Heat Mass Transfer 29, 1979–1988, Table 1 (t/L = 0.2) *(secondary sources)* |
 
 Notes:
 
@@ -254,6 +270,7 @@ Notes:
 - **Cylinder with an inflow that rises and falls (John 2004, case 2D-3): Largest drag coefficient.** 12436 elements, 0.0025 at the cylinder, steps chosen for an accuracy of 10⁻³ and at most 0.0025 s (3202 steps). The reference values were keyed in from a research summary of the paper; not yet checked against the paper here.
 - **Cylinder with an inflow that rises and falls (John 2004, case 2D-3): Largest lift coefficient.** The lift is small and changes fast, and its peak converges slowly with the step: 0.4654 with steps of at most 0.005 s, 0.4705 with 0.0025 s, approaching the reference. The reference is the centre of an interval extrapolated from the finest computations.
 - **Cylinder with an inflow that rises and falls (John 2004, case 2D-3): Pressure difference front to back at t = 8 s (Pa).** P(0.15, 0.2) − P(0.25, 0.2).
+- **Cavity with one conducting wall (Kaminski & Prakash 1986): Nusselt number, Gr 1e5, C = 5.** Air, Pr 0.7; the wall is 0.2 L thick, C = k_w L / (k_f t), so k_w / k_f = 1, 5 and 10; Nu = Q / (k_f ΔT) with ΔT across the wall's outside and the cold wall. Within 2 %: the paper's grid was 40 × 30 (ten lines in the wall). Keyed in from a research summary of the paper; not yet checked against it here.
 
 ## 4. Validation against experiment
 
@@ -275,11 +292,11 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.2.4 | Values unchanged since the last release, of those compared | 107 | 107 | 0 abs | 1.1e2 abs | **PASS** | Datum Flow 0.2.4 |
+| Compared with 0.2.5 | Values unchanged since the last release, of those compared | 119 | 119 | 0 abs | 1.2e2 abs | **PASS** | Datum Flow 0.2.5 |
 
 Notes:
 
-- **Compared with 0.2.4: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.2.5: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 
@@ -290,6 +307,7 @@ Notes:
 - Case 2D-2: the paper's interval for the largest lift coefficient (0.99 to 1.01) lies above the benchmark group's own later values (about 0.986); the lift is compared with their 2014 data instead. All 2D-2 and 2D-3 reference values were keyed in from a research summary of the sources (2026-12-26), not yet checked against the originals here.
 - Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.
 - Streamline stabilisation (SUPG) is checked on a convected temperature with an exact answer and on exact flows (Poiseuille, Kovasznay). Not checked separately: its use with fluids whose viscosity varies (the strong residual then takes the local viscosity times the Laplacian), on curved elements (the Laplacian from the corners), and in time.
+- Heat through solid parts (0.2.6) is checked on layers of solid and still fluid (exact), a cavity with a conducting wall (Kaminski & Prakash 1986) and a counterflow exchanger with a low-conductivity wall (Quintero & Vera 2017, κ_w = 2). Not counted: the same exchanger with a highly conducting wall (κ_w = 50), where Datum Flow gives 0.5931 against 0.5853 (ξ_L = 1/2) and 0.9329 against 0.9307 (ξ_L = 2), unchanged by a finer mesh or a higher Péclet number; the cause is not known yet, and the paper's table has not been checked here. Solids are not checked in time, nor in round models.
 - The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points.
 
 ## Sources

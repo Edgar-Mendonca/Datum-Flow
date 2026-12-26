@@ -16,6 +16,8 @@ pub struct EdgeInfo {
     /// The boundary it belongs to (0 = none yet).
     pub boundary: u32,
     pub length: f64,
+    /// Lies between the fluid and a solid part: inside the region, it needs no boundary.
+    pub interface: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -49,6 +51,7 @@ pub fn out(d: &Doc) -> Out {
         edges: m.all_edges().into_iter().map(|e| EdgeInfo {
             shape: e.shape, edge: e.edge, name: m.edge_name(e), boundary: m.boundary_of(e).map(|b| b.id).unwrap_or(0),
             length: m.shape(e.shape).map(|s| crate::numbers::edge_length(&s.geom, e.edge as usize)).unwrap_or(0.0),
+            interface: m.interface(e),
         }).collect(),
         geometry_problem: m.check_geometry().err(),
         bounds: m.bounds(),

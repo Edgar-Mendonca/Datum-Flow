@@ -204,3 +204,12 @@ fn conduction_in_time_meets_its_exact_answer() {
 fn a_layer_cooled_through_its_surface_meets_its_exact_answer() {
     assert_pass(&crate::transient::convective_slab());
 }
+
+#[test]
+fn heat_through_solid_layers_is_exact() {
+    let rows = crate::solids::composite_wall();
+    for r in &rows { eprintln!("{} | {}: {:e} against {:e}", r.quantity, if r.pass { "PASS" } else { "FAIL" }, r.result, r.reference); }
+    assert_pass(&rows);
+}
+
+

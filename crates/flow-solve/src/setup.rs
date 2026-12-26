@@ -88,6 +88,11 @@ pub struct Setup {
     /// In time with a ramp (0.2.4): fixed temperatures rise from this temperature with the driving,
     /// and heat fluxes with it. None: they are applied in full.
     pub heat_from: Option<f64>,
+    /// Solid parts (0.2.6): for every element, its material's conductivity, density and specific
+    /// heat when it is solid (empty: every element is fluid). Solid elements carry heat only.
+    pub solid: Vec<Option<[f64; 3]>>,
+    /// Corner pressures that are not unknowns (corners inside solid parts: no fluid there).
+    pub pfix: Vec<bool>,
     /// The stabilisation parameter τ held at this value (tests of the Jacobian); None: worked out.
     pub tau_fixed: Option<f64>,
     /// A time step under way: the time derivative of every velocity and temperature unknown is
@@ -106,7 +111,7 @@ pub struct Inertia {
 impl Setup {
     /// A bare problem on a mesh: nothing fixed, no loads.
     pub fn new(mesh: &Mesh, rho: f64, mu: f64) -> Setup {
-        Setup { rho, mu, visc: Viscosity::Newtonian, gamma0: 0.0, mu_t: None, axi: false, k: 1.0, cp: 1.0, beta: 0.0, g: [0.0; 2], t_ref: 0.0, heat: false, buoyancy: false, grad_div: 0.0, vel: vec![None; 2 * mesh.nodes.len()], temp: vec![None; mesh.nodes.len()], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: false, tau_fixed: None, heat_from: None }
+        Setup { rho, mu, visc: Viscosity::Newtonian, gamma0: 0.0, mu_t: None, axi: false, k: 1.0, cp: 1.0, beta: 0.0, g: [0.0; 2], t_ref: 0.0, heat: false, buoyancy: false, grad_div: 0.0, vel: vec![None; 2 * mesh.nodes.len()], temp: vec![None; mesh.nodes.len()], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: false, tau_fixed: None, heat_from: None, solid: vec![], pfix: vec![] }
     }
 
     /// Fix the velocity on every boundary node to `u(x)` and pin the pressure (an enclosed
@@ -133,7 +138,7 @@ impl Setup {
         let f = &m.fluid;
         let mut s = Setup {
             rho: f.rho, mu: f.mu, visc: f.viscosity.clone(), gamma0: 0.0, mu_t: None, axi: m.physics.axisymmetric, k: f.k, cp: f.cp, beta: f.beta, g: m.physics.gravity, t_ref: m.physics.t_ref, heat: m.physics.heat, buoyancy: m.physics.heat && m.physics.buoyancy,
-            grad_div: m.solver.grad_div, vel: vec![None; 2 * nn], temp: vec![None; nn], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: m.solver.supg && !m.physics.axisymmetric, tau_fixed: None, heat_from: None,
+            grad_div: m.solver.grad_div, vel: vec![None; 2 * nn], temp: vec![None; nn], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: m.solver.supg && !m.physics.axisymmetric, tau_fixed: None, heat_from: None, solid: vec![], pfix: vec![],
         };
         // A shear rate far below the flow's own (speed over size), so where nothing shears a power
         // law's viscosity stays finite; it changes the answer only where the rate is that small.
@@ -277,15 +282,38 @@ impl Setup {
             }
         }
         periodic(m, mesh, &mut s)?;
+        solids(m, mesh, &mut s);
         if s.outlets.is_empty() {
             // A closed region: the pressure has no level of its own. Hold it at a corner node
-            // that follows nothing else.
+            // that follows nothing else (and lies in the fluid).
             let nn = mesh.nodes.len();
             let tied: std::collections::HashSet<usize> = s.ties.iter().map(|t| t.dof).collect();
-            s.pin = (0..mesh.nv).find(|c| !tied.contains(&(2 * nn + c)));
+            s.pin = (0..mesh.nv).find(|c| !tied.contains(&(2 * nn + c)) && !s.pfix.get(*c).copied().unwrap_or(false));
         }
         Ok(s)
     }
+}
+
+/// Solid parts: their elements' materials; every node of a solid element held still; the corner
+/// pressures no fluid element reaches taken out of the unknowns.
+pub fn solids(m: &Model, mesh: &Mesh, s: &mut Setup) {
+    if !mesh.has_solid() {
+        return;
+    }
+    s.solid = mesh.solid.iter().map(|id| if *id == 0 { None } else { m.shape(*id).and_then(|sh| sh.solid.as_ref()).map(|x| [x.k, x.rho, x.cp]) }).collect();
+    let mut wet = vec![false; mesh.nv];
+    for (t, part) in mesh.tris.iter().zip(&s.solid) {
+        match part {
+            None => for k in 0..3 { wet[t[k] as usize] = true; },
+            Some(_) => for n in t {
+                s.vel[2 * *n as usize] = Some(0.0);
+                s.vel[2 * *n as usize + 1] = Some(0.0);
+            },
+        }
+    }
+    // Ties do not apply to nodes held still.
+    s.ties.retain(|t| t.dof >= 2 * mesh.nodes.len() || s.vel[t.dof].is_none());
+    s.pfix = wet.iter().map(|w| !w).collect();
 }
 
 /// A speed from an inlet's table at `t` (0 to 1 along the edge), straight between its rows.

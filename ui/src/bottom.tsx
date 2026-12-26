@@ -20,7 +20,7 @@ const Empty = (p: { icon: string; title: string; text: string; children?: JSX.El
 /** The checks the window can read straight off the model, until the engine's full list is wired. */
 const QuickChecks = () => {
   const o = () => out()!;
-  const free = () => o().edges.filter(e => !e.boundary).length;
+  const free = () => o().edges.filter(e => !e.boundary && !e.interface).length;
   const items = (): [boolean, string, () => void][] => [
     [!o().geometry_problem, o().geometry_problem ?? "The drawing can be meshed.", () => { setSel({ kind: "geometry" }); setTab("geometry"); }],
     [free() === 0, free() ? `${free()} edge${free() > 1 ? "s have" : " has"} no boundary.` : "Every edge has a boundary.", () => { setSel({ kind: "boundaries" }); setTab("physics"); }],

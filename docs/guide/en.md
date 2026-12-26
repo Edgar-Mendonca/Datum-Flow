@@ -95,6 +95,10 @@ The flow region is drawn from shapes. Shapes that **add** make the region; shape
 
 With **Snap to grid** on, points land on grid points; hold [[Alt]] to place one freely. The grid step is set on the right.
 
+### Solid parts
+
+A shape's **Role** can be **Solid**: a part heat conducts through and nothing flows in, such as a wall, a fin or a heater. Pick its **Material** (copper, aluminium, steels, glass, concrete, nylon) or type your own conductivity, density and specific heat, and turn heat on in **Physics**. The solid is meshed with the fluid, and the temperature and heat flow carry on across their interface; edges between fluid and solid need no boundary and are drawn as plain grey lines. A solid's outer edges are walls to the flow; give them a temperature, a heat flux, heat to the outside, or leave them insulated. **Values › Solids** lists each solid's lowest, highest and mean temperature. The example **Cavity with a conducting wall** shows a box of air heated through a solid wall.
+
 ### Templates and DXF
 
 **Geometry › Templates** start from a ready-made drawing with its boundaries set. **Geometry › Import DXF** brings in closed loops of lines and arcs from a DXF drawing as shapes.

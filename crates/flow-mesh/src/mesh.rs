@@ -65,6 +65,8 @@ pub struct Mesh {
     /// Smallest angle of every element (degrees), for colouring the mesh by quality.
     pub angle: Vec<f32>,
     pub quality: Quality,
+    /// For every element, the solid part it lies in (its shape's id), or 0 in the fluid (0.2.6).
+    pub solid: Vec<u32>,
 }
 
 /// A piece of the outline between two inserted points: on which shape edge, and its arc if curved.
@@ -306,6 +308,9 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
         return Err("The element size is too small for this drawing. Use a larger size, and refine only where it matters.".into());
     }
     let area: f64 = m.shapes.iter().filter(|s| !s.hole).map(|s| s.geom.area().abs()).sum();
+    if m.shapes.iter().any(|s| s.solid.is_some()) && m.mesh.layers.count > 0 {
+        return Err("Boundary layers do not work with solid parts yet: set the layers to 0 (Mesh › Boundary layers).".into());
+    }
     if area / (h * h * 0.43) > MAX_ELEMENTS as f64 {
         return Err(format!("The element size is too small for this region: it would make over {MAX_ELEMENTS} triangles. Use a larger size, and refine only where it matters."));
     }
@@ -317,10 +322,26 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
     // Each shape's outline as points, with which pieces lie on walls (for boundary layers).
     let is_wall = |e: EdgeRef| m.boundary_of(e).is_some_and(|b| matches!(b.kind, BcKind::Wall { .. }));
     let mut outlines: Vec<crate::layers::Outline> = vec![];
+    // Outline points of different shapes that are the same point (a solid part against the
+    // fluid, two shapes sharing a side) are made exactly the same, so no slivers form between them.
+    let eps = diag * 1e-9;
+    let mut seen: HashMap<(i64, i64), [f64; 2]> = HashMap::new();
+    let mut snap = |p: [f64; 2]| -> [f64; 2] {
+        let k = ((p[0] / eps).round() as i64, (p[1] / eps).round() as i64);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                if let Some(q) = seen.get(&(k.0 + dx, k.1 + dy)) {
+                    if (q[0] - p[0]).abs() <= eps && (q[1] - p[1]).abs() <= eps { return *q; }
+                }
+            }
+        }
+        seen.insert(k, p);
+        p
+    };
     for s in &m.shapes {
         let (mut lp, mut wall) = (vec![], vec![]);
         for e in 0..s.geom.edges() {
-            let pts = copies.iter().find(|c| c.0 == EdgeRef { shape: s.id, edge: e as u32 }).map(|c| c.1.clone()).unwrap_or_else(|| edge_points(&s.geom, e, &field));
+            let pts: Vec<[f64; 2]> = copies.iter().find(|c| c.0 == EdgeRef { shape: s.id, edge: e as u32 }).map(|c| c.1.clone()).unwrap_or_else(|| edge_points(&s.geom, e, &field)).into_iter().map(&mut snap).collect();
             let arc = edge_arc(&s.geom, e).map(|a| (a.0, a.1));
             let w = is_wall(EdgeRef { shape: s.id, edge: e as u32 });
             for win in pts.windows(2) {
@@ -379,9 +400,13 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
     // Where the triangulator's triangles are fluid: inside the outlines it filled (the layers'
     // top lines where there are layers, so the layers themselves are left to the layer triangles).
     let region = |i: usize, s: &flow_core::model::Shape| -> Vec<[f64; 2]> { if layered.as_ref().is_some_and(|b| b.inner[i].is_some()) { fill[i].clone() } else { s.geom.outline(fine, 64).0 } };
-    let solid_out: Vec<Vec<[f64; 2]>> = m.shapes.iter().enumerate().filter(|(_, s)| !s.hole).map(|(i, s)| region(i, s)).collect();
-    let holes_out: Vec<Vec<[f64; 2]>> = m.shapes.iter().enumerate().filter(|(_, s)| s.hole).map(|(i, s)| region(i, s)).collect();
-    let fluid = |c: [f64; 2]| solid_out.iter().any(|o| inside(o, c)) && !holes_out.iter().any(|o| inside(o, c));
+    let adds_out: Vec<Vec<[f64; 2]>> = m.shapes.iter().enumerate().filter(|(_, s)| !s.hole && s.solid.is_none()).map(|(i, s)| region(i, s)).collect();
+    let holes_out: Vec<Vec<[f64; 2]>> = m.shapes.iter().enumerate().filter(|(_, s)| s.hole && s.solid.is_none()).map(|(i, s)| region(i, s)).collect();
+    let solids_out: Vec<(u32, Vec<[f64; 2]>)> = m.shapes.iter().enumerate().filter(|(_, s)| s.solid.is_some()).map(|(i, s)| (s.id, region(i, s))).collect();
+    // A solid part takes its place out of the fluid; a hole cuts through both.
+    let solid_at = |c: [f64; 2]| -> Option<u32> { if holes_out.iter().any(|o| inside(o, c)) { None } else { solids_out.iter().find(|o| inside(&o.1, c)).map(|o| o.0) } };
+    let fluid = |c: [f64; 2]| solid_at(c).is_none() && adds_out.iter().any(|o| inside(o, c)) && !holes_out.iter().any(|o| inside(o, c));
+    let kept = |c: [f64; 2]| fluid(c) || solid_at(c).is_some();
     // Triangles too large for the size wanted at their centre get a point there, and the mesh is
     // refined again for shape, until all fit.
     if hmin < h {
@@ -394,7 +419,7 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
                     continue;
                 }
                 let c = [(p[0][0] + p[1][0] + p[2][0]) / 3.0, (p[0][1] + p[1][1] + p[2][1]) / 3.0];
-                if l > 1.3 * field.at(c) && fluid(c) {
+                if l > 1.3 * field.at(c) && kept(c) {
                     add.push(c);
                 }
             }
@@ -417,6 +442,7 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
     let mut map = vec![u32::MAX; cdt.num_vertices()];
     let mut nodes: Vec<[f64; 2]> = vec![];
     let mut corners: Vec<[u32; 3]> = vec![];
+    let mut solid: Vec<u32> = vec![];
     for f in cdt.inner_faces() {
         let v = f.vertices();
         let p = v.map(|x| { let q = x.position(); [q.x, q.y] });
@@ -425,9 +451,11 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
             continue;
         }
         let c = [(p[0][0] + p[1][0] + p[2][0]) / 3.0, (p[0][1] + p[1][1] + p[2][1]) / 3.0];
-        if !fluid(c) {
+        let part = solid_at(c);
+        if part.is_none() && !fluid(c) {
             continue;
         }
+        solid.push(part.unwrap_or(0));
         let mut t = [0u32; 3];
         for (k, x) in v.iter().enumerate() {
             let i = x.fix().index();
@@ -452,6 +480,7 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
             let p = [nodes[t[0] as usize], nodes[t[1] as usize], nodes[t[2] as usize]];
             if (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]) < 0.0 { t.swap(1, 2); }
             corners.push(t);
+            solid.push(0);
         }
     }
     if corners.is_empty() {
@@ -566,12 +595,12 @@ pub fn mesh(m: &Model) -> Result<Mesh, String> {
         BEdge { shape, edge, boundary: m.boundary_of(EdgeRef { shape, edge }).map(|x| x.id).unwrap_or(0), n: [a, mids[&(a.min(b), a.max(b))], b] }
     }).collect();
     let (quality, angle) = quality(&nodes, nv, &tris, &pairs);
-    Ok(Mesh { nodes, nv, tris, edges, size: h, angle, quality })
+    Ok(Mesh { nodes, nv, tris, edges, size: h, angle, quality, solid })
 }
 
 /// A mesh read back from a file: checked for sound numbering and orientation, its quality worked
 /// out again. An error says what is wrong; the caller then meshes afresh.
-pub fn rebuild(nodes: Vec<[f64; 2]>, nv: usize, tris: Vec<[u32; 6]>, edges: Vec<BEdge>, size: f64) -> Result<Mesh, String> {
+pub fn rebuild(nodes: Vec<[f64; 2]>, nv: usize, tris: Vec<[u32; 6]>, edges: Vec<BEdge>, size: f64, solid: Vec<u32>) -> Result<Mesh, String> {
     let bad = |what: &str| Err(format!("The stored mesh is damaged ({what})."));
     let nn = nodes.len();
     if tris.is_empty() || nv == 0 || nv > nn || tris.len() > MAX_ELEMENTS || !size.is_finite() {
@@ -603,7 +632,11 @@ pub fn rebuild(nodes: Vec<[f64; 2]>, nv: usize, tris: Vec<[u32; 6]>, edges: Vec<
         }
     }
     let (quality, angle) = quality(&nodes, nv, &tris, &pairs);
-    Ok(Mesh { nodes, nv, tris, edges, size, angle, quality })
+    if !solid.is_empty() && solid.len() != tris.len() {
+        return bad("solid parts");
+    }
+    let solid = if solid.is_empty() { vec![0; tris.len()] } else { solid };
+    Ok(Mesh { nodes, nv, tris, edges, size, angle, quality, solid })
 }
 
 fn quality(nodes: &[[f64; 2]], nv: usize, tris: &[[u32; 6]], pairs: &[(usize, usize)]) -> (Quality, Vec<f32>) {
@@ -657,6 +690,18 @@ fn quality(nodes: &[[f64; 2]], nv: usize, tris: &[[u32; 6]], pairs: &[(usize, us
 
 impl Mesh {
     /// Area of the meshed region from its straight-sided triangles (m²).
+    /// Mark the elements whose centre `part` places in a solid part (its id; 0 = fluid).
+    pub fn with_solid(mut self, part: impl Fn([f64; 2]) -> u32) -> Mesh {
+        self.solid = self.tris.iter().map(|t| {
+            let c = [0, 1, 2].iter().fold([0.0; 2], |a, &k| { let p = self.nodes[t[k] as usize]; [a[0] + p[0] / 3.0, a[1] + p[1] / 3.0] });
+            part(c)
+        }).collect();
+        self
+    }
+    /// Whether any element is solid.
+    pub fn has_solid(&self) -> bool {
+        self.solid.iter().any(|s| *s != 0)
+    }
     pub fn area(&self) -> f64 {
         self.tris.iter().map(|t| { let p = [self.nodes[t[0] as usize], self.nodes[t[1] as usize], self.nodes[t[2] as usize]]; 0.5 * ((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])) }).sum()
     }
@@ -715,7 +760,8 @@ impl Mesh {
         }).collect();
         edges.sort_by_key(|e| (e.edge, e.n[0]));
         let (quality, angle) = quality(&nodes, nv, &tris, &pairs);
-        Mesh { nodes, nv, tris, edges, size: ((x1 - x0) / n as f64).abs(), angle, quality }
+        let solid = vec![0; tris.len()];
+        Mesh { nodes, nv, tris, edges, size: ((x1 - x0) / n as f64).abs(), angle, quality, solid }
     }
 }
 
@@ -836,18 +882,18 @@ mod tests {
     #[test]
     fn a_mesh_rebuilt_from_its_parts_is_the_same_and_damage_is_refused() {
         let g = mesh(&cylinder()).unwrap();
-        let r = rebuild(g.nodes.clone(), g.nv, g.tris.clone(), g.edges.clone(), g.size).unwrap();
+        let r = rebuild(g.nodes.clone(), g.nv, g.tris.clone(), g.edges.clone(), g.size, vec![]).unwrap();
         assert!(r.angle == g.angle && r.quality.elements == g.quality.elements && r.quality.max_ratio == g.quality.max_ratio && r.quality.min_angle == g.quality.min_angle);
         let mut t = g.tris.clone();
         t[0].swap(1, 2);
-        assert!(rebuild(g.nodes.clone(), g.nv, t, g.edges.clone(), g.size).unwrap_err().contains("folded"));
+        assert!(rebuild(g.nodes.clone(), g.nv, t, g.edges.clone(), g.size, vec![]).unwrap_err().contains("folded"));
         let mut t = g.tris.clone();
         t[3][4] = u32::MAX;
-        assert!(rebuild(g.nodes.clone(), g.nv, t, g.edges.clone(), g.size).unwrap_err().contains("out of range"));
+        assert!(rebuild(g.nodes.clone(), g.nv, t, g.edges.clone(), g.size, vec![]).unwrap_err().contains("out of range"));
         let mut n = g.nodes.clone();
         n[5][0] = f64::NAN;
-        assert!(rebuild(n, g.nv, g.tris.clone(), g.edges.clone(), g.size).is_err());
-        assert!(rebuild(g.nodes.clone(), g.nodes.len() + 1, g.tris.clone(), g.edges.clone(), g.size).is_err());
+        assert!(rebuild(n, g.nv, g.tris.clone(), g.edges.clone(), g.size, vec![]).is_err());
+        assert!(rebuild(g.nodes.clone(), g.nodes.len() + 1, g.tris.clone(), g.edges.clone(), g.size, vec![]).is_err());
     }
 
     #[test]
@@ -880,7 +926,7 @@ mod tests {
                     4 => Geom::rect(1.0, 0.0, 2.0, 1.0),
                     _ => Geom::rect(0.0, 0.0, 1.0, 1.0),
                 };
-                m.shapes.push(Shape { id: i as u32 + 1, name: format!("S{i}"), hole: i > 0 && f() < 0.4, geom, edges: vec![] });
+                m.shapes.push(Shape { id: i as u32 + 1, name: format!("S{i}"), hole: i > 0 && f() < 0.4, geom, edges: vec![], solid: None });
             }
             m.mesh = MeshSettings { size: if f() < 0.3 { 10f64.powf(f() * 4.0 - 3.0) } else { 0.0 }, wall: 0.01 + f(), corner: 0.01 + f(), wake: 0.01 + f(), growth: 0.02 + f(), min_angle: 5.0 + f() * 28.0,
                 refine: if f() < 0.3 { vec![Refine { at: Target::Point { x: f() * 2.0, y: f() * 2.0 }, size: 10f64.powf(f() * 3.0 - 3.0) }, Refine { at: Target::Edge { shape: 1, edge: 77 }, size: 0.01 }, Refine { at: Target::Box { x0: 5.0, y0: 5.0, x1: -5.0, y1: -5.0 }, size: 0.05 }] } else { vec![] },

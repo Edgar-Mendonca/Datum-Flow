@@ -1,7 +1,7 @@
 // The inspector: the values of whatever is selected in the tree or the view. Every change is one
 // edit sent to the engine (`act`); the window never works a result out itself.
 import { For, Show, Switch, Match, JSX, createSignal, createMemo } from "solid-js";
-import { Geom, Pt, Shape, Boundary, Fluid, MeshSettings, SolverSettings, TimeSettings, TIME_DEFAULT, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, Layers, Adapt, AdaptCycle, Out, num, invoke, listen } from "./api";
+import { Geom, Pt, Shape, Boundary, Solid, MATERIALS, Fluid, MeshSettings, SolverSettings, TimeSettings, TIME_DEFAULT, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, Layers, Adapt, AdaptCycle, Out, num, invoke, listen } from "./api";
 import { out, M, sel, setSel, act, fmt, toU, fromU, ulabel, toast, setTool, tool, pickFor, setPickFor, boundaryOf, shapeOf, edgeInfo, KIND_NAME, sameEdge, snapOn, setSnapOn, opts, saveOpts, setupOpen, setRunning, setOut, say } from "./store";
 import { Icon, Num, Pick, Check, Text, Seg, askText, Dialog, Row } from "./ui";
 import type { FieldFormula } from "./api";
@@ -86,8 +86,23 @@ const ShapeCard = (p: { s: Shape }) => {
   return <>
     <Sec t="Shape" h="edit" tools={<button class="btn sm" title="Delete this shape (Del)" onClick={() => act({ op: "remove_shape", id: s().id })}>Delete</button>}>
       <F l="Name"><Text value={s().name} set={v => act({ op: "set_shape", id: s().id, name: v, hole: s().hole })} /></F>
-      <F l="Role" hint="Add: part of the flow region. Subtract: a body cut out of it."><Seg options={[["add", "Add"], ["sub", "Subtract"]]} value={s().hole ? "sub" : "add"} set={v => act({ op: "set_shape", id: s().id, name: s().name, hole: v === "sub" })} /></F>
+      <F l="Role" hint="Add: part of the flow region. Subtract: a body cut out of it. Solid: a part heat conducts through and nothing flows in (a wall, a fin, a heater)."><Seg options={[["add", "Add"], ["sub", "Subtract"], ["solid", "Solid"]]} value={s().solid ? "solid" : s().hole ? "sub" : "add"} set={async v => {
+        if (v === "solid") { const [material, k, rho, cp] = MATERIALS[1]; await act({ op: "set_solid", id: s().id, solid: { material, k, rho, cp } }); return; }
+        if (s().solid) await act({ op: "set_solid", id: s().id, solid: null });
+        act({ op: "set_shape", id: s().id, name: s().name, hole: v === "sub" });
+      }} /></F>
     </Sec>
+    <Show when={s().solid}>{sol => {
+      const put = (x: Partial<Solid>) => act({ op: "set_solid", id: s().id, solid: { ...sol(), ...x } });
+      return <Sec t="Solid" h="solids">
+        <F l="Material"><Pick value={MATERIALS.some(m => m[0] === sol().material) ? sol().material : "custom"} options={[...MATERIALS.map(m => [m[0], m[0]] as [string, string]), ["custom", "Your own values"]]} set={v => { const m = MATERIALS.find(x => x[0] === v); if (m) put({ material: m[0], k: m[1], rho: m[2], cp: m[3] }); else put({ material: "Custom" }); }} /></F>
+        <F l="Conductivity"><Num kind="cond" value={sol().k} min={1e-9} set={v => put({ k: v, material: "Custom" })} /></F>
+        <F l="Density"><Num kind="density" value={sol().rho} min={1e-9} set={v => put({ rho: v, material: "Custom" })} /></F>
+        <F l="Specific heat"><Num kind="cp" value={sol().cp} min={1e-9} set={v => put({ cp: v, material: "Custom" })} /></F>
+        <Show when={!M().physics.heat}><Note kind="warn">Heat is off: the solid is only a body the flow goes round. Turn heat on (Physics) to work out the temperature through it.</Note></Show>
+        <p class="muted">Rounded handbook values at about 300 K: check them against your material's data sheet.</p>
+      </Sec>;
+    }}</Show>
     <Switch>
       <Match when={g().type === "circle" && (g() as Extract<Geom, { type: "circle" }>)}>{c => (
         <Sec t="Circle">
@@ -231,7 +246,7 @@ const PhysicsCard = () => {
 // ---------------------------------------------------------------- boundaries
 
 const BoundariesCard = () => {
-  const free = () => out()!.edges.filter(e => !e.boundary);
+  const free = () => out()!.edges.filter(e => !e.boundary && !e.interface);
   return <>
     <Sec t="Boundaries" h="boundaries">
       <div class="ibtns"><button class="btn sm" onClick={C.inlet}><Icon n="inlet" />Inlet</button><button class="btn sm" onClick={C.outlet}><Icon n="outlet" />Outlet</button><button class="btn sm" onClick={C.pressureInlet}><Icon n="inlet" />Pressure inlet</button><button class="btn sm" onClick={C.wall}><Icon n="wall" />Wall</button><button class="btn sm" onClick={C.symmetry}><Icon n="sym" />Symmetry</button></div>

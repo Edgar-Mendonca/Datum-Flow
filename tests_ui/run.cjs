@@ -1085,6 +1085,18 @@ const shots = path.join(__dirname, "shots");
   check("Heat stored is one of the monitors to add", (await p.locator('.insp .madd select option[value="heat_stored"]').count()) === 1);
   await hear();
 
+  // ---------- 0.2.6: solid parts
+  await p.click('.side button[title^="Geometry:"]'); await p.waitForTimeout(300);
+  await p.click('.tree .ti span:text-is("Cavity")'); await p.waitForTimeout(150);
+  await p.click(".insp .ifield:has(label:has-text('Role')) button:has-text('Solid')"); await p.waitForTimeout(200);
+  const sh = (await state()).m.shapes[0];
+  check("a shape's role can be Solid, with a material", sh.solid?.material === "Aluminium" && sh.solid.k === 237, JSON.stringify(sh.solid));
+  await p.selectOption(".insp .ifield:has(label:has-text('Material')) select", "Copper"); await p.waitForTimeout(200);
+  check("picking copper sets its properties", (await state()).m.shapes[0].solid?.k === 401);
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(150); await p.keyboard.press("Control+z"); await p.waitForTimeout(200);
+  check("Undo takes the solid back", !(await state()).m.shapes[0].solid);
+  await hear();
+
   // ---------- public words
   const all = spoken.join("\n");
   check("the window names no commercial product", named(all).length === 0, named(all).join(", "));

@@ -5,7 +5,7 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 18] = [
+pub const EXAMPLES: [(&str, &str, &str); 19] = [
     ("tutorial", "Tutorial: a warm rod in a water channel", "The guided example: every view used, with a note on each saying how it was filled in."),
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
@@ -22,6 +22,7 @@ pub const EXAMPLES: [(&str, &str, &str); 18] = [
     ("heated-1e5", "Heated cavity, Ra 10⁵", "Natural convection: boundary layers form on the walls."),
     ("heated-1e6", "Heated cavity, Ra 10⁶", "Natural convection: thin boundary layers and a layered core."),
     ("heated-warming", "Heated cavity warming up (in time)", "The Ra 10⁵ box starting cold, followed in time: the warm wall heats it and the roll forms."),
+    ("conducting-wall", "Cavity with a conducting wall", "Natural convection in a box warmed through a conducting wall: heat crosses the wall, then the air carries it."),
     ("heatsink", "Heat-sink fin channel", "Air between two warm fins: pressure drop and heat removed."),
     ("empty", "Empty model", "A blank drawing."),
 ];
@@ -34,7 +35,7 @@ pub fn folder(id: &str) -> &'static str {
     match id {
         "tutorial" | "channel" | "cylinder" | "cylinder-100" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
         "cavity-100" | "cavity-1000" | "cavity-start" | "cavity-thinning" => FOLDERS[1],
-        "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heated-warming" | "heatsink" => FOLDERS[2],
+        "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heated-warming" | "conducting-wall" | "heatsink" => FOLDERS[2],
         _ => "",
     }
 }
@@ -43,7 +44,7 @@ pub fn folder(id: &str) -> &'static str {
 pub const TEMPLATES: [(&str, &str); 5] = [("channel", "Channel"), ("cavity-100", "Cavity"), ("step", "Step"), ("cylinder", "Cylinder in a channel"), ("heated-1e4", "Heated box")];
 
 fn rect(id: u32, name: &str, x0: f64, y0: f64, x1: f64, y1: f64) -> Shape {
-    Shape { id, name: name.into(), hole: false, geom: Geom::rect(x0, y0, x1, y1), edges: vec!["Bottom".into(), "Right".into(), "Top".into(), "Left".into()] }
+    Shape { id, name: name.into(), hole: false, geom: Geom::rect(x0, y0, x1, y1), edges: vec!["Bottom".into(), "Right".into(), "Top".into(), "Left".into()], solid: None }
 }
 fn bc(id: u32, name: &str, shape: u32, edges: &[u32], kind: BcKind, heat: HeatBc) -> Boundary {
     Boundary { id, name: name.into(), edges: edges.iter().map(|e| EdgeRef { shape, edge: *e }).collect(), kind, heat }
@@ -96,7 +97,7 @@ pub fn cylinder() -> Model {
         grid: 0.05,
         shapes: vec![
             rect(1, "Channel", 0.0, 0.0, 2.2, 0.41),
-            Shape { id: 2, name: "Cylinder".into(), hole: true, geom: Geom::Circle { c: [0.2, 0.2], r: 0.05 }, edges: vec!["Cylinder".into()] },
+            Shape { id: 2, name: "Cylinder".into(), hole: true, geom: Geom::Circle { c: [0.2, 0.2], r: 0.05 }, edges: vec!["Cylinder".into()], solid: None },
         ],
         fluid: Fluid { name: "Benchmark fluid (ν = 0.001 m²/s)".into(), source: "Schäfer & Turek (1996): density 1 kg/m³, kinematic viscosity 0.001 m²/s.".into(), ..fluid::custom("", 1.0, 0.001, 1.0, 1.0, 0.0) },
         physics: Physics { length: 0.1, ..Default::default() },
@@ -126,6 +127,34 @@ pub fn cylinder_shedding() -> Model {
     m
 }
 
+/// Kaminski & Prakash (1986): a square cavity of air heated through a solid wall on its right
+/// (thickness 0.2 L, conductivity 5 times the air's: C = 25), Gr 10⁵.
+pub fn conducting_wall() -> Model {
+    let t0 = 293.15;
+    let ra = 0.7 * 1e5;
+    Model {
+        name: "Cavity with a conducting wall".into(),
+        notes: "Natural convection in a square box of air (Pr 0.7, Gr 10⁵) heated through a solid wall on its right (Kaminski & Prakash, 1986). The wall's outside is warm, the left wall cool; heat conducts through the wall, whose inner face is far from uniform in temperature, then the air carries it across. The wall's conductivity is 5 times the air's (C = 25): the published Nusselt number is 3.42 (Values: the heat through the cool wall, in the units of this dimensionless model, is the Nusselt number). Try the Solid's conductivity: the Nusselt number rises towards that of an ideal wall, 4.08.".into(),
+        grid: 0.05,
+        shapes: vec![
+            rect(1, "Air", 0.0, 0.0, 1.0, 1.0),
+            Shape { id: 2, name: "Wall".into(), hole: false, geom: Geom::rect(1.0, 0.0, 1.2, 1.0), edges: vec!["Bottom".into(), "Outside".into(), "Top".into(), "Inner face".into()], solid: Some(Solid { material: "Custom".into(), k: 5.0, rho: 1.0, cp: 1.0 }) },
+        ],
+        fluid: Fluid { name: "Benchmark air (Pr 0.7, dimensionless)".into(), source: "Density, conductivity, specific heat and expansion 1, viscosity 0.7: the Rayleigh number is 0.7 × gravity.".into(), ..fluid::custom("", 1.0, 0.7, 1.0, 1.0, 1.0) },
+        physics: Physics { heat: true, buoyancy: true, gravity: [0.0, -0.7 * ra], t_ref: t0, length: 1.0, depth: 1.0, axisymmetric: false },
+        boundaries: vec![
+            bc(3, "Cool wall", 1, &[3], wall(), HeatBc::Temperature { t: t0 - 0.5 }),
+            bc(4, "Warm outside", 2, &[1], wall(), HeatBc::Temperature { t: t0 + 0.5 }),
+            Boundary { id: 5, name: "Insulated".into(), edges: vec![EdgeRef { shape: 1, edge: 0 }, EdgeRef { shape: 1, edge: 2 }, EdgeRef { shape: 2, edge: 0 }, EdgeRef { shape: 2, edge: 2 }], kind: wall(), heat: HeatBc::Insulated },
+        ],
+        mesh: MeshSettings { size: 0.04, wall: 0.3, ..Default::default() },
+        monitors: vec![mon("Heat through the cool wall", MonitorKind::HeatFlow { boundary: 3 })],
+        lines: vec![Line { name: "Mid-height".into(), a: [0.0, 0.5], b: [1.2, 0.5], n: 121 }],
+        view: View { field: "temperature".into(), map: "inferno".into(), ..Default::default() },
+        ..Default::default()
+    }
+}
+
 /// The tutorial (Help › Tutorial): water at 20 °C flows slowly past a rod kept at 40 °C, in a
 /// channel 6 cm high. It uses every view, and carries a note on each saying how it was filled in.
 pub fn tutorial() -> Model {
@@ -137,7 +166,7 @@ pub fn tutorial() -> Model {
         grid: 0.005,
         shapes: vec![
             rect(1, "Channel", 0.0, 0.0, 0.3, 0.06),
-            Shape { id: 2, name: "Rod".into(), hole: true, geom: Geom::Circle { c: [0.06, 0.03], r: 0.008 }, edges: vec!["Rod".into()] },
+            Shape { id: 2, name: "Rod".into(), hole: true, geom: Geom::Circle { c: [0.06, 0.03], r: 0.008 }, edges: vec!["Rod".into()], solid: None },
         ],
         fluid: fluid::preset("water", 293.15).expect("water"),
         physics: Physics { heat: true, buoyancy: false, length: 0.016, t_ref: 293.15, ..Default::default() },
@@ -188,6 +217,7 @@ pub fn step(re: f64) -> Model {
             id: 1, name: "Step channel".into(), hole: false,
             geom: Geom::poly(&[[-up, s], [0.0, s], [0.0, 0.0], [down, 0.0], [down, s + h], [-up, s + h]]),
             edges: vec!["Inlet floor".into(), "Step face".into(), "Floor".into(), "Outlet".into(), "Roof".into(), "Inlet".into()],
+            solid: None,
         }],
         fluid: air,
         physics: Physics { length: 2.0 * h, ..Default::default() },
@@ -242,6 +272,7 @@ pub fn heatsink() -> Model {
             id: 1, name: "Passage".into(), hole: false,
             geom: Geom::poly(&[[-up, 0.0], [l + down, 0.0], [l + down, top], [l, top], [l, gap], [0.0, gap], [0.0, top], [-up, top]]),
             edges: vec!["Mid-passage".into(), "Outlet".into(), "Behind the fin".into(), "Fin back".into(), "Fin side".into(), "Fin front".into(), "Ahead of the fin".into(), "Inlet".into()],
+            solid: None,
         }],
         fluid: fluid::preset("air", 293.15).expect("air"),
         physics: Physics { heat: true, buoyancy: false, length: 2.0 * gap, ..Default::default() },
@@ -271,7 +302,7 @@ pub fn pipe_expansion() -> Model {
         name: "Pipe with a sudden expansion".into(),
         notes: "Water flows through a 10 mm pipe into a 20 mm pipe. The model is axisymmetric: only the half section above the axis is drawn (x along the pipe, y the radius), and the flow rates, forces and pressure drops are for the whole round pipe. Look at the ring-shaped eddy in the corner past the step, and how far it reaches.".into(),
         grid: 0.0025,
-        shapes: vec![Shape { id: 1, name: "Pipe".into(), hole: false, geom: Geom::poly(&pts), edges: vec!["Axis".into(), "Outlet".into(), "Wide wall".into(), "Step".into(), "Narrow wall".into(), "Inlet".into()] }],
+        shapes: vec![Shape { id: 1, name: "Pipe".into(), hole: false, geom: Geom::poly(&pts), edges: vec!["Axis".into(), "Outlet".into(), "Wide wall".into(), "Step".into(), "Narrow wall".into(), "Inlet".into()], solid: None }],
         fluid: fluid::preset("water", 293.15).expect("water"),
         boundaries: vec![
             bc(2, "Inlet", 1, &[5], BcKind::inlet(0.01, Profile::Parabolic), HeatBc::Insulated),
@@ -297,7 +328,7 @@ pub fn cylinder_row() -> Model {
         grid: 0.002,
         shapes: vec![
             rect(1, "Section", 0.0, 0.0, 0.04, 0.02),
-            Shape { id: 2, name: "Cylinder".into(), hole: true, geom: Geom::Circle { c: [0.02, 0.01], r: 0.004 }, edges: vec!["Cylinder".into()] },
+            Shape { id: 2, name: "Cylinder".into(), hole: true, geom: Geom::Circle { c: [0.02, 0.01], r: 0.004 }, edges: vec!["Cylinder".into()], solid: None },
         ],
         fluid: fluid::preset("water", 293.15).expect("water"),
         boundaries: vec![
@@ -352,6 +383,7 @@ pub fn example(id: &str) -> Option<Model> {
             m.monitors.push(mon("Temperature at the centre", MonitorKind::Temperature { x: 0.5, y: 0.5 }));
             m
         }
+        "conducting-wall" => conducting_wall(),
         "heatsink" => heatsink(),
         "empty" => Model::default(),
         _ => return None,
@@ -371,7 +403,7 @@ mod tests {
             assert!(n.normalize().is_empty() && n == m, "{id} changes when normalised");
             if id == "empty" { continue; }
             assert!(m.check_geometry().is_ok(), "{title}");
-            assert!(m.all_edges().iter().all(|e| m.boundary_of(*e).is_some()), "{title}: an edge has no boundary");
+            assert!(m.all_edges().iter().all(|e| m.boundary_of(*e).is_some() || m.interface(*e)), "{title}: an edge has no boundary");
             // The file round-trips exactly.
             let (back, notes) = crate::file::read(&crate::file::write(&m)).unwrap();
             assert!(notes.is_empty() && back == m, "{title}: {notes:?}");

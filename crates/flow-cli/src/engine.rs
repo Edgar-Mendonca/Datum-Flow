@@ -410,6 +410,7 @@ impl Engine {
                 "nodes": pack::f64s(&g.nodes.iter().flatten().copied().collect::<Vec<f64>>()),
                 "tris": pack::u32s(&g.tris.iter().flatten().copied().collect::<Vec<u32>>()),
                 "edges": pack::u32s(&g.edges.iter().flat_map(|e| [e.shape, e.edge, e.boundary, e.n[0], e.n[1], e.n[2]]).collect::<Vec<u32>>()),
+                "solid": if g.has_solid() { Some(pack::u32s(&g.solid)) } else { None },
             },
             "u": pack::f64s(&st.u.iter().flatten().copied().collect::<Vec<f64>>()),
             "p": pack::f64s(&st.p),
@@ -449,6 +450,8 @@ impl Engine {
             nodes.chunks(2).map(|c| [c[0], c[1]]).collect(), nv,
             tris.chunks(6).map(|c| [c[0], c[1], c[2], c[3], c[4], c[5]]).collect(),
             edges.chunks(6).map(|c| flow_mesh::BEdge { shape: c[0], edge: c[1], boundary: c[2], n: [c[3], c[4], c[5]] }).collect(), size,
+            // Solid parts (0.2.6); absent in files without them.
+            match mv["solid"].as_str() { Some(x) => pack::to_u32s(x).ok_or_else(damaged)?, None => vec![] },
         ).map_err(|e| format!("{e} The results were left out; solve again to see them."))?;
         let (u, p, t, residual) = (f("u")?, f("p")?, f("t")?, f("residual")?);
         let heat = !t.is_empty();
@@ -643,6 +646,14 @@ impl Engine {
             }
         }
         let heat = r.solved.dofs.heat;
+        // Solid parts (0.2.6): the temperatures through each.
+        for sh in m.shapes.iter().filter(|s| s.solid.is_some()) {
+            if let Some([lo, hi, mean]) = v.solid_temperatures(sh.id) {
+                row("Solids", format!("{}: lowest temperature", sh.name), lo, "temp", "");
+                row("Solids", format!("{}: highest temperature", sh.name), hi, "temp", "");
+                row("Solids", format!("{}: mean temperature", sh.name), mean, "temp", "over its area");
+            }
+        }
         for b in m.boundaries.iter().filter(|b| mesh.edges.iter().any(|e| e.boundary == b.id)) {
             match b.kind {
                 BcKind::Inlet { .. } | BcKind::Outlet { .. } | BcKind::PressureInlet { .. } | BcKind::Periodic { .. } => {
@@ -1098,5 +1109,31 @@ mod tests {
             let want = -0.05 * row.t.min(1.0) * 0.01;
             assert!((mon[0] - want).abs() < 1e-9 * 0.05 * 0.01, "t {}: {} against {want}", row.t, mon[0]);
         }
+    }
+
+    #[test]
+    fn a_model_with_a_solid_part_solves_lists_it_and_reads_back() {
+        let mut m = examples::example("conducting-wall").unwrap();
+        m.mesh.size = 0.1;
+        let mut e = Engine::default();
+        let s = e.solve_now(&m, 1, &mut |_| true).unwrap();
+        assert!(s.converged, "{}", s.message);
+        let rows = e.values(&m).unwrap();
+        let get = |n: &str| rows.iter().find(|r| r.name == n).unwrap_or_else(|| panic!("{n}")).value;
+        // The wall lies between the warm outside and the air: its temperatures in between.
+        let (lo, hi, mean) = (get("Wall: lowest temperature"), get("Wall: highest temperature"), get("Wall: mean temperature"));
+        assert!(lo < mean && mean < hi && hi <= 293.65 + 1e-9 && lo > 293.15 - 0.5, "{lo} {mean} {hi}");
+        // Steady and closed: the heat in through the warm outside leaves through the cool wall.
+        // (To 10⁻³ on this coarse mesh: the corners each boundary shares are integrated directly.)
+        assert!((get("Warm outside: heat into the fluid") + get("Cool wall: heat into the fluid")).abs() < 1e-3 * get("Warm outside: heat into the fluid"));
+        // Nothing moves in the wall.
+        let g = e.mesh_ref().unwrap();
+        let u = &e.results.as_ref().unwrap().solved.state.u;
+        assert!(g.tris.iter().zip(&g.solid).filter(|(_, s)| **s == 2).all(|(t, _)| t.iter().all(|n| u[*n as usize] == [0.0, 0.0])));
+        // The file keeps which elements are solid.
+        let f = e.to_file(&m, 1).unwrap();
+        let mut back = Engine::default();
+        back.from_file(&m, &f, 1).unwrap();
+        assert_eq!(back.mesh_ref().unwrap().solid, g.solid);
     }
 }
