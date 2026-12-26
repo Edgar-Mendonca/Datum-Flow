@@ -216,6 +216,8 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.2.1 | **2D-2's largest lift is reported, not counted**: 0.982–0.985 (mesh and step converged) against the 1996 interval 0.99–1.01 as quoted by later work; the benchmark's results pages could not be reached (network) | Honest: no widened tolerance; counted once the later reference values are checked |
 | 0.2.2 | **SUPG (Brooks & Hughes 1982) on momentum and heat, residual-based, τ of Tezduyar (1992) with h = the element length along the flow halved for P2; strong residual with the exact P2 Laplacian on straight elements (corners on curved); Jacobian without τ's derivative; off by default; plane only** | Consistent (exact solutions stay exact, Kovasznay orders kept); default off keeps every earlier result; the full h over-smoothed the layer, h/2 left 3% swings that die away |
 | 0.2.2 | **The SUPG test function is τ (u·∇v), with no density (heat: no ρ cp)** | A units mistake found on the tutorial (water) is guarded by a verification row: same answer with water's density and heat capacity |
+| 0.2.3 | **Frames are interpolated linearly between the accepted steps to evenly spaced times (state and residual), kept in memory (at most 400 MB) and not in the file**; showing one swaps it into the results, so every fetch reads that moment; one colour range over all frames (the stream function per frame) | Smooth playback whatever the steps; forces at a frame from the reactions; small files |
+| 0.2.3 | **Save Frames: the shell asks once where the first frame goes and writes the others numbered beside it (`frames_target`, `save_frame`)** | One dialog for any number of frames; the window can only write PNGs there |
 | 0.1.0 | **The window shell was built by a parallel worker session from Datum Plan's shell**, with a bridge so UI tests drive the real engine | Speed; the engine and the shell meet only at `wire::Out` and `Op` |
 
 ## 3. Roadmap
@@ -243,7 +245,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.2.0 | **Time-dependent flow:** time stepping, with the step size chosen for accuracy; verified against flows that start from rest and have an exact answer | ✅ |
 | 0.2.1 | **Vortex shedding:** the cylinder in a channel at Re 100: the benchmark's largest drag and lift and its Strouhal number in the verification report | ✅ (largest lift reported, not counted) |
 | 0.2.2 | **Faster flows:** stabilisation for flows where convection dominates, so coarser meshes stay smooth | ✅ |
-| 0.2.3 | **Animations:** play the flow through time; monitors plotted over time; save frames as pictures | ⬜ |
+| 0.2.3 | **Animations:** play the flow through time; monitors plotted over time; save frames as pictures | ✅ |
 | 0.2.4 | **Transient heat:** heating and cooling over time, with natural convection | ⬜ |
 | 0.3.0 | **Heat through solids:** solid parts beside the fluid, heat passing through both | ⬜ |
 | 0.3.1 | **Heat-sink cases:** fins with their own conduction, and their benchmarks | ⬜ |
@@ -418,6 +420,11 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Solver: `fe::laplacians`, `Setup::supg` (and `tau_fixed` for tests), SUPG terms in `assemble` for momentum and energy, residual and Jacobian; a finite-difference test of the whole Newton Jacobian (heat, buoyancy, time step, SUPG). Model: `SolverSettings::supg` (left out of the file while off). Check: warning on round models; advice on coarse fast flows.
 - Found while comparing examples with SUPG on: the tutorial (water) would not converge: the test function carried an extra ρ (and ρ cp). Fixed, with a guard row. With SUPG the examples' key numbers move by at most 10⁻³ (cylinder lift 2%).
 - Window: Solver settings › Stabilisation; help; guide text.
+
+### 2026-12-26: Session 4, continued (0.2.3: animations)
+- Model: `TimeSettings::frames` (default 50). Engine: `Frame`, frames gathered in `Job::run` by interpolation, kept across a carried-on march, `show_frame`/`shown_frame`, the last time saved and used to carry on whichever frame is shown, colour range over all frames. Shell: `show_frame`, `frames_target`, `save_frame`; bridge `show_frame`.
+- Window: the player (`simui.tsx` Player: first, back, play/pause, next, last, slider, time, Save frames…); every results fetch keyed on the frame shown; Values says which moment; Time › Frames.
+- 8 new UI checks. Real app: the shedding example, 40 frames, frame 11 at t = 1.1 s shows the wake before it swings.
 
 ## 5. Known limits
 

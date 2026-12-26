@@ -65,11 +65,14 @@ struct App {
     sketch: Option<flow_sketch::SketchMode>,
     /// The last sweep's table (kept while the window is open, not in the file).
     sweep: Option<flow_cli::sweep::Table>,
+    /// Where Results › Save Frames writes: the file chosen for the first frame (the others go
+    /// beside it, numbered).
+    frames_to: Option<PathBuf>,
 }
 
 impl App {
     fn new(opts: Options) -> App {
-        let mut a = App { doc: Doc::new(Model::default()), path: None, saved: None, notes: vec![], opts, engine: Engine::default(), stop: None, sketch: None, sweep: None };
+        let mut a = App { doc: Doc::new(Model::default()), path: None, saved: None, notes: vec![], opts, engine: Engine::default(), stop: None, sketch: None, sweep: None, frames_to: None };
         a.load(Model::default(), None, vec![]);
         a
     }
@@ -472,6 +475,36 @@ async fn paths(st: State<'_, St>) -> R<Vec<flow_post::paths::Path>> {
 fn arrows(st: State<St>, count: usize) -> R<Vec<[f32; 4]>> {
     let a = st.lock();
     guard(|| a.engine.arrows(&a.doc.m, count))
+}
+
+/// Show a frame of a march in place of the last time (None: the last time); returns its time.
+#[tauri::command]
+fn show_frame(st: State<St>, k: Option<usize>) -> R<f64> {
+    let mut a = st.lock();
+    guard(|| a.engine.show_frame(k))
+}
+
+/// Results › Save Frames: ask where the first frame goes (the rest are numbered beside it);
+/// returns that place, None when cancelled.
+#[tauri::command]
+async fn frames_target(app: AppHandle, st: State<'_, St>, name: String) -> R<Option<String>> {
+    let name: String = name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
+    let Some(path) = app.dialog().file().add_filter("PNG", &["png"]).set_file_name(format!("{}-0001.png", name.trim())).blocking_save_file().and_then(|f| f.into_path().ok()) else { return Ok(None) };
+    st.lock().frames_to = Some(path.clone());
+    Ok(Some(path.display().to_string()))
+}
+
+/// One frame's picture (a PNG data URL), numbered beside the place `frames_target` chose.
+#[tauri::command]
+fn save_frame(st: State<St>, k: usize, data: String) -> R<String> {
+    let base = st.lock().frames_to.clone().ok_or("Choose where the frames go first (Results › Save Frames).")?;
+    let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("frame");
+    // "Name-0001" → "Name": the number is put back for each frame.
+    let stem = stem.strip_suffix("-0001").unwrap_or(stem);
+    let path = base.with_file_name(format!("{stem}-{:04}.png", k + 1));
+    let b64 = data.strip_prefix("data:image/png;base64,").ok_or("A frame must be a PNG picture.")?;
+    write_safely(&path, &base64_decode(b64)?).map_err(|e| format!("Could not save {}: {e}", path.display()))?;
+    Ok(path.display().to_string())
 }
 
 #[tauri::command]
@@ -883,7 +916,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, targets, sweep_start, sweep_table, adapt_start, summary, field, field_ranges,
-            paths, across, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update, guide
+            paths, across, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update, guide, show_frame, frames_target, save_frame
         ])
         .run(tauri::generate_context!())
         .expect("Datum Flow failed to start");

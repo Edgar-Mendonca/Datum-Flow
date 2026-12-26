@@ -792,3 +792,9 @@ button.irow:hover, .irow span:hover { color: var(--blue); }
 .tour .tbody li { margin: 2px 0; }
 .tour footer { display: flex; align-items: center; gap: 8px; padding: 8px 12px 10px; border-top: 1px solid var(--line); }
 .tour .grow { flex: 1; }
+
+/* The player of a march (0.2.3): over the bottom of the view. */
+.splayer { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; background: var(--bg2); border: 1px solid var(--line3); padding: 5px 8px; font-size: 11px; pointer-events: auto; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.splayer input[type=range] { width: 200px; }
+.splayer b { font: 600 11px var(--mono); min-width: 92px; }
+.splayer .btn.sm { min-width: 26px; }

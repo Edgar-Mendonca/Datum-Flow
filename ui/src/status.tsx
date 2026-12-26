@@ -6,7 +6,7 @@ import { num } from "./api";
 import { out, M, call, fmt, setSel, setTab } from "./store";
 import { Icon } from "./ui";
 import { Help } from "./help";
-import { issues, summary, running, rows, times, inTime, probeData, setView as setViewModel } from "./sim";
+import { issues, summary, running, rows, times, inTime, probeData, frame, setView as setViewModel } from "./sim";
 import type { ValueRow } from "./sim";
 import { openView } from "./side";
 
@@ -14,7 +14,7 @@ export interface FieldRange { id: string; name: string; kind: string; min: numbe
 
 // The values and the fields' ranges of the current results, fetched once per revision.
 const live = createRoot(() => {
-  const key = () => (out()?.has_results ? `${out()!.revision}|${summary()?.history.length ?? 0}` : null);
+  const key = () => (out()?.has_results ? `${out()!.revision}|${summary()?.history.length ?? 0}|${frame()}` : null);
   const [values] = createResource(key, () => call<ValueRow[]>("values"));
   const [ranges] = createResource(key, () => call<FieldRange[]>("field_ranges"));
   return { values, ranges };

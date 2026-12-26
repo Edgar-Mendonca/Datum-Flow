@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.3 — 2026-12-26
+
+Play the flow through time.
+
+- **Frames.** While a model is solved in time, Datum Flow keeps evenly spaced frames, 50 by default (Time › Frames). Each frame is the flow at that moment, worked out from the steps either side of it.
+- **The player.** After the solve, a bar over the view plays the frames one after another, steps through them, or shows any one from its slider. Every field, value, probe, plot line and particle path then reads that moment. The colour range stays the same through all the frames, so the colours mean the same throughout. The Values page says which moment it shows.
+- **Save frames.** Save frames… writes every frame as a numbered PNG (Name-0001.png, Name-0002.png…), with the time in its corner, ready to make a film or a slide.
+- **Monitors against time** (from 0.2.0) complete the picture.
+- **Good to know.** Frames are kept while the model is open; the saved file keeps the last time, so files stay small. At a frame, particle paths are traced in that moment's flow as if it held still.
+
 ## 0.2.2 — 2026-12-26
 
 Faster flows on coarser meshes.

@@ -8,7 +8,7 @@ import { Icon, Num } from "./ui";
 import { Help } from "./help";
 import { num, Fluid, invoke } from "./api";
 import { SweepPage } from "./params";
-import { issues, runChecks, genMesh, solve, mesh, summary, probeData, exportLine, exportProbes } from "./sim";
+import { issues, runChecks, genMesh, solve, mesh, summary, probeData, exportLine, exportProbes, frame } from "./sim";
 import type { ValueRow, Report, Sample, Across } from "./sim";
 import { ValuesTable, valuesTsv, LineChart, QUANT, AcrossNote, ChecksPanel, VerTable, verSummary, verificationFlow, checkCount, checkBad } from "./simui";
 import { setReportFlow } from "./print";
@@ -70,10 +70,10 @@ const Empty = (p: { icon: string; title: string; text: string; children?: JSX.El
 const solveBtn = () => <button class="btn pri" disabled={running()} onClick={() => { openView("solve"); solve(); }}>Solve</button>;
 
 const ValuesPage = () => {
-  const key = () => out()?.has_results ? `${out()!.revision}|${out()!.m.units}|${summary()?.history.length ?? 0}` : null;
+  const key = () => out()?.has_results ? `${out()!.revision}|${out()!.m.units}|${summary()?.history.length ?? 0}|${frame()}` : null;
   const [rows] = createResource(key, () => call<ValueRow[]>("values"));
   const copy = () => { const v = rows(); if (v) navigator.clipboard?.writeText(valuesTsv(v)).then(() => toast("Copied: paste it into any spreadsheet.", true)).catch(() => toast("The clipboard is not available here.")); };
-  return <Page title="Values" help="values" lead={`The numbers read off the solution, ${M().physics.axisymmetric ? "for the whole round body (the model is axisymmetric)" : `per the model's depth (${fmt("len", M().physics.depth)})`}. Forces and wall heat flows come from the balance of the solved equations at the wall.`}
+  return <Page title="Values" help="values" lead={`The numbers read off the solution, ${M().physics.axisymmetric ? "for the whole round body (the model is axisymmetric)" : `per the model's depth (${fmt("len", M().physics.depth)})`}. Forces and wall heat flows come from the balance of the solved equations at the wall.${frame() !== null && summary()?.frames ? ` Shown: frame ${frame()! + 1}, at t = ${fmt("time", summary()!.frames![frame()!], 4)} (the player over the view picks it).` : ""}`}
     tools={<Show when={rows()}><button class="btn" onClick={copy}>Copy as a table</button></Show>}>
     <Show when={out()?.has_results} fallback={<Empty icon="values" title="No results yet" text="Solve the model to read its flow rates, pressure drops, forces, heat flows and balances here.">{solveBtn()}</Empty>}>
       <Show when={rows()}><ValuesTable rows={rows()!} /></Show>
@@ -84,7 +84,7 @@ const ValuesPage = () => {
 /** One plot line: its chart, with the quantity to plot. */
 const LineCard = (p: { index: number }) => {
   const l = () => M().lines[p.index];
-  const key = () => out()?.has_results ? `${out()!.revision}|${p.index}|${JSON.stringify(l())}` : null;
+  const key = () => out()?.has_results ? `${out()!.revision}|${p.index}|${JSON.stringify(l())}|${frame()}` : null;
   const [pts] = createResource(key, () => call<[number, Sample][]>("line", { index: p.index }));
   const [cross] = createResource(key, () => call<Across>("across", { index: p.index }));
   const [q, setQ] = createSignal<keyof Sample>(M().physics.heat && M().view.field === "temperature" ? "temperature" : "speed");

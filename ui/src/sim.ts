@@ -14,7 +14,7 @@ export interface NodalField { id: string; name: string; kind: string; values: (n
 export interface ResRow { iter: number; kind: string; load: number; momentum: number; continuity: number; energy: number }
 /** One accepted time step (crates/flow-solve/src/time.rs): the time reached (s), the step, its Newton iterations, its estimated error over the accuracy asked for, and the tries thrown away. */
 export interface TimeRow { step: number; t: number; dt: number; iters: number; error: number; rejected: number }
-export interface Summary { converged: boolean; stopped: boolean; message: string; advice: string[]; stats: { unknowns: number; nonzeros: number; seconds: number; linear_solver: string; steps: number }; history: ResRow[]; monitor_names: string[]; monitor_kinds: string[]; monitors: number[][]; times?: TimeRow[]; t?: number | null }
+export interface Summary { converged: boolean; stopped: boolean; message: string; advice: string[]; stats: { unknowns: number; nonzeros: number; seconds: number; linear_solver: string; steps: number }; history: ResRow[]; monitor_names: string[]; monitor_kinds: string[]; monitors: number[][]; times?: TimeRow[]; t?: number | null; frames?: number[] }
 export interface Issue { level: "error" | "warning" | "ok"; text: string; fix: string; boundary: number }
 export interface Sample { x: number; y: number; u: number; v: number; speed: number; pressure: number; temperature: number | null; vorticity: number; inside: boolean }
 export interface ValueRow { group: string; name: string; value: number; kind: string; note: string }
@@ -42,6 +42,17 @@ export const [monValues, setMonValues] = createSignal<number[][]>([]);
 /** Solving in time: every step taken, and the iteration under way inside the current step. */
 export const [times, setTimes] = createSignal<TimeRow[]>([]);
 export const [inner, setInner] = createSignal<ResRow | null>(null);
+/** The frame of a march shown in place of the last time (null: the last time). Every fetch of
+ *  results is keyed on it. */
+export const [frame, setFrame] = createSignal<number | null>(null);
+/** Show frame k (null: the last time): the engine swaps it in, then everything is fetched again. */
+export const showFrame = async (k: number | null) => {
+  if (!out()?.has_results) return;
+  const t = await call<number>("show_frame", { k });
+  if (t === undefined || t === null) return;
+  setFrame(k);
+  await loadResults(true);
+};
 /** The model is solved in time. */
 export const inTime = () => !!out()?.m.solver.time?.on;
 export const [monNames, setMonNames] = createSignal<string[]>([]);
@@ -111,7 +122,7 @@ const onProgress = (p: { row: ResRow; monitors: number[]; time?: TimeRow | null;
   if (p.time) { const t = p.time; setTimes(x => [...x, t]); }
 };
 /** Show a summary's history in the panels. */
-const take = (s: Summary) => { setSummary(s); setRows(s.history); setMonValues(s.monitors); setMonNames(s.monitor_names); setTimes(s.times ?? []); };
+const take = (s: Summary) => { setFrame(null); setSummary(s); setRows(s.history); setMonValues(s.monitors); setMonNames(s.monitor_names); setTimes(s.times ?? []); };
 const onDone = async (d: { summary: Summary | null; error: string | null; out: Out }) => {
   setRunning(false);
   setOut(d.out);
@@ -135,7 +146,7 @@ const loadResults = async (force = false) => {
   const o = out();
   if (!o?.has_results) return;
   const v = o.m.view, seeds = JSON.stringify(v.paths === false ? [] : o.m.seeds ?? []);
-  const key = [o.revision, v.field, v.streamlines, v.arrows, arrowCount(), JSON.stringify(o.m.probes), seeds, JSON.stringify(o.m.formulas ?? [])].join("\u0001");
+  const key = [o.revision, frame(), v.field, v.streamlines, v.arrows, arrowCount(), JSON.stringify(o.m.probes), seeds, JSON.stringify(o.m.formulas ?? [])].join("\u0001");
   if (!force && key === loaded) return;
   const was = force ? "" : loaded;
   loaded = key;
@@ -143,15 +154,15 @@ const loadResults = async (force = false) => {
   const gone = v.field.startsWith("f:") && !(o.m.formulas ?? []).some(f => `f:${f.name}` === v.field);
   const id = (v.field === "temperature" && !o.m.physics.heat) || gone ? "speed" : v.field;
   if (id === "none") setField(null);
-  else if (force || field()?.id !== id || (id.startsWith("f:") && part(7) !== key.split("\u0001")[7])) { const f = await call<NodalField>("field", { id, lines: 28 }); setField(f ?? null); }
+  else if (force || field()?.id !== id || (id.startsWith("f:") && part(8) !== key.split("\u0001")[8])) { const f = await call<NodalField>("field", { id, lines: 28 }); setField(f ?? null); }
   if (!v.streamlines) setStream(null);
   else if (force || !stream()) { const f = await call<NodalField>("field", { id: "stream", lines: 28 }); setStream(f ?? null); }
   if (!v.arrows) setArrowData([]);
-  else if (force || !arrowData().length || part(4) !== String(arrowCount())) setArrowData((await call<number[][]>("arrows", { count: arrowCount() })) ?? []);
+  else if (force || !arrowData().length || part(5) !== String(arrowCount())) setArrowData((await call<number[][]>("arrows", { count: arrowCount() })) ?? []);
   if (!o.m.probes.length) setProbeData([]);
-  else if (force || part(5) !== JSON.stringify(o.m.probes)) setProbeData((await call<[string, Sample][]>("probes")) ?? []);
+  else if (force || part(6) !== JSON.stringify(o.m.probes)) setProbeData((await call<[string, Sample][]>("probes")) ?? []);
   if (seeds === "[]") setPathData([]);
-  else if (force || part(6) !== seeds) setPathData((await call<Path[]>("paths")) ?? []);
+  else if (force || part(7) !== seeds) setPathData((await call<Path[]>("paths")) ?? []);
   redraw();
 };
 const clearResults = () => { loaded = ""; setField(null); setStream(null); setArrowData([]); setProbeData([]); setPathData([]); setHoverSample(null); };
@@ -207,7 +218,7 @@ export const initSim = () => {
   createEffect(on(kept, () => {
     const hasMesh = !!out()?.has_mesh, hasResults = !!out()?.has_results;
     if (!hasMesh) { setMesh(null); setShowQuality(false); }
-    if (!hasResults) { clearResults(); if (!untrack(running)) setSummary(null); }
+    if (!hasResults) { clearResults(); setFrame(null); if (!untrack(running)) setSummary(null); }
     if (!hasMesh && !untrack(running)) { setRows([]); setMonValues([]); setTimes([]); }
     setPlacing(null);
     // A model that already has them (opened with its results, or the window was reloaded): fetch what is there.

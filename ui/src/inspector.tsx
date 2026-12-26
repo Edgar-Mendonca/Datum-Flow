@@ -432,6 +432,7 @@ const SolverCard = () => {
  <Show when={tm().adaptive}><F l="Longest step" hint="0: a hundredth of the end time. For a flow that may start to oscillate (vortices shed behind a body), set it well under the period, say a twentieth: long steps damp the oscillation before it can grow."><Num value={tm().max_step} kind="time" min={0} sig={4} set={v => putT({ max_step: v })} /></F></Show>
         <Show when={tm().adaptive}><F l="Accuracy" hint="The error one step may make, as a share of the largest speed (and temperature difference). Smaller is more accurate and takes more steps."><Num value={tm().accuracy} min={1e-7} sig={3} set={v => putT({ accuracy: v })} /></F></Show>
         <F l="Ramp" hint="The inlet speeds, pressures, moving walls and gravity rise smoothly from zero over this time; 0 starts them at once."><Num value={tm().ramp} kind="time" min={0} sig={4} set={v => putT({ ramp: v })} /></F>
+        <F l="Frames" hint="Moments kept for playing the flow back over the view (Results), evenly spaced to the end time; 0 keeps none. They are kept while the model is open."><Num value={tm().frames ?? 50} min={0} sig={4} set={v => putT({ frames: Math.round(v) })} /></F>
         <F l="Most steps"><Num value={tm().max_steps} min={1} sig={7} set={v => putT({ max_steps: Math.round(v) })} /></F>
       </Show>
     </Sec>

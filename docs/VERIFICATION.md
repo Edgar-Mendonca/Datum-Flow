@@ -1,6 +1,6 @@
 # Datum Flow: verification report
 
-Version **0.2.2**, run on 2026-12-26 (4 threads, linux x86_64; 1165 s). **102 of 102 checks pass**.
+Version **0.2.3**, run on 2026-12-26 (4 threads, linux x86_64; 1152 s). **102 of 102 checks pass**.
 
 Every release of Datum Flow solves the problems below, whose answers are known, and compares. Any FAIL blocks the release. The same record is in the app under Help › Verification, and the cases are the test suite of `crates/flow-verify` (`cargo test -p flow-verify --release -- --include-ignored`).
 
@@ -243,11 +243,11 @@ Notes:
 
 | Case | Quantity | Reference | Datum Flow | Error | Tolerance | | Source |
 | --- | --- | ---: | ---: | ---: | ---: | --- | --- |
-| Compared with 0.2.1 | Values unchanged since the last release, of those compared | 95 | 95 | 0 abs | 9.5e1 abs | **PASS** | Datum Flow 0.2.1 |
+| Compared with 0.2.2 | Values unchanged since the last release, of those compared | 101 | 101 | 0 abs | 1.0e2 abs | **PASS** | Datum Flow 0.2.2 |
 
 Notes:
 
-- **Compared with 0.2.1: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
+- **Compared with 0.2.2: Values unchanged since the last release, of those compared.** Each value that changed is listed below with its old and new value.
 
 ## Not verified
 

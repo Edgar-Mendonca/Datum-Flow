@@ -141,6 +141,7 @@ fn bridge() {
             "paths" => eng.paths(&doc.m).map(|v| json!(v)),
             "across" => eng.across(&doc.m, args["index"].as_u64().unwrap_or(0) as usize).map(|v| json!(v)),
             "arrows" => eng.arrows(&doc.m, args["count"].as_u64().unwrap_or(400) as usize).map(|v| json!(v)),
+            "show_frame" => eng.show_frame(args["k"].as_u64().map(|k| k as usize)).map(|t| json!(t)),
             "probe" => eng.probe(args["x"].as_f64().unwrap_or(f64::NAN), args["y"].as_f64().unwrap_or(f64::NAN)).map(|v| json!(v)),
             "probes" => eng.probes(&doc.m).map(|v| json!(v)),
             "line" => eng.line(&doc.m, args["index"].as_u64().unwrap_or(0) as usize).map(|v| json!(v)),

@@ -31,8 +31,8 @@ export interface MeshSettings { size: number; wall: number; corner: number; wake
 export interface AdaptCycle { elements: number; unknowns: number; value: number; change: number | null; seconds: number }
 export interface SolverSettings { max_iter: number; tol: number; picard: number; continuation: "auto" | "always" | "off"; grad_div: number; allow_turbulent: boolean; time?: TimeSettings; supg?: boolean }
 /** Solving in time (crates/flow-core/src/model.rs TimeSettings); absent from the file while off and unchanged. */
-export interface TimeSettings { on: boolean; end: number; step: number; adaptive: boolean; accuracy: number; ramp: number; max_steps: number; max_step: number }
-export const TIME_DEFAULT: TimeSettings = { on: false, end: 1, step: 0, adaptive: true, accuracy: 1e-3, ramp: 0, max_steps: 5000, max_step: 0 };
+export interface TimeSettings { on: boolean; end: number; step: number; adaptive: boolean; accuracy: number; ramp: number; max_steps: number; max_step: number; frames: number }
+export const TIME_DEFAULT: TimeSettings = { on: false, end: 1, step: 0, adaptive: true, accuracy: 1e-3, ramp: 0, max_steps: 5000, max_step: 0, frames: 50 };
 export type MonitorKind =
   | { type: "drag" | "lift" | "flow_rate" | "mean_temperature" | "heat_flow" | "nusselt"; boundary: number }
   | { type: "pressure_drop"; from: number; to: number } | { type: "speed"; x: number; y: number };

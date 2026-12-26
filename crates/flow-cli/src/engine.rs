@@ -81,7 +81,21 @@ pub struct Summary {
     /// Time-dependent: every accepted step, and the time reached (None: steady).
     pub times: Vec<TimeRow>,
     pub t: Option<f64>,
+    /// The times of the frames kept for playing the flow back (kept while the model is open).
+    pub frames: Vec<f64>,
 }
+
+/// A moment of a march kept for playing it back: the unknowns and the residual (whose values at
+/// fixed unknowns are the forces and heat flows), interpolated to the frame's time.
+#[derive(Clone)]
+pub struct Frame {
+    pub t: f64,
+    pub x: Vec<f64>,
+    pub residual: Vec<f64>,
+}
+
+/// The most memory the frames of one march may take (bytes).
+const FRAME_BYTES: usize = 400 << 20;
 
 /// What the window is told after every iteration, and, solving in time, after every step.
 #[derive(Clone, Debug, Serialize)]
@@ -100,6 +114,7 @@ pub struct Ran {
     pub monitors: Vec<Vec<f64>>,
     pub times: Vec<TimeRow>,
     pub t: Option<f64>,
+    pub frames: Vec<Frame>,
 }
 
 struct Results {
@@ -107,6 +122,11 @@ struct Results {
     locator: Locator,
     psi: Option<Vec<f64>>,
     summary: Summary,
+    /// Frames of a march, and the one shown in place of the last time (None: the last time).
+    frames: Vec<Frame>,
+    shown: Option<usize>,
+    /// The last time's unknowns and residual while a frame is shown.
+    latest: Option<(Vec<f64>, Vec<f64>)>,
 }
 
 /// The mesh and the results that belong to one revision of the model.
@@ -148,6 +168,12 @@ impl Job {
             // The residuals of each step's last iteration: the history the window plots.
             let mut rows = vec![];
             let start = self.start.as_ref().zip(self.t_start);
+            // Frames at end × k / count, interpolated between the steps either side.
+            let ts = &self.model.solver.time;
+            let n_unknowns = Dofs::of(&self.mesh, self.setup.heat).n();
+            let count = (ts.frames as usize).min(FRAME_BYTES / (16 * n_unknowns.max(1))).max(if ts.frames > 0 { 2 } else { 0 });
+            let mut frames: Vec<Frame> = vec![];
+            let mut prev: Option<(f64, Vec<f64>, Vec<f64>)> = None;
             let marched = {
                 let on = std::cell::RefCell::new(&mut *on);
                 let last_row = std::cell::Cell::new(None::<Row>);
@@ -156,6 +182,18 @@ impl Job {
                     (on.borrow_mut())(&Progress { row: s.row, monitors: vec![], time: None, inner: true })
                 };
                 let mut step = |s: &TimeStep| {
+                    if count > 0 {
+                        let (t0, x0, r0) = prev.take().unwrap_or_else(|| (s.row.t - s.row.dt, s.x.to_vec(), s.residual.to_vec()));
+                        let first = ((t0 / ts.end * count as f64) - 1e-9).floor() as i64 + 1;
+                        let last = ((s.row.t / ts.end * count as f64) + 1e-9).floor() as i64;
+                        for k in first.max(1)..=last {
+                            let tk = ts.end * k as f64 / count as f64;
+                            let f = ((tk - t0) / (s.row.t - t0).max(1e-300)).clamp(0.0, 1.0);
+                            let mix = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(p, q)| p + f * (q - p)).collect::<Vec<f64>>();
+                            frames.push(Frame { t: tk, x: mix(&x0, s.x), residual: mix(&r0, s.residual) });
+                        }
+                        prev = Some((s.row.t, s.x.to_vec(), s.residual.to_vec()));
+                    }
                     let monitors = monitors_at(s.x, s.residual, s.dofs);
                     history.push(monitors.clone());
                     let mut row = last_row.get().unwrap_or(Row { iter: 0, kind: "Newton", load: 1.0, momentum: 0.0, continuity: 0.0, energy: 0.0 });
@@ -167,14 +205,14 @@ impl Job {
             };
             let mut solved = marched.solved;
             solved.history = rows;
-            return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t) });
+            return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t), frames });
         }
         let solved = solve(&self.mesh, &self.setup, &self.model.solver, self.start.as_ref(), &mut SparseLu::default(), &mut |s: &Step| {
             let monitors = monitors_at(s.x, s.residual, s.dofs);
             history.push(monitors.clone());
             on(&Progress { row: s.row, monitors, time: None, inner: false })
         })?;
-        Ok(Ran { solved, monitors: history, times: vec![], t: None })
+        Ok(Ran { solved, monitors: history, times: vec![], t: None, frames: vec![] })
     }
 }
 
@@ -232,7 +270,8 @@ impl Engine {
         let setup = Setup::from_model(m, &mesh)?;
         // Carry on from the last answer on this mesh, if there is one (resume). In time, only a
         // march that stopped before the end carries on; one that reached it starts again from rest.
-        let mut start = self.results.as_ref().map(|r| r.solved.state.clone());
+        // (The last time, even while a frame of a march is shown.)
+        let mut start = self.results.as_ref().map(|r| match &r.latest { Some((x, _)) => State::from_vec(r.solved.dofs, x), None => r.solved.state.clone() });
         let mut t_start = None;
         if m.solver.time.on {
             match self.results.as_ref().and_then(|r| r.summary.t) {
@@ -244,7 +283,7 @@ impl Engine {
     }
     /// Keep what a job found. Ignored if the model has moved on since the job was made.
     pub fn finish(&mut self, job: &Job, ran: Ran) -> Option<Summary> {
-        let Ran { solved, monitors, times, t } = ran;
+        let Ran { solved, monitors, times, t, frames } = ran;
         self.axi = job.model.physics.axisymmetric;
         if self.revision != job.revision || !self.mesh.as_ref().is_some_and(|m| Arc::ptr_eq(&m.0, &job.mesh)) {
             return None;
@@ -274,8 +313,13 @@ impl Engine {
             }
             _ => solved.history.clone(),
         };
-        let summary = Summary { converged: solved.converged, stopped: solved.stopped, message: solved.message.clone(), advice, stats: solved.stats.clone(), history, monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors, times, t };
-        self.results = Some(Results { locator: Locator::new(&job.mesh), solved, psi: None, summary: summary.clone() });
+        // A march carried on keeps the frames before the stop.
+        let frames = match (&self.results, job.t_start) {
+            (Some(r), Some(_)) => { let mut f = r.frames.clone(); f.extend(frames); f }
+            _ => frames,
+        };
+        let summary = Summary { converged: solved.converged, stopped: solved.stopped, message: solved.message.clone(), advice, stats: solved.stats.clone(), history, monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors, times, t, frames: frames.iter().map(|f| f.t).collect() };
+        self.results = Some(Results { locator: Locator::new(&job.mesh), solved, psi: None, summary: summary.clone(), frames, shown: None, latest: None });
         Some(summary)
     }
     /// Solve here and now (the command line and the tests; the window uses a worker thread).
@@ -284,6 +328,38 @@ impl Engine {
         let ran = job.run(on)?;
         self.finish(&job, ran).ok_or_else(|| "The model changed while it was being solved.".into())
     }
+    /// Show a frame of the march in place of the last time (None: the last time again). Fields,
+    /// values, probes, lines and paths then read that moment. Returns its time.
+    pub fn show_frame(&mut self, k: Option<usize>) -> R<f64> {
+        let r = self.results.as_mut().ok_or("There are no results yet: solve the model first (Solve › Solve).")?;
+        let d = r.solved.dofs;
+        match k {
+            Some(k) => {
+                let f = r.frames.get(k).ok_or("There is no such frame: solve in time again to keep frames.")?;
+                if r.latest.is_none() {
+                    r.latest = Some((r.solved.x.clone(), r.solved.residual.clone()));
+                }
+                r.solved.x = f.x.clone();
+                r.solved.residual = f.residual.clone();
+                r.shown = Some(k);
+            }
+            None => {
+                if let Some((x, res)) = r.latest.take() {
+                    r.solved.x = x;
+                    r.solved.residual = res;
+                }
+                r.shown = None;
+            }
+        }
+        r.solved.state = State::from_vec(d, &r.solved.x);
+        r.psi = None;
+        Ok(match r.shown { Some(k) => r.frames[k].t, None => r.summary.t.unwrap_or(0.0) })
+    }
+    /// The frame shown (None: the last time).
+    pub fn shown_frame(&self) -> Option<usize> {
+        self.results.as_ref().and_then(|r| r.shown)
+    }
+
     pub fn summary(&self) -> Option<&Summary> {
         self.results.as_ref().map(|r| &r.summary)
     }
@@ -297,7 +373,9 @@ impl Engine {
             return None;
         }
         let s = &r.summary;
-        let st = &r.solved.state;
+        // The last time, even while a frame is shown.
+        let latest = r.latest.as_ref().map(|(x, res)| (State::from_vec(r.solved.dofs, x), res));
+        let (st, residual) = match &latest { Some((st, res)) => (st, *res), None => (&r.solved.state, &r.solved.residual) };
         Some(json!({
             "fingerprint": pack::fingerprint(m),
             "mesh": {
@@ -309,7 +387,7 @@ impl Engine {
             "u": pack::f64s(&st.u.iter().flatten().copied().collect::<Vec<f64>>()),
             "p": pack::f64s(&st.p),
             "t": pack::f64s(&st.t),
-            "residual": pack::f64s(&r.solved.residual),
+            "residual": pack::f64s(residual),
             "summary": {
                 "converged": s.converged, "stopped": s.stopped, "message": s.message, "advice": s.advice,
                 "unknowns": s.stats.unknowns, "nonzeros": s.stats.nonzeros, "seconds": s.stats.seconds, "steps": s.stats.steps,
@@ -372,11 +450,13 @@ impl Engine {
                 (h.len() == 6 && h.iter().all(|x| x.is_finite())).then(|| TimeRow { step: h[0] as u32, t: h[1], dt: h[2], iters: h[3] as u32, error: h[4], rejected: h[5] as u32 })
             }).collect()).unwrap_or_default(),
             t: sv["t"].as_f64().filter(|t| t.is_finite()),
+            // Frames are kept while the model is open, not in the file.
+            frames: vec![],
         };
         let x = state.to_vec(dofs);
         let solved = Solved { state, x, residual, dofs, converged: summary.converged, stopped: summary.stopped, history, message: summary.message.clone(), stats };
         let g = Arc::new(g);
-        self.results = Some(Results { locator: Locator::new(&g), solved, psi: None, summary });
+        self.results = Some(Results { locator: Locator::new(&g), solved, psi: None, summary, frames: vec![], shown: None, latest: None });
         self.mesh = Some((g, 0.0));
         self.revision = revision;
         Ok(())
@@ -427,7 +507,18 @@ impl Engine {
         let (mesh, r) = self.need()?;
         let (_, name, kind) = fields::FIELDS.iter().find(|f| f.0 == id).ok_or("That field does not exist.")?;
         let v = fields::nodal(mesh, &r.solved.state, id, psi.as_deref()).ok_or("This model has no temperature: turn heat on in Physics and solve again.")?;
-        let [min, max] = fields::range(&v);
+        let [mut min, mut max] = fields::range(&v);
+        // Playing a march back: one colour range for every frame, so the colours mean the same
+        // throughout (the stream function, solved per frame, keeps its own).
+        if r.shown.is_some() && id != "stream" {
+            for f in &r.frames {
+                if let Some(w) = fields::nodal(mesh, &State::from_vec(r.solved.dofs, &f.x), id, None) {
+                    let [a, b] = fields::range(&w);
+                    min = min.min(a);
+                    max = max.max(b);
+                }
+            }
+        }
         Ok(NodalField { id: id.into(), name: name.to_string(), kind: kind.to_string(), levels: if id == "stream" { fields::stream_levels(&v, lines.clamp(1, 200)) } else { vec![] }, values: v.iter().map(|x| *x as f32).collect(), min, max })
     }
     /// The smallest and largest value of every field there is (temperature only with heat), then
@@ -884,5 +975,38 @@ mod tests {
         let mut es = Engine::default();
         es.solve_now(&st, 1, &mut |_| true).unwrap();
         assert!(es.values(&st).unwrap().iter().all(|r| r.group != "Oscillation"));
+    }
+
+    #[test]
+    fn a_march_keeps_frames_to_play_back_without_changing_the_saved_results() {
+        let mut m = examples::cavity(100.0);
+        m.mesh.size = 0.1;
+        m.solver.time = TimeSettings { on: true, end: 2.0, frames: 8, ..Default::default() };
+        let mut e = Engine::default();
+        let s = e.solve_now(&m, 1, &mut |_| true).unwrap();
+        assert_eq!(s.frames.len(), 8);
+        assert!(s.frames.iter().enumerate().all(|(k, t)| (t - 0.25 * (k + 1) as f64).abs() < 1e-12), "{:?}", s.frames);
+        let last = e.field(&m, "speed", 0).unwrap();
+        let saved = e.to_file(&m, 1).unwrap();
+        // The last frame is the last time.
+        assert!((e.show_frame(Some(7)).unwrap() - 2.0).abs() < 1e-12);
+        let f7 = e.field(&m, "speed", 0).unwrap();
+        assert!(f7.values.iter().zip(&last.values).all(|(a, b)| (a - b).abs() <= 1e-6 * last.max as f32));
+        // An early frame: the eddy is still forming; its colour range is that of every frame.
+        assert!((e.show_frame(Some(0)).unwrap() - 0.25).abs() < 1e-12);
+        let f0 = e.field(&m, "speed", 0).unwrap();
+        assert!(f0.values.iter().zip(&last.values).any(|(a, b)| (a - b).abs() > 0.01));
+        assert!(f0.max >= last.max && f0.min <= last.min);
+        let centre = |e: &Engine| e.probe(0.5, 0.5).unwrap().speed;
+        let early = centre(&e);
+        assert_eq!(e.shown_frame(), Some(0));
+        // Saving keeps the last time, whichever frame is shown.
+        assert_eq!(e.to_file(&m, 1).unwrap(), saved);
+        assert!((e.show_frame(None).unwrap() - 2.0).abs() < 1e-12);
+        assert!(centre(&e) > early && e.field(&m, "speed", 0).unwrap().values == last.values);
+        assert!(e.show_frame(Some(99)).is_err());
+        // No frames when none are asked for.
+        m.solver.time.frames = 0;
+        assert!(Engine::default().solve_now(&m, 1, &mut |_| true).unwrap().frames.is_empty());
     }
 }

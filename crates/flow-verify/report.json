@@ -1,5 +1,5 @@
 {
-  "version": "0.2.2",
+  "version": "0.2.3",
   "date": "2026-12-26",
   "checks": [
     {
@@ -1922,15 +1922,15 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.2.1",
+      "case": "Compared with 0.2.2",
       "quantity": "Values unchanged since the last release, of those compared",
-      "reference": 95.0,
-      "result": 95.0,
+      "reference": 101.0,
+      "result": 101.0,
       "error": 0.0,
-      "tolerance": 95.0,
+      "tolerance": 101.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.1",
+      "source": "Datum Flow 0.2.2",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
@@ -1946,6 +1946,6 @@
     "Streamline stabilisation (SUPG) is checked on a convected temperature with an exact answer and on exact flows (Poiseuille, Kovasznay). Not checked separately: its use with fluids whose viscosity varies (the strong residual then takes the local viscosity times the Laplacian), on curved elements (the Laplacian from the corners), and in time.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 1165.0,
+  "seconds": 1152.0,
   "machine": "4 threads, linux x86_64"
 }

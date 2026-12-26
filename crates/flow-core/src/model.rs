@@ -597,10 +597,12 @@ pub struct TimeSettings {
     /// may start to oscillate (vortex shedding) needs it well under the period: long steps damp
     /// the oscillation before it can grow.
     pub max_step: f64,
+    /// Moments kept for playing the flow back (0.2.3), evenly spaced to the end time; 0 = none.
+    pub frames: u32,
 }
 impl Default for TimeSettings {
     fn default() -> Self {
-        TimeSettings { on: false, end: 1.0, step: 0.0, adaptive: true, accuracy: 1e-3, ramp: 0.0, max_steps: 5000, max_step: 0.0 }
+        TimeSettings { on: false, end: 1.0, step: 0.0, adaptive: true, accuracy: 1e-3, ramp: 0.0, max_steps: 5000, max_step: 0.0, frames: 50 }
     }
 }
 impl TimeSettings {
@@ -617,6 +619,7 @@ impl TimeSettings {
         if !(1e-7..=0.5).contains(&self.accuracy) { return Some("The accuracy must be between 10⁻⁷ and 0.5."); }
         if self.ramp < 0.0 { return Some("The ramp time cannot be negative."); }
         if self.max_steps == 0 || self.max_steps > 1_000_000 { return Some("The most steps must be between 1 and 1 000 000."); }
+        if self.frames > 1000 { return Some("At most 1000 frames can be kept."); }
         None
     }
 }

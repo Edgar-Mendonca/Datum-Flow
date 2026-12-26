@@ -15,7 +15,7 @@ import { selectFor } from "./status";
 import { Hint } from "./hint";
 import { setTreeTab } from "./tree";
 import { setReportPages, setReportFlow, Block } from "./print";
-import { mesh, showQuality, setShowQuality, issues, runChecks, running, rows, monValues, monNames, summary, times, inner, inTime, field, placing, lineStart, hoverSample, hoverAt, ui, exportProbes, exportLine, stop, Issue, Sample, ValueRow, Report, Check, Summary, ResRow, Across } from "./sim";
+import { mesh, showQuality, setShowQuality, issues, runChecks, running, rows, monValues, monNames, summary, times, inner, inTime, frame, showFrame, field, placing, lineStart, hoverSample, hoverAt, ui, exportProbes, exportLine, stop, Issue, Sample, ValueRow, Report, Check, Summary, ResRow, Across } from "./sim";
 import { lut, fieldRange, autoRange, QUALITY, meshPicture } from "./draw";
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, LogarithmicScale, Tooltip, Legend, Filler);
@@ -183,8 +183,74 @@ export const askRange = () => {
   </Dialog>);
 };
 
+// ---------------------------------------------------------------- playing a march back
+/** The view as a picture with the time written in its corner (for Save Frames). */
+const framePicture = async (label: string): Promise<string | null> => {
+  const src = viewPicture();
+  if (!src) return null;
+  const img = new Image();
+  await new Promise<void>(ok => { img.onload = () => ok(); img.onerror = () => ok(); img.src = src; });
+  const c = document.createElement("canvas");
+  c.width = img.naturalWidth || 1; c.height = img.naturalHeight || 1;
+  const g = c.getContext("2d")!;
+  g.drawImage(img, 0, 0);
+  const px = Math.max(12, Math.round(c.height / 45));
+  g.font = `600 ${px}px "IBM Plex Mono", monospace`;
+  const w = g.measureText(label).width;
+  g.fillStyle = "rgba(255,255,255,0.85)"; g.fillRect(px * 0.6, px * 0.6, w + px, px * 1.6);
+  g.fillStyle = "#1B2A3A"; g.fillText(label, px * 1.1, px * 1.75);
+  return c.toDataURL("image/png");
+};
+let playing = false;
+const [isPlaying, setPlaying] = createSignal(false);
+/** The bar over the view that plays a march back: its frames one by one, or any one of them. */
+const Player = () => {
+  const list = () => summary()?.frames ?? [];
+  const at = () => frame() ?? list().length - 1;
+  const t = () => frame() === null ? summary()?.t ?? 0 : list()[frame()!];
+  const go = (k: number | null) => showFrame(k === null || k >= list().length ? null : Math.max(0, k));
+  const play = async () => {
+    if (playing) { playing = false; setPlaying(false); return; }
+    playing = true; setPlaying(true);
+    let k = frame() === null || frame()! >= list().length - 1 ? 0 : frame()! + 1;
+    while (playing && k < list().length) {
+      await go(k);
+      await new Promise(ok => setTimeout(ok, 90));
+      k++;
+    }
+    playing = false; setPlaying(false);
+  };
+  const save = async () => {
+    if (!list().length) return;
+    const was = frame();
+    const where = await call<string | null>("frames_target", { name: `${M().name} ${field()?.name ?? ""}`.trim() });
+    if (!where) return;
+    let n = 0;
+    for (let k = 0; k < list().length; k++) {
+      await go(k);
+      await new Promise(ok => requestAnimationFrame(() => ok(null)));
+      const data = await framePicture(`t = ${fmt("time", list()[k], 4)}`);
+      if (!data || (await call<string>("save_frame", { k, data })) === undefined) break;
+      n++;
+    }
+    await go(was);
+    toast(`Saved ${n} frame${n === 1 ? "" : "s"} beside ${where}.`, true);
+  };
+  return <div class="splayer noprint" data-player>
+    <button class="btn sm" title="The first frame" onClick={() => go(0)}>⏮</button>
+    <button class="btn sm" title="The frame before" onClick={() => go(at() - 1)}>◀</button>
+    <button class="btn sm pri" data-play title={isPlaying() ? "Pause" : "Play the flow through time"} onClick={play}>{isPlaying() ? "❚❚" : "▶"}</button>
+    <button class="btn sm" title="The frame after" onClick={() => go(at() + 1)}>▶|</button>
+    <button class="btn sm" title="The last time reached" onClick={() => go(null)}>⏭</button>
+    <input type="range" data-frame min={0} max={Math.max(0, list().length - 1)} value={at()} onInput={e => go(Number(e.currentTarget.value))} />
+    <b data-frame-time>t = {fmt("time", t(), 4)}</b><span class="muted">{frame() === null ? "last time" : `frame ${frame()! + 1} of ${list().length}`}</span>
+    <button class="btn sm" data-save-frames title="Save every frame as a picture, numbered" onClick={save}>Save frames…</button>
+  </div>;
+};
+
 export const SimOverlay = () => (
   <div class="sover">
+    <Show when={out()?.has_results && !running() && (summary()?.frames?.length ?? 0) > 1}><Player /></Show>
     <Show when={out()?.has_results && field() && !showQuality()}><Legend2 /></Show>
     <Show when={mesh() && showQuality()}><div class="sleg sq2"><b>Smallest angle</b><For each={QUALITY}>{([l, c, w]) => <span><i style={{ background: c }} />{l} ({w})</span>}</For></div></Show>
     <Show when={placing()}><div class="shint">{placing() === "probe" ? "Click where you want to read the values. Esc when done." : lineStart() ? "Click the other end of the line. Esc cancels." : placing() === "seed" ? "Click the first end of the seed line particles start from. Esc cancels." : "Click the first end of the line to plot along. Esc cancels."}</div></Show>

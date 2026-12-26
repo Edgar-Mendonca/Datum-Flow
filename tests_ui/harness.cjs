@@ -34,7 +34,7 @@ async function open(viewport = { width: 1440, height: 900 }, scale = 1) {
     const opts = { autosave: 0, beta: false, theme: "light", openLast: false, units: "SI", snap: true, grid: true, map: "viridis", paper: "A4", landscape: true, company: "Test Works" };
     const shell = { options: () => opts, set_options: a => (Object.assign(opts, a.opts), null), startup_file: () => null, recovery: () => null, recent: () => Object.keys(window.__files).map(f => ({ path: f, name: f.split("/").pop().replace(".dflow", ""), modified: "12-Nov-26 10:00" })), version: () => "test", autosave: () => null, quit: () => null,
       check_update: () => ({ current: "0.1.0", latest: "0.1.0", beta: false, available: false, notes: "## 0.1.0\n- The first release.", published: "2026-11-12", url: null, sums: null, size: 0, page: "" }),
-      open_link: a => { window.__links.push(a.url); return null; }, save_file: a => `C:/Exports/${a.name}`, save_pdf: () => { throw "native-pdf-unavailable"; }, guide: () => "C:/Users/Test/Downloads/Datum Flow Guide.pdf" };
+      open_link: a => { window.__links.push(a.url); return null; }, save_file: a => `C:/Exports/${a.name}`, save_pdf: () => { throw "native-pdf-unavailable"; }, guide: () => "C:/Users/Test/Downloads/Datum Flow Guide.pdf", frames_target: a => `C:/Exports/${a.name}-0001.png`, save_frame: a => { (window.__frames ??= []).push(a); return `C:/Exports/frame-${a.k + 1}.png`; } };
     window.__links = []; window.__calls = []; window.__files = {}; window.__listeners = {};
     window.__TAURI__ = {
       core: { invoke: async (c, a) => {
