@@ -1,6 +1,6 @@
 {
-  "version": "0.2.7",
-  "date": "2026-12-26",
+  "version": "0.2.8",
+  "date": "2026-12-27",
   "checks": [
     {
       "tier": 1,
@@ -649,6 +649,36 @@
     },
     {
       "tier": 1,
+      "case": "Wall of solid, still fluid and solid layers",
+      "quantity": "Heat solid A gives the fluid, from Values › Solids (W per metre depth)",
+      "reference": 14.084507042253522,
+      "result": 14.084507042253554,
+      "error": 2.27018404075352e-15,
+      "tolerance": 1e-9,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (series thermal resistances; Bergman et al. 2011, eq. (3.15))",
+      "confirmed": "exact",
+      "note": "Read off the conduction in the solid next to its interface with the fluid.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Wall of solid, still fluid and solid layers",
+      "quantity": "Heat solid C gives the fluid (W per metre depth)",
+      "reference": -14.084507042253522,
+      "result": -14.084507042253726,
+      "error": 1.4503953593703044e-14,
+      "tolerance": 1e-9,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (series thermal resistances; Bergman et al. 2011, eq. (3.15))",
+      "confirmed": "exact",
+      "note": "",
+      "steps": []
+    },
+    {
+      "tier": 1,
       "case": "Straight fin losing heat from its faces",
       "quantity": "Heat through the base, insulated tip (W per metre depth)",
       "reference": 113.42403810144444,
@@ -690,6 +720,21 @@
       "source": "exact 1D fin, insulated tip (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4)",
       "confirmed": "secondary sources",
       "note": "",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Straight fin losing heat from its faces",
+      "quantity": "Fin efficiency read off Values › Solids (surface efficiency)",
+      "reference": 0.9073923048115554,
+      "result": 0.9073581235500774,
+      "error": 0.000037669772265841046,
+      "tolerance": 0.001,
+      "absolute": false,
+      "pass": true,
+      "source": "exact 1D fin, insulated tip (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4)",
+      "confirmed": "secondary sources",
+      "note": "The mean temperature of the faces losing heat over the base's, both above the surroundings.",
       "steps": []
     },
     {
@@ -2488,15 +2533,15 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.2.6",
+      "case": "Compared with 0.2.7",
       "quantity": "Values unchanged since the last release, of those compared",
-      "reference": 132.0,
-      "result": 132.0,
+      "reference": 137.0,
+      "result": 137.0,
       "error": 0.0,
-      "tolerance": 132.0,
+      "tolerance": 137.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.6",
+      "source": "Datum Flow 0.2.7",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
@@ -2513,6 +2558,6 @@
     "Heat through solid parts (0.2.6) is checked on layers of solid and still fluid (exact), a cavity with a conducting wall (Kaminski & Prakash 1986) and a counterflow exchanger with a low-conductivity wall (Quintero & Vera 2017, κ_w = 2). Not counted: the same exchanger with a highly conducting wall (κ_w = 50), where Datum Flow gives 0.5931 against 0.5853 (ξ_L = 1/2) and 0.9329 against 0.9307 (ξ_L = 2), unchanged by a finer mesh or a higher Péclet number; the cause is not known yet, and the paper's table has not been checked here. Solids are not checked in time, nor in round models.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points."
   ],
-  "seconds": 1745.0,
+  "seconds": 1401.0,
   "machine": "4 threads, linux x86_64"
 }

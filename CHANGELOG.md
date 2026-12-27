@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.8 — 2026-12-27
+
+Finishing the heat-sink work.
+
+- **Values › Solids gives two new numbers for each solid part:**
+  - **Heat into the fluid:** the heat the part hands to the fluid across their interface. On a heat sink, the parts' shares add up to the heating.
+  - **Surface efficiency:** how close the part's surface stays to its hottest (or coldest) point. It is worked out as (mean surface − reference) ÷ (farthest − reference) temperature. For a fin with an even heat-transfer coefficient, this is the fin efficiency.
+- **New example: Heat sink with five fins.** It is a side view: a warm base with five aluminium fins across a channel of air. The first fin gives the most heat; the fins behind it sit in its wake.
+- **The older Heat-sink fin channel example** now says plainly that its fin is held at one temperature, as an ideal fin. It is drawn from above, so the fin's base is out of the drawing.
+- **Checked.** New rows in the verification report:
+  - On the layered wall, the heat each solid gives the fluid is exact to round-off.
+  - On the straight fin, the surface efficiency in Values matches tanh(mL)/(mL) to 4 × 10⁻⁵.
+- **Roadmap.** Iterative solvers move to 0.2.9; everything after shifts by one.
+
 ## 0.2.7 — 2026-12-26
 
 Heat-sink fins.

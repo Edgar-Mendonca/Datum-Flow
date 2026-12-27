@@ -5,7 +5,7 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 20] = [
+pub const EXAMPLES: [(&str, &str, &str); 21] = [
     ("tutorial", "Tutorial: a warm rod in a water channel", "The guided example: every view used, with a note on each saying how it was filled in."),
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
@@ -24,6 +24,7 @@ pub const EXAMPLES: [(&str, &str, &str); 20] = [
     ("heated-warming", "Heated cavity warming up (in time)", "The Ra 10⁵ box starting cold, followed in time: the warm wall heats it and the roll forms."),
     ("conducting-wall", "Cavity with a conducting wall", "Natural convection in a box warmed through a conducting wall: heat crosses the wall, then the air carries it."),
     ("fin-in-air", "Aluminium fin in an air stream", "A warm base plate with one fin standing in a channel of air: heat conducts up the fin and the air carries it away."),
+    ("heatsink-row", "Heat sink with five fins", "A warm base with a row of five aluminium fins across a channel of air: how much heat each fin gives, and how well it carries it."),
     ("heatsink", "Heat-sink fin channel", "Air between two warm fins: pressure drop and heat removed."),
     ("empty", "Empty model", "A blank drawing."),
 ];
@@ -36,7 +37,7 @@ pub fn folder(id: &str) -> &'static str {
     match id {
         "tutorial" | "channel" | "cylinder" | "cylinder-100" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
         "cavity-100" | "cavity-1000" | "cavity-start" | "cavity-thinning" => FOLDERS[1],
-        "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heated-warming" | "conducting-wall" | "fin-in-air" | "heatsink" => FOLDERS[2],
+        "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heated-warming" | "conducting-wall" | "fin-in-air" | "heatsink-row" | "heatsink" => FOLDERS[2],
         _ => "",
     }
 }
@@ -189,6 +190,46 @@ pub fn fin_in_air() -> Model {
     }
 }
 
+/// A heat sink seen from the side (0.2.8): an aluminium base set into the floor of an air
+/// channel, heated from below, with five fins standing across the flow.
+pub fn heatsink_row() -> Model {
+    let t0 = 293.15;
+    let alu = || Some(Solid { material: "Aluminium".into(), k: 237.0, rho: 2702.0, cp: 903.0 });
+    let (x0, pitch, thick, tall, n) = (0.05, 0.012, 0.002, 0.012, 5);
+    let base_end = x0 + pitch * n as f64;
+    let mut shapes = vec![
+        rect(1, "Channel", 0.0, 0.0, base_end + 0.08, 0.03),
+        Shape { id: 2, name: "Base".into(), hole: false, geom: Geom::rect(x0, -0.004, base_end, 0.0), edges: vec!["Heated face".into(), "Base end".into(), "Base top".into(), "Base start".into()], solid: alu() },
+    ];
+    let mut refine = vec![];
+    for i in 0..n {
+        let id = 3 + i as u32;
+        let x = x0 + pitch * (i as f64 + 0.5) - thick / 2.0;
+        shapes.push(Shape { id, name: format!("Fin {}", i + 1), hole: false, geom: Geom::rect(x, 0.0, x + thick, tall), edges: vec!["".into(); 4], solid: alu() });
+        refine.extend((1..4).map(|e| Refine { at: Target::Edge { shape: id, edge: e }, size: 0.001 }));
+    }
+    Model {
+        name: "Heat sink with five fins".into(),
+        notes: "A heat sink seen from the side. Air at 20 °C flows at 0.2 m/s (mean) through a channel 30 mm high, over an aluminium base set into its floor and heated from below at 500 W/m² (30 W per metre depth), with five fins 2 mm thick and 12 mm tall standing across the flow. Values › Solids gives the heat each part hands to the air and its surface efficiency: the first fin, in the coolest air, gives the most; the fins behind it sit partly in the wake of the one ahead. Try taller or fewer fins, copper, or a faster stream, and compare the base's highest temperature.".into(),
+        grid: 0.005,
+        shapes,
+        fluid: fluid::preset("air", 293.15).expect("air"),
+        physics: Physics { heat: true, buoyancy: false, length: 0.03, t_ref: t0, ..Default::default() },
+        boundaries: vec![
+            bc(10, "Inlet", 1, &[3], BcKind::inlet(0.2, Profile::Parabolic), HeatBc::Temperature { t: t0 }),
+            bc(11, "Outlet", 1, &[1], BcKind::Outlet { pressure: 0.0 }, HeatBc::Insulated),
+            Boundary { id: 12, name: "Channel walls".into(), edges: vec![EdgeRef { shape: 1, edge: 0 }, EdgeRef { shape: 1, edge: 2 }], kind: wall(), heat: HeatBc::Insulated },
+            bc(13, "Heated face", 2, &[0], wall(), HeatBc::Flux { q: 500.0 }),
+            Boundary { id: 14, name: "Base ends".into(), edges: vec![EdgeRef { shape: 2, edge: 1 }, EdgeRef { shape: 2, edge: 3 }], kind: wall(), heat: HeatBc::Insulated },
+        ],
+        mesh: MeshSettings { size: 0.003, wall: 0.6, refine, ..Default::default() },
+        monitors: vec![mon("Pressure drop", MonitorKind::PressureDrop { from: 10, to: 11 }), mon("Outlet temperature", MonitorKind::MeanTemperature { boundary: 11 })],
+        view: View { field: "temperature".into(), map: "inferno".into(), ..Default::default() },
+        solver: SolverSettings { picard: 8, ..Default::default() },
+        ..Default::default()
+    }
+}
+
 /// The tutorial (Help › Tutorial): water at 20 °C flows slowly past a rod kept at 40 °C, in a
 /// channel 6 cm high. It uses every view, and carries a note on each saying how it was filled in.
 pub fn tutorial() -> Model {
@@ -300,7 +341,7 @@ pub fn heatsink() -> Model {
     let top = gap + fin;
     Model {
         name: "Heat-sink fin channel".into(),
-        notes: "Half of one passage between two fins of a heat sink, seen from above. The bottom edge is the middle of the passage and the top edges are the middle of the fin's row (symmetry lines). Air at 20 °C enters at 1 m/s; the fin is at 60 °C. Read the pressure drop and the heat removed (per metre of fin height) in Results › Values.".into(),
+        notes: "Half of one passage between two fins of a heat sink, seen from above. The bottom edge is the middle of the passage and the top edges are the middle of the fin's row (symmetry lines). Air at 20 °C enters at 1 m/s; the fin is held at 60 °C all over, an ideal fin (seen from above, its base and the heat reaching it are out of the drawing). Read the pressure drop and the heat removed (per metre of fin height) in Results › Values. For fins that conduct their heat out from a heated base, see Heat sink with five fins.".into(),
         grid: 0.001,
         shapes: vec![Shape {
             id: 1, name: "Passage".into(), hole: false,
@@ -419,6 +460,7 @@ pub fn example(id: &str) -> Option<Model> {
         }
         "conducting-wall" => conducting_wall(),
         "fin-in-air" => fin_in_air(),
+        "heatsink-row" => heatsink_row(),
         "heatsink" => heatsink(),
         "empty" => Model::default(),
         _ => return None,

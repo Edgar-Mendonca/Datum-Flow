@@ -653,6 +653,13 @@ impl Engine {
                 row("Solids", format!("{}: highest temperature", sh.name), hi, "temp", "");
                 row("Solids", format!("{}: mean temperature", sh.name), mean, "temp", "over its area");
             }
+            // 0.2.8: what each part gives the fluid, and how well it carries its heat out.
+            if let Some(q) = v.solid_heat_to_fluid(sh.id) {
+                row("Solids", format!("{}: heat into the fluid", sh.name), q, "power", if m.solver.time.on { "across its interface with the fluid; the heat stored right at it not counted" } else { "across its interface with the fluid" });
+            }
+            if let Some(eta) = v.solid_efficiency(sh.id) {
+                row("Solids", format!("{}: surface efficiency", sh.name), eta, "ratio", "(mean surface − reference) ÷ (farthest − reference) temperature");
+            }
         }
         for b in m.boundaries.iter().filter(|b| mesh.edges.iter().any(|e| e.boundary == b.id)) {
             match b.kind {
@@ -1135,5 +1142,22 @@ mod tests {
         let mut back = Engine::default();
         back.from_file(&m, &f, 1).unwrap();
         assert_eq!(back.mesh_ref().unwrap().solid, g.solid);
+    }
+
+    #[test]
+    fn the_heat_each_solid_gives_the_fluid_adds_up_to_the_heating() {
+        let mut m = examples::example("fin-in-air").unwrap();
+        m.mesh.size = 0.006;
+        m.mesh.refine.iter_mut().for_each(|r| r.size = 0.002);
+        let mut e = Engine::default();
+        let s = e.solve_now(&m, 1, &mut |_| true).unwrap();
+        assert!(s.converged, "{}", s.message);
+        let rows = e.values(&m).unwrap();
+        let get = |n: &str| rows.iter().find(|r| r.name == n).unwrap_or_else(|| panic!("{n}")).value;
+        let given = get("Base plate: heat into the fluid") + get("Fin: heat into the fluid");
+        assert!((given - 10.0).abs() < 1e-6, "{given}");
+        assert!(get("Fin: heat into the fluid") > 0.0 && get("Base plate: heat into the fluid") > 0.0);
+        let eta = get("Fin: surface efficiency");
+        assert!(eta > 0.9 && eta <= 1.0, "{eta}");
     }
 }

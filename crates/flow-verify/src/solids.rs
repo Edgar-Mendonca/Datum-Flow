@@ -57,6 +57,8 @@ pub fn composite_wall() -> Vec<Check> {
         row(1, case, "Temperature where solid A meets the fluid (K)", exact(la), at(la), 1e-8, true, src, "exact", "Continuous across the interface, with the heat flow."),
         row(1, case, "Temperature where the fluid meets solid C (K)", exact(la + lb), at(la + lb), 1e-8, true, src, "exact", ""),
         row(1, case, "Largest speed in the still fluid (m/s)", 0.0, speed, 1e-12, true, "exact (nothing drives a flow)", "exact", ""),
+        row(1, case, "Heat solid A gives the fluid, from Values › Solids (W per metre depth)", q * h, v.solid_heat_to_fluid(1).unwrap_or(f64::NAN), 1e-9, false, src, "exact", "Read off the conduction in the solid next to its interface with the fluid."),
+        row(1, case, "Heat solid C gives the fluid (W per metre depth)", -q * h, v.solid_heat_to_fluid(3).unwrap_or(f64::NAN), 1e-9, false, src, "exact", ""),
     ]
 }
 
@@ -166,7 +168,7 @@ pub fn counterflow_exchanger() -> Vec<Check> {
 /// A straight fin of length L and thickness t (a solid strip on its own), its base held at T_b,
 /// both faces losing heat to surroundings at T∞ through h, its tip insulated or losing heat too.
 /// Returns the heat through the base and the tip's temperature, per metre depth.
-pub(crate) fn fin(tip_convects: bool) -> Result<(f64, f64, f64, f64), String> {
+pub(crate) fn fin(tip_convects: bool) -> Result<(f64, f64, f64, f64, f64), String> {
     let (len, t, k, h) = (0.05, 0.002, 200.0, 25.0);
     let (tb, tinf) = (350.0, 300.0);
     let mut m = Model {
@@ -186,6 +188,7 @@ pub(crate) fn fin(tip_convects: bool) -> Result<(f64, f64, f64, f64), String> {
     m.mesh.size = t / 4.0;
     let r = solve_model(&m)?;
     let q = r.values().heat_flow(2);
+    let eta = r.values().solid_efficiency(1).unwrap_or(f64::NAN);
     let loc = r.locator();
     let tip = sample(&r.mesh, &r.solved.state, &loc, [len, t / 2.0]).temperature;
     // The 1D fin: m = √(h P / (k A_c)) with P = 2 (both faces, per metre depth) and A_c = t.
@@ -198,7 +201,7 @@ pub(crate) fn fin(tip_convects: bool) -> Result<(f64, f64, f64, f64), String> {
     } else {
         (scale * th, tinf + (tb - tinf) / (mm * len).cosh())
     };
-    Ok((q, q_exact, tip, tip_exact))
+    Ok((q, q_exact, tip, tip_exact, eta))
 }
 
 pub fn fins() -> Vec<Check> {
@@ -209,7 +212,7 @@ pub fn fins() -> Vec<Check> {
         (true, "exact 1D fin, tip losing heat (Bergman, Lavine, Incropera & DeWitt 2011, Table 3.4)", "tip losing heat"),
     ] {
         match fin(convects) {
-            Ok((q, qe, tip, te)) => {
+            Ok((q, qe, tip, te, eta)) => {
                 let note = if rows.is_empty() { "Aluminium-like (k 200 W/m·K), 50 mm long, 2 mm thick, h 25 W/m²·K, base 50 K above the surroundings: mL = 0.56, Biot number h t / (2k) = 1.25 × 10⁻⁴. The 1D theory leaves out the temperature change across the thickness, an error of the order of the Biot number; within 10⁻³. The formulas are the standard ones (keyed in from a research summary; the book's table not checked here)." } else { "" };
                 rows.push(row(1, case, &format!("Heat through the base, {name} (W per metre depth)"), qe, q, 1e-3, false, src, SECONDARY, note));
                 rows.push(row(1, case, &format!("Temperature at the tip, {name} (K)"), te, tip, 0.05, true, src, SECONDARY, ""));
@@ -217,6 +220,7 @@ pub fn fins() -> Vec<Check> {
                     // Fin efficiency: the heat it gives over what it would give all at the base temperature.
                     let (ml, ideal) = ((2.0 * 25.0 / (200.0 * 0.002_f64)).sqrt() * 0.05, 25.0 * 2.0 * 0.05 * 50.0);
                     rows.push(row(1, case, "Fin efficiency, insulated tip: tanh(mL)/(mL)", ml.tanh() / ml, q / ideal, 1e-3, false, src, SECONDARY, ""));
+                    rows.push(row(1, case, "Fin efficiency read off Values › Solids (surface efficiency)", ml.tanh() / ml, eta, 1e-3, false, src, SECONDARY, "The mean temperature of the faces losing heat over the base's, both above the surroundings."));
                 }
             }
             Err(e) => rows.extend(failed(1, case, e)),

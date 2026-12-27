@@ -378,6 +378,85 @@ impl Values<'_> {
         }
         (vol > 0.0).then(|| [lo, hi, sum / vol])
     }
+    /// The sides of solid part `id` that face the fluid: (corner, midside, corner) nodes, each
+    /// side once. With `convective`, also its boundary edges that lose heat to surroundings.
+    fn facing(&self, id: u32, convective: bool) -> Vec<[u32; 3]> {
+        let tag = |k: usize| self.mesh.solid.get(k).copied().unwrap_or(0);
+        let mut fluid_sides = std::collections::HashSet::new();
+        for (_, t) in self.mesh.tris.iter().enumerate().filter(|(k, _)| tag(*k) == 0) {
+            for j in 0..3 { fluid_sides.insert((t[(j + 1) % 3], t[j])); }
+        }
+        let mut out = vec![];
+        for (_, t) in self.mesh.tris.iter().enumerate().filter(|(k, _)| tag(*k) == id) {
+            for j in 0..3 {
+                // The neighbour across the side runs it the other way round.
+                if fluid_sides.contains(&(t[j], t[(j + 1) % 3])) { out.push([t[j], t[3 + j], t[(j + 1) % 3]]); }
+            }
+        }
+        if convective {
+            for (i, e) in self.mesh.edges.iter().enumerate() {
+                let lose = matches!(self.m.boundary(e.boundary).map(|b| &b.heat), Some(HeatBc::Convective { .. }));
+                if lose && tag(self.owner[i].0 as usize) == id { out.push(e.n); }
+            }
+        }
+        out
+    }
+    /// Heat solid part `id` gives to the fluid it touches (W), from the conduction in the solid
+    /// next to their interface (its share of the balance at each node they share). Exact for a
+    /// steady solution; in time, the heat stored right at the interface is not counted. None
+    /// when the part touches no fluid.
+    pub fn solid_heat_to_fluid(&self, id: u32) -> Option<f64> {
+        if !self.dofs.heat {
+            return None;
+        }
+        let tag = |k: usize| self.mesh.solid.get(k).copied().unwrap_or(0);
+        let mut fluid_nodes = vec![false; self.mesh.nodes.len()];
+        for (_, t) in self.mesh.tris.iter().enumerate().filter(|(k, _)| tag(*k) == 0) {
+            for n in t { fluid_nodes[*n as usize] = true; }
+        }
+        let k_s = self.m.shape(id).and_then(|s| s.solid.as_ref()).map(|x| x.k)?;
+        let t = &self.state.t;
+        let (mut sum, mut any) = (0.0, false);
+        for (_, tri) in self.mesh.tris.iter().enumerate().filter(|(k, _)| tag(*k) == id) {
+            let shared: Vec<usize> = (0..6).filter(|a| fluid_nodes[tri[*a] as usize]).collect();
+            if shared.is_empty() { continue; }
+            any = true;
+            let xy = tri.map(|n| self.mesh.nodes[n as usize]);
+            for q in QP {
+                let g = geo(&xy, q.0, q.1);
+                let w = g.det * q.2 * self.radius(g.x);
+                let gt = (0..6).fold([0.0; 2], |s, a| [s[0] + g.dn[a][0] * t[tri[a] as usize], s[1] + g.dn[a][1] * t[tri[a] as usize]]);
+                for a in &shared {
+                    sum -= w * k_s * (gt[0] * g.dn[*a][0] + gt[1] * g.dn[*a][1]);
+                }
+            }
+        }
+        any.then(|| self.scale() * sum)
+    }
+    /// How evenly solid part `id` carries its temperature out to the surface where it gives heat
+    /// away (its sides facing the fluid and its edges losing heat to surroundings):
+    /// (mean surface temperature − reference) ÷ (its temperature farthest from the reference −
+    /// reference). For a fin with an even heat-transfer coefficient this is the fin efficiency.
+    pub fn solid_efficiency(&self, id: u32) -> Option<f64> {
+        if !self.dofs.heat {
+            return None;
+        }
+        let (t, t0) = (&self.state.t, self.m.physics.t_ref);
+        let sides = self.facing(id, true);
+        let (mut sum, mut len) = (0.0, 0.0);
+        for n in &sides {
+            let (a, m, b) = (self.mesh.nodes[n[0] as usize], self.mesh.nodes[n[1] as usize], self.mesh.nodes[n[2] as usize]);
+            for (sp, w) in G3 {
+                let (at, tan, sh) = edge_geo(a, m, b, sp);
+                let ds = w * tan[0].hypot(tan[1]) * self.radius(at);
+                sum += ds * (0..3).map(|k| sh[k] * t[n[k] as usize]).sum::<f64>();
+                len += ds;
+            }
+        }
+        let far = self.mesh.tris.iter().enumerate().filter(|(k, _)| self.mesh.solid.get(*k).copied().unwrap_or(0) == id)
+            .flat_map(|(_, tri)| tri.iter().map(|n| t[*n as usize] - t0)).fold(0.0f64, |f, d| if d.abs() > f.abs() { d } else { f });
+        (len > 0.0 && far.abs() > 1e-12).then(|| (sum / len - t0) / far)
+    }
     /// Heat balance (W): conducted in through walls, carried out by the flow (net).
     pub fn heat_balance(&self) -> (f64, f64) {
         let mut ids: Vec<u32> = self.mesh.edges.iter().map(|e| e.boundary).collect();
