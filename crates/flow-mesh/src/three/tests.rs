@@ -54,8 +54,12 @@ fn the_cylinder_duct_is_mapped_round_its_hole_and_the_volume_converges() {
     let exact = geom_volume(&m, m.three.as_ref().unwrap()).unwrap();
     assert!((exact - (2.5 * 0.41 - PI * 0.0025) * 0.41).abs() < 1e-15);
     let ms = mesh3(&m).unwrap();
-    assert!(ms.hex(), "{}", ms.choice);
+    assert!(ms.hex() && ms.method.contains("strip cut across into 3 blocks"), "{} {}", ms.choice, ms.method);
     sound(&ms, "duct");
+    // Cut into blocks, the bricks are well shaped (Datum Mesh's patches alone stretched to an
+    // inverted corner in this long strip).
+    let sj = (0..ms.count()).map(|e| super::quality::element(&ms, e)[0]).fold(f64::INFINITY, f64::min);
+    assert!(sj > 0.6, "{sj}");
     // Within the curved elements' error round the cylinder (4 × 10⁻⁵ at the automatic size).
     assert!((ms.volume() / exact - 1.0).abs() < 1e-4, "{}", ms.volume() / exact - 1.0);
     // The cylinder's face: every node on the circle.

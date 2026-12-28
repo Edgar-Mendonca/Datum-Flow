@@ -68,7 +68,7 @@ fn bridge() {
                 doc = Doc::new(m);
                 sketch = None;
                 table = None;
-                eng.invalidate();
+                eng.forget();
                 (path, saved, notes) = (None, 0, vec![]);
                 Ok(state(&doc, &path, saved, &notes, &eng))
             }
@@ -78,7 +78,7 @@ fn bridge() {
                 doc = Doc::new(m);
                 sketch = None;
                 table = None;
-                eng.invalidate();
+                eng.forget();
                 if let Some(r) = results {
                     if let Err(e) = eng.from_file(&doc.m, &r, doc.revision) { n.push(e); }
                 }
@@ -101,6 +101,11 @@ fn bridge() {
             }
             "mesh" => eng.mesh(&doc.m, doc.revision).map(|v| json!(v)),
             "mesh_view" => Ok(json!(if eng.revision == doc.revision { eng.mesh_view() } else { None })),
+            "mesh3" => eng.mesh3(&doc.m, args["gmsh"].as_str().unwrap_or("")).map(|v| json!(v)),
+            "mesh3_view" => Ok(json!(eng.mesh3_view(&doc.m))),
+            // The tests hand over the file's text instead of a path on disk.
+            "import_mesh" => eng.import_mesh(&doc.m, args["path"].as_str().unwrap_or("mesh.msh"), args["text"].as_str().ok_or("No file was given.")?, args["scale"].as_f64().unwrap_or(1.0)).map(|v| json!(v)),
+            "clear_mesh3" => { eng.clear_mesh3(); Ok(Value::Null) }
             "check" => Ok(json!(if eng.revision == doc.revision { eng.check(&doc.m) } else { flow_mesh::check(&doc.m, None) })),
             // The window's worker thread and its events, in one answer: every iteration, then the end.
             "solve" => {
@@ -148,6 +153,7 @@ fn bridge() {
             "values" => eng.values(&doc.m).map(|v| json!(v)),
             "export_text" => match args["what"].as_str().unwrap_or("") {
                 "vtu" => eng.vtu(&doc.m),
+                "msh" => eng.msh(&doc.m),
                 "sweep" => table.as_ref().map(flow_cli::sweep::csv).ok_or_else(|| "Run a sweep first.".to_string()),
                 "probes" => eng.probes_csv(&doc.m),
                 "line" => eng.line_csv(&doc.m, args["index"].as_u64().unwrap_or(0) as usize),

@@ -7,6 +7,7 @@
 pub mod cases;
 pub mod gci;
 pub mod linear;
+pub mod meshing3;
 pub mod parallel;
 pub mod report;
 pub mod run;

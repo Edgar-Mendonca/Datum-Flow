@@ -21,6 +21,9 @@ pub const USAGE: &str = "Datum Flow command line
         values as a table; without --param, the sweep set up in the model is run.
   flow-cli check <model.dflow>      Mesh the model and list what the setup check finds.
   flow-cli mesh <model.dflow>       Mesh the model and print the quality report.
+  flow-cli mesh3 <model.dflow> [--msh <file.msh>] [--gmsh <path>]
+        Make the model's 3D mesh (its 3D shape: extruded or revolved) and print its quality report;
+        --msh writes it as a Gmsh mesh file (4.1, ASCII); --gmsh says where Gmsh is, for models meshed by it.
   flow-cli example <id> [<file>]    Write a built-in example as a .dflow (ids: flow-cli examples).
   flow-cli examples                 List the built-in examples.
   flow-cli verify                   Print the verification record shipped with this version.
@@ -96,6 +99,29 @@ fn go(args: &[String]) -> Result<(i32, String), String> {
             }
             let _ = writeln!(o, "{} of {} checks pass. Full report: docs/VERIFICATION.md, or Help › Verification in the app.", r.passed(), r.checks.len());
             Ok((if r.failed() == 0 && !r.checks.is_empty() { 0 } else { 1 }, o))
+        }
+        "mesh3" => {
+            let (m, notes, _) = load(&need_file()?)?;
+            o.push_str(&notes);
+            let mut e = Engine::default();
+            let v = e.mesh3(&m, &opt("--gmsh").unwrap_or_default())?;
+            let r = &v.report;
+            let _ = writeln!(o, "3D mesh: {} {}, {} nodes ({} corners), {} unknowns of 3D flow; {}.", r.elements, r.kind, r.nodes, r.corners, r.unknowns, r.method);
+            if !r.choice.is_empty() {
+                let _ = writeln!(o, "{}", r.choice);
+            }
+            for q in &r.metrics {
+                let _ = writeln!(o, "  {}: {:.4} to {:.4}, mean {:.4}", q.name, q.min, q.max, q.mean);
+            }
+            let _ = writeln!(o, "Volume {} m³{}; boundary: {} open edges, {} faces pointing in, {} elements folded; {} tetrahedra split for an inner vertex.", r.volume, r.volume_error.map(|x| format!(" ({x:+.2e} against the exact volume)")).unwrap_or_default(), r.open_edges, r.inward, r.inverted, r.split);
+            for t in &v.tags {
+                let _ = writeln!(o, "  {}: {} faces, {} m²", t.name, t.faces, t.area);
+            }
+            if let Some(path) = opt("--msh") {
+                write(&path, &e.msh(&m)?)?;
+                let _ = writeln!(o, "Wrote {path}");
+            }
+            Ok((0, o))
         }
         "mesh" | "check" | "solve" => {
             let (mut m, notes, results) = load(&need_file()?)?;

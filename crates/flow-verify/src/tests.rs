@@ -12,6 +12,16 @@ fn assert_pass(rows: &[Check]) {
 }
 
 #[test]
+fn the_3d_meshes_are_closed_valid_and_of_the_right_volume() {
+    let rows = crate::meshing3::quick();
+    for r in &rows {
+        eprintln!("MESH3 {} | {} | ref {} result {} err {:.2e} tol {:.1e} {}", r.case, r.quantity, r.reference, r.result, r.error, r.tolerance, if r.pass { "PASS" } else { "FAIL" });
+    }
+    assert_pass(&rows);
+    assert!(rows.len() >= 50, "{} rows", rows.len());
+}
+
+#[test]
 fn exact_solutions_are_reproduced_to_round_off() {
     let mut rows = cases::couette();
     rows.extend(cases::poiseuille());

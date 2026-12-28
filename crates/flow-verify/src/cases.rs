@@ -430,6 +430,7 @@ pub fn quick() -> Vec<Check> {
     c.extend(crate::linear::cavity_iterative(0.1));
     c.extend(crate::linear::heated_iterative());
     c.extend(crate::parallel::quick());
+    c.extend(crate::meshing3::quick());
     c
 }
 

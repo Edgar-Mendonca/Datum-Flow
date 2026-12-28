@@ -41,11 +41,13 @@ struct Options {
     company: String,
     /// Keep the mesh and results in the .dflow file, so a model opens solved.
     keep_results: bool,
+    /// Where Gmsh is (0.2.11; a program the person installs): empty to look on the PATH.
+    gmsh: String,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { autosave: 5, beta: false, theme: "auto".into(), open_last: false, units: "SI".into(), snap: true, grid: true, map: "viridis".into(), paper: "A4".into(), landscape: true, company: String::new(), keep_results: true }
+        Self { autosave: 5, beta: false, theme: "auto".into(), open_last: false, units: "SI".into(), snap: true, grid: true, map: "viridis".into(), paper: "A4".into(), landscape: true, company: String::new(), keep_results: true, gmsh: String::new() }
     }
 }
 
@@ -91,7 +93,7 @@ impl App {
         self.saved = Some(self.doc.revision);
         self.path = path;
         self.notes = notes;
-        self.engine.invalidate();
+        self.engine.forget();
     }
     fn dirty(&self) -> bool {
         self.saved != Some(self.doc.revision)
@@ -294,6 +296,43 @@ async fn mesh(st: State<'_, St>) -> R<flow_cli::engine::MeshView> {
 fn mesh_view(st: State<St>) -> Option<flow_cli::engine::MeshView> {
     let a = st.lock();
     if a.engine.revision == a.doc.revision { a.engine.mesh_view() } else { None }
+}
+
+/// Mesh › 3D Mesh (0.2.11): the model's 3D shape meshed by Flow's own mesher or by Gmsh (a
+/// separate program, found as the options say).
+#[tauri::command]
+async fn mesh3(st: State<'_, St>) -> R<flow_cli::three::Mesh3View> {
+    let mut a = st.lock();
+    guard(|| {
+        let (m, gmsh) = (a.doc.m.clone(), a.opts.gmsh.clone());
+        a.engine.mesh3(&m, &gmsh)
+    })
+}
+
+/// The 3D mesh held for this model, if any.
+#[tauri::command]
+fn mesh3_view(st: State<St>) -> Option<flow_cli::three::Mesh3View> {
+    let a = st.lock();
+    a.engine.mesh3_view(&a.doc.m)
+}
+
+/// Mesh › Import Mesh (0.2.11): a 3D mesh from a `.msh` (Gmsh, ASCII) or `.inp` file; `scale` is
+/// metres per file unit. None when the person cancelled.
+#[tauri::command]
+async fn import_mesh(app: AppHandle, st: State<'_, St>, scale: f64, path: Option<String>) -> R<Option<flow_cli::three::Mesh3View>> {
+    let Some(path) = path.map(PathBuf::from).or_else(|| pick(&app, "3D mesh (.msh, .inp)", &["msh", "inp"])) else { return Ok(None) };
+    let text = read_limited(&path)?;
+    let mut a = st.lock();
+    guard(|| {
+        let m = a.doc.m.clone();
+        a.engine.import_mesh(&m, &path.display().to_string(), &text, scale).map(Some)
+    })
+}
+
+/// Forget the 3D mesh (an imported one stays until this).
+#[tauri::command]
+fn clear_mesh3(st: State<St>) {
+    st.lock().engine.clear_mesh3();
 }
 
 /// The checks before solving.
@@ -537,6 +576,7 @@ async fn export_text(st: State<'_, St>, what: String, index: Option<usize>) -> R
     let a = st.lock();
     guard(|| match what.as_str() {
         "vtu" => a.engine.vtu(&a.doc.m),
+        "msh" => a.engine.msh(&a.doc.m),
         "probes" => a.engine.probes_csv(&a.doc.m),
         "line" => a.engine.line_csv(&a.doc.m, index.unwrap_or(0)),
         "sweep" => a.sweep.as_ref().map(flow_cli::sweep::csv).ok_or_else(|| "Run a sweep first.".into()),
@@ -654,7 +694,7 @@ pub fn csv_safe(cell: &str) -> String {
 async fn save_file(app: AppHandle, name: String, data: String) -> R<Option<String>> {
     let name: String = name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
     let ext = name.rsplit('.').next().unwrap_or("txt").to_lowercase();
-    if !["png", "csv", "vtu", "txt", "svg", "md"].contains(&ext.as_str()) {
+    if !["png", "csv", "vtu", "txt", "svg", "md", "msh"].contains(&ext.as_str()) {
         return Err("That kind of file cannot be saved from here.".into());
     }
     let Some(path) = app.dialog().file().add_filter(ext.to_uppercase(), &[&ext]).set_file_name(&name).blocking_save_file().and_then(|f| f.into_path().ok()) else { return Ok(None) };
@@ -915,7 +955,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, check, solve_start, solve_stop, targets, sweep_start, sweep_table, adapt_start, summary, field, field_ranges,
+            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, mesh3, mesh3_view, import_mesh, clear_mesh3, check, solve_start, solve_stop, targets, sweep_start, sweep_table, adapt_start, summary, field, field_ranges,
             paths, across, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update, guide, show_frame, frames_target, save_frame
         ])
         .run(tauri::generate_context!())

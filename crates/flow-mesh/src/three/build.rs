@@ -178,6 +178,149 @@ pub fn layers(t: &Three, length: f64, h: f64) -> usize {
     (length / h).ceil().max(by_angle).clamp(1.0, flow_core::model::MAX_LAYERS3 as f64) as usize
 }
 
+/// A long rectangle with one round hole (a cylinder in a channel), cut across into a square block
+/// round the hole and plain blocks either side (Flow's addition to Datum Mesh's submapping, whose
+/// plate-with-a-hole patches stretch badly in a long strip): each block's loops and the names of
+/// its pieces ("cut" where it meets the next block). None when the region is not of that kind.
+type Block = (Vec<Vec<Piece>>, Vec<String>);
+fn strip(loops: &[Vec<Piece>], edges: &[EdgeRef]) -> Option<Vec<Block>> {
+    if loops.len() != 2 || loops[0].len() != 4 || loops[1].len() != 1 || loops[0].iter().any(|p| p.arc.is_some()) {
+        return None;
+    }
+    let (c, _) = loops[1][0].arc?;
+    let r = (loops[1][0].p[0] - c[0]).hypot(loops[1][0].p[1] - c[1]);
+    let p: Vec<[f64; 2]> = loops[0].iter().map(|x| x.p).collect();
+    let (x0, x1) = (p.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min), p.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max));
+    let (y0, y1) = (p.iter().map(|q| q[1]).fold(f64::INFINITY, f64::min), p.iter().map(|q| q[1]).fold(f64::NEG_INFINITY, f64::max));
+    let tol = 1e-9 * (x1 - x0).max(y1 - y0);
+    // Axis-aligned: every corner on the box.
+    if !p.iter().all(|q| ((q[0] - x0).abs() < tol || (q[0] - x1).abs() < tol) && ((q[1] - y0).abs() < tol || (q[1] - y1).abs() < tol)) {
+        return None;
+    }
+    // The name of the outline's side on x = v (`vertical`) or y = v.
+    let side = |vertical: bool, v: f64| -> String {
+        (0..4).find(|&i| { let (a, b) = (p[i], p[(i + 1) % 4]); if vertical { (a[0] - v).abs() < tol && (b[0] - v).abs() < tol } else { (a[1] - v).abs() < tol && (b[1] - v).abs() < tol } })
+            .and_then(|i| edges.get(i)).map(|e| format!("e:{}:{}", e.shape, e.edge)).unwrap_or_default()
+    };
+    let hole = format!("e:{}:{}", edges.get(4)?.shape, edges.get(4)?.edge);
+    let (w, hh) = (x1 - x0, y1 - y0);
+    let along_x = w >= hh;
+    let (lo, hi, len, c_along, c_across, a_lo, a_hi) = if along_x { (x0, x1, hh, c[0], c[1], y0, y1) } else { (y0, y1, w, c[1], c[0], x0, x1) };
+    if (hi - lo) < 1.3 * len {
+        return None;
+    }
+    let a = (c_along - len / 2.0).max(lo);
+    let b = (c_along + len / 2.0).min(hi);
+    // The hole well inside its square, clear of the cuts.
+    if !(c_along - r > a + 0.1 * len && c_along + r < b - 0.1 * len && c_across - r > a_lo + 0.05 * len && c_across + r < a_hi - 0.05 * len) {
+        return None;
+    }
+    // A block between u0 and u1 along the strip, counter-clockwise, with or without the hole.
+    let block = |u0: f64, u1: f64, with_hole: bool| -> Block {
+        let pt = |u: f64, v: f64| if along_x { [u, v] } else { [v, u] };
+        let end0 = if (u0 - lo).abs() < tol { side(along_x, lo) } else { "cut".into() };
+        let end1 = if (u1 - hi).abs() < tol { side(along_x, hi) } else { "cut".into() };
+        let (low, high) = (side(!along_x, a_lo), side(!along_x, a_hi));
+        // Along x: bottom (y0), right (u1), top (y1), left (u0). Along y the same box seen turned:
+        // counter-clockwise is (x1, u0) → (x1, u1) → (x0, u1) → (x0, u0).
+        let (pts, names) = if along_x {
+            ([pt(u0, a_lo), pt(u1, a_lo), pt(u1, a_hi), pt(u0, a_hi)], vec![low, end1, high, end0])
+        } else {
+            ([pt(u0, a_hi), pt(u1, a_hi), pt(u1, a_lo), pt(u0, a_lo)], vec![high, end1, low, end0])
+        };
+        let mut loops = vec![pts.iter().map(|&q| corpus::line(q)).collect::<Vec<_>>()];
+        let mut names = names;
+        if with_hole {
+            loops.push(vec![Piece { p: [c[0] + r, c[1]], arc: Some((c, false)) }]);
+            names.push(hole.clone());
+        }
+        (loops, names)
+    };
+    let mut out = vec![];
+    if a > lo + tol {
+        out.push(block(lo, a, false));
+    }
+    out.push(block(a, b, true));
+    if b < hi - tol {
+        out.push(block(b, hi, false));
+    }
+    Some(out)
+}
+
+/// Mesh the blocks of a strip one by one, with the counts across the cuts and through the depth
+/// locked so they meet node for node, and join them (nodes merged where they coincide).
+fn strip_mesh(name: &str, blocks: &[Block], depth: f64, h: f64, layers: u32) -> Result<hex::Meshed, String> {
+    // The count across the strip, and through the depth.
+    let width = blocks.iter().find(|b| b.0.len() == 2).map(|b| { let p = &b.0[0]; (p[1].p[0] - p[2].p[0]).hypot(p[1].p[1] - p[2].p[1]) }).unwrap_or(h);
+    let across = ((width / h).ceil() as u32).max(4).div_ceil(2) * 2;
+    let through = if layers > 0 { layers } else { ((depth / h).ceil() as u32).max(1) };
+    let (mut nodes, mut els, mut named, mut methods) = (vec![], vec![], vec![], vec![]);
+    for (k, (loops, names)) in blocks.iter().enumerate() {
+        let side = |i: usize| names.get(i).cloned().unwrap_or_default();
+        let topo = corpus::extrude_with(&format!("{name}{k}"), loops, depth, &side, "start", "end");
+        // Edges: per loop of n pieces, n at the bottom, n at the top, n links up.
+        let n = loops[0].len();
+        let mut seeds = vec![];
+        for i in 0..n {
+            if i % 2 == 1 {
+                // The ends across the strip (pieces 1 and 3): the same count as the cuts.
+                seeds.push((i, Seed::Count(across)));
+                seeds.push((n + i, Seed::Count(across)));
+            }
+            seeds.push((2 * n + i, Seed::Count(through)));
+        }
+        let made = hex::mesh(&topo, &Ask { size: h, seeds })?;
+        let off = nodes.len() as u32;
+        nodes.extend(made.nodes);
+        els.extend(made.els.iter().map(|q| q + off));
+        for (nm, qs) in made.named {
+            named.push((nm, qs.into_iter().map(|q| q.into_iter().map(|x| x + off).collect()).collect()));
+        }
+        methods.push(made.method);
+    }
+    // Merge coincident nodes (the cuts), by a grid of the tolerance.
+    let span = nodes.iter().fold(0.0f64, |a, p| a.max(p[0].abs()).max(p[1].abs()).max(p[2].abs())).max(1e-300);
+    let tol = 1e-9 * span;
+    let mut cell: HashMap<[i64; 3], Vec<u32>> = HashMap::new();
+    let mut map = vec![0u32; nodes.len()];
+    let mut kept: Vec<[f64; 3]> = vec![];
+    for (i, p) in nodes.iter().enumerate() {
+        let key = p.map(|v| (v / (10.0 * tol)).floor() as i64);
+        let mut found = None;
+        'look: for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(list) = cell.get(&[key[0] + dx, key[1] + dy, key[2] + dz]) {
+                        if let Some(&j) = list.iter().find(|&&j| { let q = kept[j as usize]; (q[0] - p[0]).abs() <= tol && (q[1] - p[1]).abs() <= tol && (q[2] - p[2]).abs() <= tol }) {
+                            found = Some(j);
+                            break 'look;
+                        }
+                    }
+                }
+            }
+        }
+        map[i] = match found {
+            Some(j) => j,
+            None => {
+                kept.push(*p);
+                let j = (kept.len() - 1) as u32;
+                cell.entry(key).or_default().push(j);
+                j
+            }
+        };
+    }
+    let els = els.into_iter().map(|q| map[q as usize]).collect();
+    let named = named.into_iter().filter(|(n, _)| n != "cut").map(|(n, qs): (String, Vec<Vec<u32>>)| (n, qs.into_iter().map(|q| q.into_iter().map(|x| map[x as usize]).collect()).collect())).collect();
+    Ok(hex::Meshed {
+        nodes: kept,
+        els,
+        named,
+        volume: None,
+        method: format!("the strip cut across into {} blocks, a square round the hole mapped in four patches and plain blocks either side, each swept in {through} layers", blocks.len()),
+        counts: vec![],
+    })
+}
+
 /// Bricks for the model, or why there cannot be.
 pub fn bricks(m: &Model) -> Result<Mesh3, String> {
     let t = three(m)?;
@@ -204,7 +347,10 @@ pub fn bricks(m: &Model) -> Result<Mesh3, String> {
             }
         }
     }
-    let made = hex::mesh(&topo, &Ask { size: h, seeds })?;
+    let made = match (&t.sweep, strip(&loops, &edges)) {
+        (Sweep3::Extrude { depth }, Some(blocks)) => strip_mesh(&m.name, &blocks, *depth, h, t.layers)?,
+        _ => hex::mesh(&topo, &Ask { size: h, seeds })?,
+    };
     let nodes: Vec<[f64; 3]> = made.nodes.iter().map(|&q| global(t, s, q)).collect();
     let mut by: HashMap<Vec<u32>, Tag> = HashMap::new();
     for (n, qs) in &made.named {
@@ -228,7 +374,7 @@ pub fn bricks(m: &Model) -> Result<Mesh3, String> {
         by.get(&k).cloned()
     })?;
     ms.method = format!("27-node bricks, {}", made.method.replace(&format!("{}/", m.name), "").replace(&m.name, "the region"));
-    ms.geom_volume = made.volume;
+    ms.geom_volume = made.volume.or_else(|| geom_volume(m, t));
     Ok(ms)
 }
 
@@ -241,6 +387,11 @@ pub fn tets(m: &Model) -> Result<Mesh3, String> {
     flat.mesh.size = h;
     flat.mesh.layers = Default::default();
     flat.mesh.adapted.clear();
+    // Local sizes are kept, but no finer than half the 3D size: the layers through the depth are
+    // even, so much finer triangles would make needles.
+    for r in &mut flat.mesh.refine {
+        r.size = r.size.max(h / 2.0);
+    }
     let g = crate::mesh::mesh(&flat)?;
     let length = match t.sweep {
         Sweep3::Extrude { depth } => depth,
@@ -256,13 +407,27 @@ pub fn tets(m: &Model) -> Result<Mesh3, String> {
     Ok(ms)
 }
 
+/// The smallest scaled Jacobian Automatic accepts in bricks (Datum Mesh's mesher tests ask 0.3
+/// of its corpus); below it the mapped bricks are too distorted to be worth having.
+pub const MIN_SJ: f64 = 0.2;
+
 /// The model's 3D mesh by its own mesher, in the elements its settings ask for.
 pub fn mesh3(m: &Model) -> Result<Mesh3, String> {
     let t = three(m)?;
+    let shaped = |b: Mesh3| -> Result<Mesh3, String> {
+        let sj = (0..b.count()).map(|e| super::quality::element(&b, e)[0]).fold(f64::INFINITY, f64::min);
+        if sj < MIN_SJ { Err(format!("the mapped bricks would be badly shaped (smallest scaled Jacobian {sj:.2}, under {MIN_SJ})")) } else { Ok(b) }
+    };
     match t.elements {
-        Elements3::Bricks => bricks(m).map_err(|e| format!("The region cannot be meshed in bricks: {e}. Choose tetrahedra (Mesh › 3D Elements).")),
+        Elements3::Bricks => {
+            let mut b = bricks(m).map_err(|e| format!("The region cannot be meshed in bricks: {e}. Choose tetrahedra (Mesh › 3D Elements)."))?;
+            if let Err(why) = shaped(b.clone()) {
+                b.choice = format!("Bricks as asked, but {why}: tetrahedra (Mesh › 3D Elements) may be better here.");
+            }
+            Ok(b)
+        }
         Elements3::Tets => tets(m),
-        Elements3::Auto => match bricks(m) {
+        Elements3::Auto => match bricks(m).and_then(shaped) {
             Ok(b) => Ok(b),
             Err(why) => {
                 let mut ms = tets(m)?;
