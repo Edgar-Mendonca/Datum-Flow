@@ -226,6 +226,9 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.2.7 | **Wall heat flows at corners use the conductivity of the element they are integrated in** (solid or fluid) | A solid's corner shared with a convective edge was integrated with the fluid's k: the fin's base heat was 2.5 % low |
 | 0.2.7 | **Interfaces include a fluid shape's edge covered by a solid (inside or along it) and solids side by side** | A fin standing on a plate, inside the channel |
 | 0.2.7 | **No per-part "heat into the fluid" value yet** (done in 0.2.8) | Needs the interface flux from the residual split by part; the fin checks use a fin on its own |
+| 0.2.8 | **3D comes from Datum Mesh** (the user, 2026-12-28): its mapped and swept brick mesher, 10-node tetrahedra, quality report and Gmsh service are copied into Flow's own crates; the "3D decision" release is dropped (finite elements, as there); 3D meshing is 0.2.11, 3D flow 0.2.12, the rest one earlier | Meshing is done there; the time goes into the 3D solver |
+| 0.2.8 | **Gmsh may be used, as in Datum Mesh: a separate program, never linked**, only for shapes our mesher cannot map or sweep (and to read STEP until the CAD tools come) | The user's choice to follow Datum Mesh |
+| 0.2.8 | **Code copied from Datum Mesh is credited as "from Datum Mesh" only; where a copied folder carries its own licence file, that file is kept word for word beside it** (MIT/Apache ask for it), nothing added. The user will correct names in Datum Mesh later | The user's wish, within the licence |
 | 0.2.8 | **A solid's heat into the fluid = −Σ over the nodes it shares with fluid elements of ∫_solid k∇T·∇Nᵢ** (its share of the discrete balance; steady exact, in time the stored heat at the interface is left out) | Exact to round-off on the layered wall; shares add up to the heating |
 | 0.2.8 | **Surface efficiency = (mean T over sides facing fluid and convective edges − t_ref) ÷ (farthest T in the part − t_ref)** | Needs no heat-transfer coefficient; equals the classical fin efficiency for an even h (checked to 4e-5) |
 | 0.2.8 | **The plan-view heat-sink example keeps its fixed-temperature fin; a side-view five-fin example added** | Seen from above, a fin's base and its heat are out of the drawing |
@@ -268,20 +271,19 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.2.8 | **Heat-sink finishing:** the heat each solid part gives the fluid and its surface efficiency in Values; a heat sink with five fins | ✅ |
 | 0.2.9 | **Iterative solvers:** iterative linear solvers with preconditioners, for models too big for the direct one | ⬜ |
 | 0.2.10 | **Bigger models:** assembly on every core; meshes of a million unknowns | ⬜ |
-| 0.2.11 | **The 3D decision:** 3D finite elements or finite volumes, chosen with measurements and written up | ⬜ |
-| 0.2.12 | **3D meshing:** tetrahedral meshes of 3D regions | ⬜ |
-| 0.2.13 | **First 3D cases:** 3D cavity and 3D cylinder benchmarks | ⬜ |
-| 0.2.14 | **External solver: SU2:** write SU2 cases, run SU2 as a separate program you install, read the results back | ⬜ |
-| 0.2.15 | **External solver: OpenFOAM:** the same for OpenFOAM | ⬜ |
-| 0.2.16 | **Turbulence: one equation:** wall distance and the Spalart–Allmaras model, verified on published cases | ⬜ |
-| 0.2.17 | **Turbulence: two equations:** the k-ω SST model, verified on published cases | ⬜ |
-| 0.2.18 | **Turbulence checks:** flat plate, bump and step cases in the verification report | ⬜ |
-| 0.2.19 | **Large eddy simulation:** 3D, time-dependent; Smagorinsky and dynamic sub-grid models; turbulent channel flow against published direct simulations (added at the user's request, 2026-11-28) | ⬜ |
-| 0.2.20 | **STEP import:** 3D and 2D outlines from STEP files | ⬜ |
-| 0.2.21 | **Family links in:** geometry from Datum Layout; line data from Datum Schema | ⬜ |
-| 0.2.22 | **Family links out:** pressures and temperatures into Datum Mesh | ⬜ |
-| 0.2.23 | **Teaching pack:** guided lessons on the classic cases, each with its theory and reference data | ⬜ |
-| 0.2.24 | **What went wrong:** a mode that shows the common mistakes in a setup and what they do to the answer | ⬜ |
+| 0.2.11 | **3D meshing, from Datum Mesh:** 3D shapes from the 2D drawing (extruded, revolved), Datum Mesh's mapped and swept bricks (27-node for Taylor–Hood) and 10-node tetrahedra, its mesh quality report, Gmsh as a separate program for other shapes, mesh import | ⬜ |
+| 0.2.12 | **3D flow and the first 3D cases:** Taylor–Hood in 3D; the 3D cavity and the 3D cylinder benchmarks | ⬜ |
+| 0.2.13 | **External solver: SU2:** write SU2 cases, run SU2 as a separate program you install, read the results back | ⬜ |
+| 0.2.14 | **External solver: OpenFOAM:** the same for OpenFOAM | ⬜ |
+| 0.2.15 | **Turbulence: one equation:** wall distance and the Spalart–Allmaras model, verified on published cases | ⬜ |
+| 0.2.16 | **Turbulence: two equations:** the k-ω SST model, verified on published cases | ⬜ |
+| 0.2.17 | **Turbulence checks:** flat plate, bump and step cases in the verification report | ⬜ |
+| 0.2.18 | **Large eddy simulation:** 3D, time-dependent; Smagorinsky and dynamic sub-grid models; turbulent channel flow against published direct simulations (added at the user's request, 2026-11-28) | ⬜ |
+| 0.2.19 | **CAD tools and STEP import, from Datum Mesh:** joining and cutting solids, fillets, STEP files | ⬜ |
+| 0.2.20 | **Family links in:** geometry from Datum Layout; line data from Datum Schema | ⬜ |
+| 0.2.21 | **Family links out:** pressures and temperatures into Datum Mesh | ⬜ |
+| 0.2.22 | **Teaching pack:** guided lessons on the classic cases, each with its theory and reference data | ⬜ |
+| 0.2.23 | **What went wrong:** a mode that shows the common mistakes in a setup and what they do to the answer | ⬜ |
 | 1.0.0 | **Version 1:** full verification and validation report, user guide, signed installer | ⬜ |
 
 ## 4. Session log
@@ -473,6 +475,11 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Values: `facing`, `solid_heat_to_fluid`, `solid_efficiency`; engine Values › Solids rows. Example `heatsink-row` (five fins; 30 W shared 5.43 base, 9.09, 3.52, 3.78, 3.91, 4.26 W). Heat-sink fin channel notes say its fin is ideal.
 - Verification: layered-wall heat to fluid from A and C (exact, 2e-15); fin surface efficiency against tanh(mL)/mL (3.8e-5).
 - Roadmap renumbered: 0.2.9 iterative solvers … 0.2.24 what went wrong.
+
+### 2026-12-28: Session 4, continued (planning 3D with Datum Mesh)
+- 0.2.8 released (run 52099676340).
+- Read Datum Mesh 0.11.5 (branch claude/upbeat-maxwell-xxve2b): `solids/hexmesh/` (mapped and swept bricks from a `Topo`), `solids/tet.rs` (10-node tetrahedra, grids, prisms cut into tets, .msh/.inp readers), `solids/quality.rs`, `hexmesh/auto.rs`, the Gmsh service, benchmarks 49–50. The user chose to copy from it, credit "from Datum Mesh", allow Gmsh as a separate program; roadmap: 3D meshing 0.2.11, 3D flow 0.2.12, the rest one earlier.
+- Wrote the research brief for the user to take to an outside research tool: A Quintero & Vera Table 2; B preconditioners and iteration counts; C parallel assembly and 2D-1 high-precision values; D Taylor–Hood stability in 3D and 3D benchmark values.
 
 ## 5. Known limits
 
