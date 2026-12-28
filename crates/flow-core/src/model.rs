@@ -811,6 +811,126 @@ pub const MAX_SEED_POINTS: u32 = 200;
 /// The views a tutorial note can belong to, in the sidebar's order.
 pub const TOUR_VIEWS: [&str; 10] = ["geometry", "physics", "mesh", "solve", "results", "values", "plots", "sweep", "checks", "verification"];
 
+/// How the 2D drawing becomes a 3D shape (0.2.11). Lengths in m, angles in radians.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Sweep3 {
+    /// The region pushed out of the drawing's plane along +z by `depth`.
+    Extrude { depth: f64 },
+    /// The region turned by `angle` (up to 2π) about a line of the drawing: the line y = `at`
+    /// (`axis` "x") or x = `at` (`axis` "y"). The region must lie on one side of it.
+    Revolve { axis: Axis, at: f64, angle: f64 },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Axis {
+    #[default]
+    X,
+    Y,
+}
+
+/// Which elements fill the 3D shape.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Elements3 {
+    /// Bricks where the region can be mapped or swept, else tetrahedra (and the mesh says why).
+    #[default]
+    Auto,
+    /// 27-node bricks only (refused, saying why, when the region cannot be mapped).
+    Bricks,
+    /// 10-node tetrahedra.
+    Tets,
+}
+
+/// Who makes the 3D mesh.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mesher3 {
+    /// Datum Flow's own: mapped and swept bricks, or the drawing's triangles swept and cut into tetrahedra.
+    #[default]
+    Own,
+    /// Gmsh, a separate program the person installs (never bundled): 10-node tetrahedra.
+    Gmsh,
+}
+
+/// The 3D shape and its mesh settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Three {
+    pub sweep: Sweep3,
+    #[serde(default)]
+    pub elements: Elements3,
+    #[serde(default)]
+    pub mesher: Mesher3,
+    /// Element size (m); 0 = automatic (a few thousand elements).
+    #[serde(default)]
+    pub size: f64,
+    /// Elements through the depth or round the turn; 0 = from the size.
+    #[serde(default)]
+    pub layers: u32,
+}
+impl Default for Three {
+    fn default() -> Self {
+        Three { sweep: Sweep3::Extrude { depth: 0.1 }, elements: Elements3::Auto, mesher: Mesher3::Own, size: 0.0, layers: 0 }
+    }
+}
+/// The most layers a 3D sweep may have.
+pub const MAX_LAYERS3: u32 = 400;
+impl Three {
+    /// What is wrong with the settings, in plain words; None when they can be used.
+    pub fn problem(&self) -> Option<String> {
+        let ok = |v: f64| v.is_finite() && v.abs() < 1e9;
+        match self.sweep {
+            Sweep3::Extrude { depth } => {
+                if !ok(depth) || depth <= 0.0 { return Some("The depth to extrude must be above zero.".into()); }
+            }
+            Sweep3::Revolve { at, angle, .. } => {
+                if !ok(at) { return Some("The axis's position must be a number.".into()); }
+                if !ok(angle) || angle <= 0.0 || angle > std::f64::consts::TAU * (1.0 + 1e-12) { return Some("The angle to revolve must be above 0° and at most 360°.".into()); }
+            }
+        }
+        if !ok(self.size) || self.size < 0.0 { return Some("The 3D element size cannot be negative (0 means automatic).".into()); }
+        if self.layers > MAX_LAYERS3 { return Some(format!("At most {MAX_LAYERS3} layers.")); }
+        None
+    }
+    /// The angle to revolve, a full turn when within 10⁻⁹ of 2π (None for an extrusion).
+    pub fn full_turn(&self) -> bool {
+        matches!(self.sweep, Sweep3::Revolve { angle, .. } if (angle - std::f64::consts::TAU).abs() <= 1e-9)
+    }
+    /// A point of the drawing (x, y) carried a share `f` (0 to 1) of the way along the sweep, in
+    /// the 3D model's axes: an extrusion moves it to z = f × depth; a revolve turns it about the
+    /// axis by f × angle (a rotation, so no element is turned inside out).
+    pub fn place(&self, p: [f64; 2], f: f64) -> [f64; 3] {
+        match self.sweep {
+            Sweep3::Extrude { depth } => [p[0], p[1], f * depth],
+            Sweep3::Revolve { axis: Axis::X, at, angle } => {
+                let (r, t) = (p[1] - at, f * angle);
+                [p[0], at + r * t.cos(), r * t.sin()]
+            }
+            Sweep3::Revolve { axis: Axis::Y, at, angle } => {
+                let (r, t) = (p[0] - at, f * angle);
+                [at + r * t.cos(), p[1], -r * t.sin()]
+            }
+        }
+    }
+    /// The way back: a 3D point as (x, y) in the drawing and its share along the sweep. `side`
+    /// is +1 when the drawing lies where y > at (axis x) or x > at (axis y), −1 on the other side.
+    pub fn unplace(&self, q: [f64; 3], side: f64) -> ([f64; 2], f64) {
+        match self.sweep {
+            Sweep3::Extrude { depth } => ([q[0], q[1]], q[2] / depth),
+            Sweep3::Revolve { axis, at, angle } => {
+                let (a, u, v) = match axis { Axis::X => (q[0], q[1] - at, q[2]), Axis::Y => (q[1], q[0] - at, -q[2]) };
+                let r = side * u.hypot(v);
+                let t = (side * v).atan2(side * u).rem_euclid(std::f64::consts::TAU);
+                // A point just short of the start reads as the start, not a full turn on.
+                let t = if t > std::f64::consts::TAU - 1e-9 { 0.0 } else { t };
+                let p = match axis { Axis::X => [a, at + r], Axis::Y => [at + r, a] };
+                (p, t / angle)
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Model {
@@ -848,12 +968,16 @@ pub struct Model {
     pub params: Vec<crate::params::Param>,
     pub uses: Vec<crate::params::Use>,
     pub sweep: crate::params::Sweep,
+    /// The 3D shape made from the drawing (0.2.11): extruded or revolved, with its 3D mesh
+    /// settings. None: a 2D model (left out of the file).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub three: Option<Three>,
 }
 impl Default for Model {
     fn default() -> Self {
         Model {
             name: "Untitled".into(), notes: String::new(), units: Units::SI, grid: 0.01, shapes: vec![], fluid: Fluid::default(), physics: Physics::default(),
-            boundaries: vec![], mesh: MeshSettings::default(), solver: SolverSettings::default(), monitors: vec![], probes: vec![], lines: vec![], formulas: vec![], seeds: vec![], tour: Default::default(), view: View::default(), sketch: None, params: vec![], uses: vec![], sweep: Default::default(),
+            boundaries: vec![], mesh: MeshSettings::default(), solver: SolverSettings::default(), monitors: vec![], probes: vec![], lines: vec![], formulas: vec![], seeds: vec![], tour: Default::default(), view: View::default(), sketch: None, params: vec![], uses: vec![], sweep: Default::default(), three: None,
         }
     }
 }
@@ -1132,6 +1256,10 @@ impl Model {
         self.uses.truncate(500);
         if (self.params.len(), self.uses.len()) != before {
             notes.push("Some parameters or their uses could not be read and were left out.".into());
+        }
+        if self.three.as_ref().is_some_and(|t| t.problem().is_some()) {
+            self.three = None;
+            notes.push("The 3D shape's settings could not be used, so the model was read as 2D.".into());
         }
         self.sweep.values.retain(|x| x.is_finite());
         self.sweep.values.truncate(200);

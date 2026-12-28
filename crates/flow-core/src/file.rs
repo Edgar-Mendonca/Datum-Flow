@@ -108,6 +108,7 @@ pub fn read_all(text: &str) -> Result<(Model, Vec<String>, Option<Value>), Strin
         params: list(&o, "params", "parameters", &mut notes),
         uses: list(&o, "uses", "parameter uses", &mut notes),
         sweep: take(&o, "sweep", "The sweep", &mut notes),
+        three: take(&o, "three", "The 3D shape", &mut notes),
     };
     notes.extend(m.normalize());
     let results = root.get("results").filter(|r| r.is_object()).cloned();

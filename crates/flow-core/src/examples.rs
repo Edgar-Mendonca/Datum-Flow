@@ -5,7 +5,7 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 21] = [
+pub const EXAMPLES: [(&str, &str, &str); 22] = [
     ("tutorial", "Tutorial: a warm rod in a water channel", "The guided example: every view used, with a note on each saying how it was filled in."),
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
@@ -14,6 +14,7 @@ pub const EXAMPLES: [(&str, &str, &str); 21] = [
     ("channel", "Channel flow", "Water between two plates: the exact parabolic profile and pressure drop."),
     ("cylinder", "Flow past a cylinder, Re 20", "The standard benchmark: drag, lift and pressure difference."),
     ("cylinder-100", "Vortex shedding behind a cylinder, Re 100", "The benchmark cylinder five times faster, followed in time: vortices shed from alternate sides."),
+    ("duct-3d", "Cylinder in a square duct (3D mesh)", "The 2D cylinder channel extruded into a square duct and meshed in 27-node bricks: the 3D benchmark's shape, ready for 3D flow in 0.2.12."),
     ("step", "Backward-facing step", "Air over a step: how far the recirculation reaches."),
     ("pipe-expansion", "Pipe with a sudden expansion", "A round pipe that doubles in diameter, solved as axisymmetric: the ring eddy past the step."),
     ("cylinder-row", "Row of cylinders, one section", "A repeating section of an endless row: periodic ends, slip lines between the rows."),
@@ -35,7 +36,7 @@ pub const FOLDERS: [&str; 3] = ["Flow in channels", "Closed boxes", "Heat"];
 /// The folder an example belongs to ("" for the empty model).
 pub fn folder(id: &str) -> &'static str {
     match id {
-        "tutorial" | "channel" | "cylinder" | "cylinder-100" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
+        "tutorial" | "channel" | "cylinder" | "cylinder-100" | "duct-3d" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
         "cavity-100" | "cavity-1000" | "cavity-start" | "cavity-thinning" => FOLDERS[1],
         "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heated-warming" | "conducting-wall" | "fin-in-air" | "heatsink-row" | "heatsink" => FOLDERS[2],
         _ => "",
@@ -368,6 +369,21 @@ pub fn heatsink() -> Model {
     }
 }
 
+/// The cylinder channel of Schäfer & Turek's 3D case (3D-1Z): a duct 2.5 m long with a square
+/// section 0.41 m across, a cylinder of diameter 0.1 m through it at (0.5, 0.2), extruded 0.41 m.
+/// 0.2.11 meshes it (27-node bricks); solving it in 3D comes in 0.2.12.
+pub fn duct_3d() -> Model {
+    let mut m = cylinder();
+    m.name = "Cylinder in a square duct (3D mesh)".into();
+    m.notes = "The geometry of the 3D benchmark of Schäfer & Turek (1996), case 3D-1Z: a square duct 0.41 m across and 2.5 m long, with a cylinder of diameter 0.1 m standing across it. Mesh › 3D Mesh fills it with 27-node bricks, mapped round the cylinder and swept through the depth; the 3D view shows the faces by boundary and the mesh quality. Solving in 3D comes in 0.2.12.".into();
+    m.shapes[0].geom = Geom::rect(0.0, 0.0, 2.5, 0.41);
+    m.shapes[1].geom = Geom::Circle { c: [0.5, 0.2], r: 0.05 };
+    m.lines.clear();
+    m.probes.clear();
+    m.three = Some(Three { sweep: Sweep3::Extrude { depth: 0.41 }, ..Default::default() });
+    m
+}
+
 /// An example or template by its id.
 /// Water in a round pipe that doubles in diameter, solved axisymmetric: the region is the half
 /// section above the axis (x along the pipe, y the radius).
@@ -445,6 +461,7 @@ pub fn example(id: &str) -> Option<Model> {
         "step" => step(100.0),
         "cylinder-row" => cylinder_row(),
         "pipe-expansion" => pipe_expansion(),
+        "duct-3d" => duct_3d(),
         "heated-1e3" => heated_cavity(1e3),
         "heated-1e4" => heated_cavity(1e4),
         "heated-1e5" => heated_cavity(1e5),

@@ -5,6 +5,7 @@ pub mod check;
 pub mod layers;
 pub mod mesh;
 pub mod size;
+pub mod three;
 
 pub use check::{check, Issue};
 pub use mesh::{mesh, rebuild, BEdge, Mesh, Quality};

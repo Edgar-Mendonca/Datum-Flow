@@ -55,6 +55,8 @@ pub enum Op {
     SetParams { params: Vec<crate::params::Param>, uses: Vec<crate::params::Use> },
     /// The sweep to run (a parameter and its values).
     SetSweep { sweep: crate::params::Sweep },
+    /// The 3D shape made from the drawing and its mesh settings (0.2.11), or None for a 2D model.
+    SetThree { three: Option<Three> },
 }
 
 const UNDO_LIMIT: usize = 200;
@@ -161,6 +163,20 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
             }
             m.params = params;
             m.uses = uses;
+        }
+        Op::SetThree { three } => {
+            if let Some(t) = &three {
+                if let Some(e) = t.problem() { return Err(e); }
+                if let (Sweep3::Revolve { axis, at, .. }, Some(b)) = (&t.sweep, m.bounds()) {
+                    // The region must lie on one side of the axis (it may touch it).
+                    let (lo, hi) = match axis { Axis::X => (b[1], b[3]), Axis::Y => (b[0], b[2]) };
+                    let tol = 1e-9 * (b[2] - b[0]).hypot(b[3] - b[1]);
+                    if lo < at - tol && hi > at + tol {
+                        return Err(format!("The axis crosses the drawing: the region must lie on one side of the line {} = {at} to be revolved about it.", if *axis == Axis::X { "y" } else { "x" }));
+                    }
+                }
+            }
+            m.three = three;
         }
         Op::SetSweep { sweep } => {
             if sweep.values.len() > 200 { return Err("A sweep runs at most 200 values.".into()); }

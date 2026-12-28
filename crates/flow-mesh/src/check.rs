@@ -34,6 +34,10 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
         out.push(issue("error", e, "Fix the drawing in the Geometry tab.", 0));
         return out;
     }
+    // 0.2.11: a 3D shape is meshed, not solved yet.
+    if m.three.is_some() {
+        out.push(issue("error", "This model is 3D (extruded or revolved): solving in 3D comes in Datum Flow 0.2.12. This release makes and checks 3D meshes only.", "To solve the 2D drawing instead, choose Geometry › 2D Only (Undo brings the 3D shape back).", 0));
+    }
     // Edges without a boundary.
     let free: Vec<EdgeRef> = match mesh {
         Some(g) => {
@@ -208,6 +212,11 @@ mod tests {
             if id == "empty" { continue; }
             let m = example(id).unwrap();
             let g = crate::mesh(&m).unwrap();
+            if m.three.is_some() {
+                // A 3D model is refused, saying 3D solving comes in 0.2.12.
+                assert!(check(&m, Some(&g)).iter().any(|i| i.level == "error" && i.text.contains("0.2.12")), "{title}");
+                continue;
+            }
             let c = check(&m, Some(&g));
             assert!(c[0].level == "ok" && c[0].text == "Ready to solve.", "{title}: {c:?}");
             assert!(c.iter().all(|i| i.level != "error"), "{title}: {c:?}");

@@ -141,6 +141,8 @@ pub struct Engine {
     results: Option<Results>,
     /// The results are of a round body (axisymmetric): streamlines from Stokes's stream function.
     axi: bool,
+    /// The 3D mesh (0.2.11), made from the drawing or read from a file.
+    pub space: Option<crate::three::Held>,
 }
 
 /// A solve, ready to run away from the document (on a worker thread): it owns copies of what it needs.
@@ -235,8 +237,42 @@ impl Job {
 }
 
 impl Engine {
+    /// Drop the mesh and the results after an edit (the 3D mesh stays: it is shown while the
+    /// drawing it was made from is the same, or always when it was read from a file).
     pub fn invalidate(&mut self) {
+        let keep = self.space.take();
         *self = Engine::default();
+        self.space = keep;
+    }
+    /// Drop everything (a new or opened model).
+    pub fn forget(&mut self) {
+        *self = Engine::default();
+    }
+    /// Make the model's 3D mesh (`gmsh`: Gmsh's path from the options, or empty).
+    pub fn mesh3(&mut self, m: &Model, gmsh: &str) -> R<crate::three::Mesh3View> {
+        let h = crate::three::make(m, gmsh)?;
+        let v = h.view(m);
+        self.space = Some(h);
+        Ok(v)
+    }
+    /// Read a 3D mesh file.
+    pub fn import_mesh(&mut self, m: &Model, name: &str, text: &str, scale: f64) -> R<crate::three::Mesh3View> {
+        let h = crate::three::import(name, text, scale)?;
+        let v = h.view(m);
+        self.space = Some(h);
+        Ok(v)
+    }
+    /// The 3D mesh held for this model, if any.
+    pub fn mesh3_view(&self, m: &Model) -> Option<crate::three::Mesh3View> {
+        self.space.as_ref().filter(|h| h.imported.is_some() || h.key == crate::three::key(m)).map(|h| h.view(m))
+    }
+    /// Forget the 3D mesh.
+    pub fn clear_mesh3(&mut self) {
+        self.space = None;
+    }
+    /// The 3D mesh as a `.msh` file.
+    pub fn msh(&self, m: &Model) -> R<String> {
+        self.space.as_ref().filter(|h| h.imported.is_some() || h.key == crate::three::key(m)).map(|h| crate::three::msh(h, m)).ok_or_else(|| "There is no 3D mesh: make one first (Mesh › 3D Mesh).".into())
     }
     pub fn has_mesh(&self) -> bool {
         self.mesh.is_some()
@@ -908,7 +944,7 @@ mod tests {
         for (id, _, _) in examples::EXAMPLES {
             // Ra 10⁶ needs damped Newton steps at first: more of them, still no continuation.
             // The vortex-shedding example takes minutes; the verification's 2D-2 case solves it.
-            if id != "empty" && id != "cylinder-100" { conserves(id, 60.0, if id == "heated-1e6" { 20 } else { 10 }); }
+            if id != "empty" && id != "cylinder-100" && id != "duct-3d" { conserves(id, 60.0, if id == "heated-1e6" { 20 } else { 10 }); }
         }
     }
 

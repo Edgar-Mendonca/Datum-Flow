@@ -7,4 +7,5 @@ pub mod engine;
 pub mod sketch;
 pub mod sweep;
 pub mod adapt;
+pub mod three;
 pub use engine::{Engine, Job, Progress};
