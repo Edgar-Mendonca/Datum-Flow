@@ -11,6 +11,7 @@ import { C, cmd, wire } from "./cmds";
 import { edgeCount } from "./canvas";
 import { running, summary, arrowCount, setArrowCount, reloadSolved } from "./sim";
 import { MeshQuality, linePlot, askRange } from "./simui";
+import { ThreePanel, Mesh3Quality } from "./view3d";
 /** The kind of unit of each field, for showing a range set by hand. */
 const FKIND: Record<string, string> = { speed: "speed", u: "speed", v: "speed", pressure: "pressure", temperature: "temp", vorticity: "vorticity", stream: "stream" };
 /** The kind of unit of a field, the formulas' included. */
@@ -55,6 +56,9 @@ const GeometryCard = () => (
       <Show when={out()!.bounds}>{b => <F l="Size"><span class="ro">{fmt("len", b()[2] - b()[0])} × {fmt("len", b()[3] - b()[1])}</span></F>}</Show>
       <F l="Grid step" hint="Points you click or drag land on the grid while Snap is on."><Num kind="len" value={M().grid} set={v => act({ op: "set_grid", grid: v })} min={1e-9} /></F>
       <F l="Snap"><Check label="Snap to the grid" value={snapOn()} set={v => { setSnapOn(v); saveOpts({ ...opts(), snap: v }); }} /></F>
+    </Sec>
+    <Sec t="3D shape" h="three" tools={<button class="btn sm" data-three-open onClick={() => setSel({ kind: "three" })}>Set…</button>}>
+      <p class="muted">{M().three ? (M().three!.sweep.type === "extrude" ? `Extruded ${fmt("len", (M().three!.sweep as { depth: number }).depth)}` : `Revolved ${num((M().three!.sweep as { angle: number }).angle * 180 / Math.PI, 4)}° about ${(M().three!.sweep as { axis: string }).axis === "x" ? "a line along x" : "a line along y"}`) + ": meshed in 3D (Mesh › 3D Mesh); solving in 3D comes in 0.2.12." : "2D only. Geometry › Extrude or Revolve makes a 3D shape of the drawing."}</p>
     </Sec>
     <Sec t="Shapes">
       <For each={M().shapes} fallback={<p class="muted">Nothing drawn yet. Use Geometry › Rectangle, Circle or Polygon, or a template.</p>}>{s =>
@@ -391,6 +395,7 @@ const MeshCard = () => {
     </Sec>
     <AdaptSec />
     <MeshQuality />
+    <Show when={M().three}><Mesh3Quality /></Show>
   </>;
 };
 
@@ -572,6 +577,7 @@ export const Inspector = () => {
           <Match when={s().kind === "boundaries"}><BoundariesCard /></Match>
           <Match when={s().kind === "boundary" && boundaryOf((s() as { id: number }).id)}>{x => <BoundaryCard b={x()} />}</Match>
           <Match when={s().kind === "mesh"}><MeshCard /></Match>
+          <Match when={s().kind === "three"}><ThreePanel Sec={Sec} F={F} Num={Num} Seg={Seg} Pick={Pick} Check={Check} Text={Text} /></Match>
           <Match when={s().kind === "solver"}><SolverCard /></Match>
           <Match when={s().kind === "results"}><ResultsCard /></Match>
         </Switch>

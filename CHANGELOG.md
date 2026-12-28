@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.11 — (unreleased)
+
+3D meshing, from Datum Mesh.
+
+- **3D shapes from the drawing.** Geometry › Extrude pushes the drawing out of its plane by a depth; Geometry › Revolve turns it about a line of the drawing (along x or y) by an angle up to 360°. The 3D shape is part of the model and saved in the .dflow file; files from earlier versions open unchanged. Geometry › 2D Only goes back to the 2D model.
+- **3D meshes for Taylor–Hood flow in 3D:**
+  - 27-node bricks (quadratic velocity, the pressure on the 8 corners), from the mapped and swept brick mesher of Datum Mesh, now making all 27 nodes. It takes blocks, outlines with right-angled sides, discs, rings, plates with a round hole and revolved sections clear of the axis. New in Flow: a long channel with one round hole (a cylinder in a channel) is cut into a square block round the hole and plain blocks either side, so the bricks stay well shaped.
+  - 10-node tetrahedra: the drawing's triangles swept into prisms, each cut into three. A tetrahedron with all four corners on the boundary is split at its centre, so every tetrahedron has a corner inside the region (the condition the stability theorem for these elements asks for).
+  - Automatic chooses bricks where they can be made and well shaped, else tetrahedra, and says why.
+  - The mid-edge, face and centre nodes lie on the true curves: on the circle of a revolve, on the arcs of the drawing.
+  - Every boundary face knows the 2D edge it came from (or the end face it is on), so 0.2.12 can put inlets, walls and outlets on them.
+- **The 3D mesh quality report:** scaled Jacobian, Jacobian ratio, aspect ratio, skew, smallest and largest angles; folded elements, whether the boundary is closed with every face outward, the volume against the exact one, and whether every tetrahedron has an inner corner.
+- **The 3D view:** turn, pan and zoom; faces coloured by boundary or by quality; element edges on or off.
+- **Gmsh as a separate program** for other shapes: install it yourself (it is never included), set where it is under File › Options › Gmsh, or put it on the PATH. Datum Flow writes its script, runs it and reads the mesh back. If it is not installed, the message says so.
+- **Mesh files:** Mesh › Import Mesh reads .msh (Gmsh, ASCII, formats 2.2 and 4.1) and .inp files, in tetrahedra or bricks; linear ones are made quadratic. Mesh › Export .msh writes the 3D mesh with every boundary face named. The command line has `flow-cli mesh3`.
+- **Solving stays 2D in this release.** A 3D model says plainly that solving in 3D comes in 0.2.12.
+- **Checked.** New rows in the verification report: the volume of extruded shapes (exact) and revolved ones (the error falls at fourth order round the turn, measured 4.00); every element's Jacobian above zero; the boundary closed and outward, with ∮ n dA = 0 and ∮ x·n dA = 3V; the node counts of 27-node bricks and 10-node tetrahedra; no tetrahedron without an inner corner; a mesh written as .msh and read back the same.
+- **Not yet:** the 3D mesh is not kept in the .dflow file (make it again after opening); bricks are not made for regions of several shapes, with solid parts, or touching a revolve's axis (tetrahedra are); Gmsh's meshes are checked by a test only where Gmsh is installed.
+
 ## 0.2.10 — 2026-12-28
 
 Bigger models: assembly on every core, and meshes of a million unknowns.

@@ -46,6 +46,8 @@ pub struct TagView {
     pub kind: &'static str,
     /// The boundary of the 2D edge (0: none), and its kind ("inlet", "wall", …; "" for none).
     pub boundary: u32,
+    /// The boundary's name ("" for none).
+    pub bname: String,
     pub bc: String,
     pub faces: usize,
     pub area: f64,
@@ -55,12 +57,12 @@ pub struct TagView {
 #[derive(Clone, Debug, Serialize)]
 pub struct Mesh3View {
     /// The surface's points (x, y, z, f32), its triangles, each triangle's tag and the scaled
-    /// Jacobian of its element, and the element edges on the surface as pairs of points.
+    /// Jacobian of its element, and which of its sides are element edges (bits 0–2).
     pub nodes: Vec<f32>,
     pub tris: Vec<u32>,
     pub tri_tag: Vec<u32>,
     pub tri_q: Vec<f32>,
-    pub lines: Vec<u32>,
+    pub tri_edges: Vec<u8>,
     pub tags: Vec<TagView>,
     pub report: Report,
     /// [x0, y0, z0, x1, y1, z1] (m).
@@ -110,28 +112,22 @@ impl Held {
             }
             map[q as usize]
         };
-        let (mut tris, mut tri_tag, mut tri_q, mut lines) = (vec![], vec![], vec![], vec![]);
-        let mut drawn = std::collections::HashSet::new();
+        let (mut tris, mut tri_tag, mut tri_q, mut tri_edges) = (vec![], vec![], vec![], vec![]);
         for f in &ms.faces {
             let q: Vec<u32> = ms.face_nodes(f).iter().map(|&n| id(n, &mut nodes)).collect();
-            let sub: Vec<[usize; 3]> = if q.len() == 9 {
-                // Four quarters round the centre (8), each in two triangles.
-                vec![[0, 4, 8], [0, 8, 7], [4, 1, 5], [4, 5, 8], [8, 5, 2], [8, 2, 6], [7, 8, 6], [7, 6, 3]]
+            // Each face in flat triangles through its mid-nodes (and centre), with which of each
+            // triangle's sides (bits 0, 1, 2: a→b, b→c, c→a) are sides of the element's face, so
+            // the window can draw the element edges as it paints the faces back to front.
+            let sub: &[([usize; 3], u8)] = if q.len() == 9 {
+                &[([0, 4, 8], 0b001), ([0, 8, 7], 0b100), ([4, 1, 5], 0b011), ([4, 5, 8], 0), ([8, 5, 2], 0b010), ([8, 2, 6], 0b010), ([7, 8, 6], 0), ([7, 6, 3], 0b110)]
             } else {
-                vec![[0, 3, 5], [3, 1, 4], [5, 4, 2], [3, 4, 5]]
+                &[([0, 3, 5], 0b101), ([3, 1, 4], 0b011), ([5, 4, 2], 0b110), ([3, 4, 5], 0)]
             };
-            for s in sub {
+            for (s, e) in sub {
                 tris.extend(s.map(|i| q[i]));
                 tri_tag.push(f.tag);
                 tri_q.push(self.sj.get(f.el as usize).copied().unwrap_or(1.0));
-            }
-            // The face's sides through their mid-nodes.
-            let sides: Vec<[usize; 3]> = if q.len() == 9 { vec![[0, 4, 1], [1, 5, 2], [2, 6, 3], [3, 7, 0]] } else { vec![[0, 3, 1], [1, 4, 2], [2, 5, 0]] };
-            for s in sides {
-                // Each side once.
-                if drawn.insert((q[s[0]].min(q[s[2]]), q[s[0]].max(q[s[2]]))) {
-                    lines.extend([q[s[0]], q[s[1]], q[s[1]], q[s[2]]]);
-                }
+                tri_edges.push(*e);
             }
         }
         let mut b = [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
@@ -142,18 +138,18 @@ impl Held {
             }
         }
         let tags = ms.tags.iter().enumerate().map(|(k, t)| {
-            let (kind, boundary, bc) = match t {
+            let (kind, boundary, bname, bc) = match t {
                 Tag::Edge { shape, edge } => match m.boundary_of(EdgeRef { shape: *shape, edge: *edge }) {
-                    Some(bd) => ("edge", bd.id, bc_name(&bd.kind).to_string()),
-                    None => ("edge", 0, String::new()),
+                    Some(bd) => ("edge", bd.id, bd.name.clone(), bc_name(&bd.kind).to_string()),
+                    None => ("edge", 0, String::new(), String::new()),
                 },
-                Tag::Start => ("start", 0, String::new()),
-                Tag::End => ("end", 0, String::new()),
-                Tag::Named { .. } => ("named", 0, String::new()),
+                Tag::Start => ("start", 0, String::new(), String::new()),
+                Tag::End => ("end", 0, String::new(), String::new()),
+                Tag::Named { .. } => ("named", 0, String::new(), String::new()),
             };
-            TagView { name: tag_name(m, t), kind, boundary, bc, faces: self.report.tags.get(k).map(|x| x.faces).unwrap_or(0), area: self.report.tags.get(k).map(|x| x.area).unwrap_or(0.0) }
+            TagView { name: tag_name(m, t), kind, boundary, bname, bc, faces: self.report.tags.get(k).map(|x| x.faces).unwrap_or(0), area: self.report.tags.get(k).map(|x| x.area).unwrap_or(0.0) }
         }).collect();
-        Mesh3View { nodes, tris, tri_tag, tri_q, lines, tags, report: self.report.clone(), bounds: b, seconds: self.seconds, imported: self.imported.clone(), hex: ms.hex() }
+        Mesh3View { nodes, tris, tri_tag, tri_q, tri_edges, tags, report: self.report.clone(), bounds: b, seconds: self.seconds, imported: self.imported.clone(), hex: ms.hex() }
     }
 }
 

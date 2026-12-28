@@ -67,6 +67,7 @@ async function open(viewport = { width: 1440, height: 900 }, scale = 1) {
         if (c === "verification" && window.__verification) return window.__verification;
         // Files: the tests keep "saved" files in the page, by path.
         if (c === "import_dxf") a = { scale: a.scale, text: window.__dxf ?? "" };
+        if (c === "import_mesh") a = { scale: a.scale, text: window.__msh ?? "", path: window.__mshName ?? "C:/Meshes/test.msh" };
         if (c === "open") { if (!a?.path) return null; a = { path: a.path, text: window.__files[a.path] ?? "" }; }
         const r = await window.__bridge(c, a ?? {});
         if (r.err !== undefined) throw r.err;

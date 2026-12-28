@@ -5,7 +5,7 @@ use crate::model::Units;
 use serde::Serialize;
 
 /// The kinds of quantity Datum Flow shows.
-pub const KINDS: [&str; 24] = ["len", "speed", "pressure", "temp", "dtemp", "density", "viscosity", "kinvisc", "cond", "cp", "expansion", "flux", "flow", "force", "power", "accel", "vorticity", "stream", "area", "htc", "ratio", "time", "freq", "energy"];
+pub const KINDS: [&str; 26] = ["len", "speed", "pressure", "temp", "dtemp", "density", "viscosity", "kinvisc", "cond", "cp", "expansion", "flux", "flow", "force", "power", "accel", "vorticity", "stream", "area", "htc", "ratio", "time", "freq", "energy", "volume", "angle"];
 
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Unit {
@@ -62,6 +62,10 @@ pub fn unit(units: Units, kind: &str) -> Unit {
         (Units::US, "stream") => u(FT * FT, "ft²/s"),
         (Units::US, "area") => u(FT * FT, "ft²"),
         (Units::US, "htc") => u(BTU * 3600.0 / (FT * FT * 1.8), "BTU/h·ft²·°F"),
+        (Units::SI, "volume") => u(1.0, "m³"),
+        (Units::US, "volume") => u(FT * FT * FT, "ft³"),
+        // Angles are radians in the engine and the file, degrees on screen (0.2.11).
+        (_, "angle") => u(180.0 / std::f64::consts::PI, "°"),
         (_, "vorticity") => u(1.0, "1/s"),
         (_, "time") => u(1.0, "s"),
         (_, "freq") => u(1.0, "Hz"),

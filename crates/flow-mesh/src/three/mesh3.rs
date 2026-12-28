@@ -302,7 +302,7 @@ impl Mesh3 {
     /// Check a mesh read back from a file or the engine's own: indices in range, numbers finite,
     /// faces on real elements and tags.
     pub fn valid(&self) -> Result<(), String> {
-        if !(self.per == 10 || self.per == 27) || self.els.len() % self.per != 0 || self.count() == 0 {
+        if !(self.per == 10 || self.per == 27) || !self.els.len().is_multiple_of(self.per) || self.count() == 0 {
             return Err("The 3D mesh has an unknown kind of element.".into());
         }
         if self.els.iter().any(|&i| i as usize >= self.nodes.len()) || self.nodes.iter().flatten().any(|v| !v.is_finite()) {

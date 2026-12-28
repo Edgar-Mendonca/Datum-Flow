@@ -4,6 +4,7 @@ import { For, Show, JSX, createSignal, createMemo, onMount } from "solid-js";
 import { act, out, tab, setTab, setBackstage, openMenu, Item, openDialog, closeDialog, theme, tool, asHole, M, sel, showGrid, setShowGrid, showNames, setShowNames, snapOn, setSnapOn, treeOpen, setTreeOpen, inspOpen, setInspOpen, bottomOpen, setBottomOpen, Tab, opts, saveOpts, toast } from "./store";
 import { C, ALL_CMDS, cmd } from "./cmds";
 import { running, summary, showQuality } from "./sim";
+import { extrude, revolve, flat, make3, importMesh, exportMsh, show3d, setShow3d, mesh3 } from "./view3d";
 import { Icon } from "./ui";
 import { Help } from "./help";
 import * as H from "./help";
@@ -128,6 +129,8 @@ export const Ribbon = () => (
       <G l="Select" h="edit"><B big i="select" l="Select" on={tool() === "select"} run={() => C.tool("select")} /><S><B i="pan" l="Pan" on={tool() === "pan"} run={() => C.tool("pan")} /><B i="del" l="Delete" run={C.del} off={sel().kind !== "shape"} /></S></G>
       <Draw />
       <G l="Templates" h="templates"><For each={out()?.templates ?? []}>{t => <B big i={TPL_ICON[t.id] ?? "template"} l={t.title} title={t.about} run={() => C.template(t.id)} />}</For></G>
+      <G l="3D Shape" h="three"><B big i="flat" l="2D Only" on={!out()?.m.three} run={flat} title="A 2D model: the drawing is solved as it is" /><B big i="extrude" l="Extrude" on={out()?.m.three?.sweep.type === "extrude"} run={() => extrude()} title="Push the drawing out of its plane into a 3D shape" /><B big i="revolve" l="Revolve" on={out()?.m.three?.sweep.type === "revolve"} run={revolve} title="Turn the drawing about a line into a 3D shape" />
+        <S><B i="opts" l="3D settings…" run={() => C.go("three", "geometry")} title="Depth, axis, angle and the 3D mesh settings" /></S></G>
       <G l="Import" h="importdxf"><B big i="dxf" l="Import DXF" run={() => cmd("import_dxf")} title="Outlines of lines and arcs from a DXF drawing" /></G>
       <G l="Grid" h="grid"><S><Chk l="Snap to grid" v={snapOn()} set={v => { setSnapOn(v); saveOpts({ ...opts(), snap: v }); }} /><Chk l="Show grid" v={showGrid()} set={v => { setShowGrid(v); saveOpts({ ...opts(), grid: v }); }} /><B i="grid" l="Grid step…" run={() => C.go("geometry")} /></S></G>
     </Show>
@@ -142,6 +145,8 @@ export const Ribbon = () => (
     <Show when={tab() === "mesh"}>
       <G l="Mesh" h="meshgen"><B big i="mesh" l="Generate" run={() => cmd("mesh")} /><B big i="quality" l="Quality" on={showQuality()} run={() => cmd("mesh_quality")} title="Element count, worst angle and size ratio, coloured on the view" /></G>
       <G l="Size" h="meshsize"><B big i="refine" l="Size & Refinement" run={() => C.go("mesh")} /><S><B i="wall" l="At walls…" run={() => C.go("mesh")} /><B i="point" l="Local sizes…" run={() => C.go("mesh")} /></S></G>
+      <G l="3D" h="mesh3"><B big i="cube" l="3D Mesh" run={make3} title="Fill the 3D shape with 27-node bricks or 10-node tetrahedra, and show it" /><B big i="eye" l="3D View" on={show3d()} off={!mesh3()} run={() => setShow3d(!show3d())} title="Show the 3D mesh, or the 2D drawing" />
+        <S><B i="import" l="Import Mesh…" run={importMesh} title="A 3D mesh from a .msh (Gmsh) or .inp file" /><B i="export" l="Export .msh" off={!mesh3()} run={exportMsh} title="Save the 3D mesh as a Gmsh mesh file, with every boundary face named" /><B i="opts" l="3D settings…" run={() => C.go("three", "mesh")} /></S></G>
       <G l="Show" h="show"><S><Chk l="Mesh lines" v={!!out()?.m.view.mesh} set={v => { if (out()) act({ op: "set_view", view: { ...M().view, mesh: v } }); }} /></S></G>
     </Show>
     <Show when={tab() === "solve"}>

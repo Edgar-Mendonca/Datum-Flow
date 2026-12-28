@@ -13,6 +13,17 @@ Engine (Rust crates)
   assembly and the iterative solver's work over the cores.
 - serde and serde_json (MIT OR Apache-2.0): reading and writing the .dflow file.
 
+Code from Datum Mesh (MIT, Edgar Mendonca), copied into Flow's own crates (0.2.11)
+- The hexahedral mesher (mapped and swept bricks: transfinite interpolation, interval assignment,
+  submapped source faces, sweeping), in crates/flow-mesh/src/three/hex/, from Datum Mesh;
+  changed to make 27-node bricks.
+- The 3D mesh quality measures, the readers of .msh and .inp mesh files, and the cutting of
+  prisms into tetrahedra, in crates/flow-mesh/src/three/, from Datum Mesh.
+
+External program (never included, never linked)
+- Gmsh (GPL, https://gmsh.info): an optional mesher the person installs. Datum Flow writes a
+  script for it, runs it as a separate program and reads the mesh file it writes.
+
 Desktop shell (Rust crates)
 - Tauri 2 and tauri-plugin-dialog (MIT OR Apache-2.0, https://tauri.app).
 - ureq (MIT OR Apache-2.0) and sha2 (MIT OR Apache-2.0): the update check and the checksum

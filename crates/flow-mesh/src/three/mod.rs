@@ -3,6 +3,10 @@
 //! made from a model (`build`), the quality report (`quality`), mesh files (`msh`) and Gmsh run
 //! as a separate program (`gmsh`).
 
+// The mesher from Datum Mesh indexes its grids by position and spells NaN-safe tests as
+// `!(x > 0.0)`, as Datum Mesh does; kept so.
+#![allow(clippy::needless_range_loop, clippy::type_complexity, clippy::neg_cmp_op_on_partial_ord)]
+
 pub mod build;
 pub mod elem;
 pub mod gmsh;

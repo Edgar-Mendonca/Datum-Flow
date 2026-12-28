@@ -29,6 +29,7 @@ export const Tree = () => {
         <Row s={{ kind: "model" }} icon="model" label={o().m.name} head />
         <Row s={{ kind: "geometry" }} icon="rect" label="Geometry" note={o().m.shapes.length ? String(o().m.shapes.length) : "empty"} bad={!!o().geometry_problem && o().m.shapes.length > 0} tab="geometry" head />
         <For each={o().m.shapes}>{s => <Row s={{ kind: "shape", id: s.id }} icon={s.hole ? (s.geom.type === "circle" ? "hcircle" : "hrect") : s.geom.type === "circle" ? "circle" : s.geom.type === "poly" && s.geom.pts.length === 4 ? "rect" : "poly"} label={s.name} note={s.hole ? "cut out" : undefined} level={1} tab="geometry" />}</For>
+        <Show when={o().m.three}>{t => <Row s={{ kind: "three" }} icon={t().sweep.type === "extrude" ? "extrude" : "revolve"} label="3D shape" note={t().sweep.type === "extrude" ? "extruded" : "revolved"} level={1} tab="geometry" />}</Show>
         <Row s={{ kind: "fluid" }} icon="fluid" label="Fluid" note={o().m.fluid.name} tab="physics" head />
         <Row s={{ kind: "physics" }} icon={o().m.physics.heat ? "heat" : "gravity"} label="Heat and gravity" note={o().m.physics.heat ? (o().m.physics.buoyancy ? "heat, buoyancy" : "heat") : "flow only"} level={1} tab="physics" />
         <Row s={{ kind: "boundaries" }} icon="bc" label="Boundaries" note={free() ? `${free()} edge${free() > 1 ? "s" : ""} free` : String(o().m.boundaries.length)} bad={free() > 0 && o().m.shapes.length > 0} tab="physics" head />

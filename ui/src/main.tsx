@@ -30,6 +30,7 @@ import { initSimUi, SimOverlay, HoverValues } from "./simui";
 import { TourCard } from "./tour";
 import { Side, SetupPanel, ViewPage } from "./side";
 import { StatusBadges } from "./status";
+import { View3D, show3d, initThree } from "./view3d";
 
 const TOOL_NAME: Record<string, string> = { select: "Select", pan: "Pan", rect: "Rectangle", circle: "Circle", poly: "Polygon", pick: "Pick edges" };
 
@@ -68,7 +69,7 @@ const confirmClose = () => openDialog(() => (
 const picked = () => sel().kind !== "model";
 
 const App = () => {
-  initSim(); initDraw(); initSimUi();
+  initSim(); initDraw(); initSimUi(); initThree();
   onMount(async () => {
     try {
       const o = await invoke<Options>("options"); setOpts(o); setThemeRaw(o.theme || "auto"); setSnapOn(o.snap); setShowGrid(o.grid); applyTheme();
@@ -113,7 +114,7 @@ const App = () => {
           {/* The status badges stay above the view and above the pages (from Datum Mesh). */}
           <div class="stagecol"><StatusBadges />
           <div class="stage">
-            <div class="centre"><div class="viewwrap"><Canvas /><SimOverlay /><SketchOverlay /></div><Bottom /></div>
+            <div class="centre"><div class="viewwrap"><Canvas /><SimOverlay /><SketchOverlay /><Show when={show3d()}><View3D /></Show></div><Bottom /></div>
             {/* Setup sits where the properties are while it is open, as in Datum Plan. */}
             <Show when={setupOpen() && !picked()} fallback={<Show when={inspOpen() || setupOpen()}><Inspector /></Show>}><SetupPanel /></Show>
             <Show when={PAGES.includes(view())}><ViewPage /></Show>

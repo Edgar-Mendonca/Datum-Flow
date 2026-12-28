@@ -14,7 +14,7 @@ const darkMq = window.matchMedia?.("(prefers-color-scheme: dark)");
 export const [themeTick, setThemeTick] = createSignal(0);
 export const applyTheme = () => { document.documentElement.dataset.theme = theme() === "auto" ? (darkMq?.matches ? "dark" : "light") : theme(); setThemeTick(t => t + 1); };
 darkMq?.addEventListener("change", () => theme() === "auto" && applyTheme());
-export const [opts, setOpts] = createSignal<Options>({ autosave: 5, beta: false, theme: "auto", openLast: false, units: "SI", snap: true, grid: true, map: "viridis", paper: "A4", landscape: true, company: "", keepResults: true });
+export const [opts, setOpts] = createSignal<Options>({ autosave: 5, beta: false, theme: "auto", openLast: false, units: "SI", snap: true, grid: true, map: "viridis", paper: "A4", landscape: true, company: "", keepResults: true, gmsh: "" });
 export const saveOpts = (o: Options) => { setOpts(o); invoke("set_options", { opts: o }).catch(() => {}); };
 export const setTheme = (t: string) => { setThemeRaw(t); applyTheme(); saveOpts({ ...opts(), theme: t }); };
 
@@ -41,7 +41,7 @@ export const [inspOpen, setInspOpen] = createSignal(true);
 /** What is selected: a tree section, a shape, an edge of a shape or a boundary. */
 export type Sel =
   | { kind: "model" } | { kind: "geometry" } | { kind: "fluid" } | { kind: "physics" } | { kind: "boundaries" } | { kind: "mesh" } | { kind: "solver" } | { kind: "results" }
-  | { kind: "shape"; id: number } | { kind: "edge"; shape: number; edge: number } | { kind: "boundary"; id: number };
+  | { kind: "shape"; id: number } | { kind: "edge"; shape: number; edge: number } | { kind: "boundary"; id: number } | { kind: "three" };
 export const [sel, setSel] = createSignal<Sel>({ kind: "model" });
 
 /** The active tool of the 2D view. */

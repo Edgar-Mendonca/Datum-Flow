@@ -24,7 +24,7 @@ fn with(mut m: Model, sweep: Sweep3, elements: Elements3, size: f64, layers: u32
 /// The rows every mesh must pass, and its volume against `exact` within `vol_tol`.
 fn rows(case: &str, ms: &Mesh3, exact: f64, vol_tol: f64, vol_note: &str) -> Vec<Check> {
     let c = closure(ms);
-    let folded = (0..ms.count()).filter(|&e| !(elem::det_range(&ms.xyz(e)).0 > 0.0)).count();
+    let folded = (0..ms.count()).filter(|&e| elem::det_range(&ms.xyz(e)).0.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)).count();
     let (v, e, f, cells, chi) = topology(ms);
     let formula = if ms.hex() { v + e + f + cells } else { v + e };
     let what = format!("{} {}, {} nodes; {}", ms.count(), ms.kind(), ms.nodes.len(), ms.method);

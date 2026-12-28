@@ -76,7 +76,7 @@ export const C = {
   buoyancy: (on: boolean) => act({ op: "set_physics", physics: { ...out()!.m.physics, heat: on || out()!.m.physics.heat, buoyancy: on } }),
   units: (u: "SI" | "US") => act({ op: "set_units", units: u }),
   // view
-  go: (kind: "model" | "geometry" | "fluid" | "physics" | "boundaries" | "mesh" | "solver" | "results", t?: Tab) => { setSel({ kind }); if (t) setTab(t); },
+  go: (kind: "model" | "geometry" | "fluid" | "physics" | "boundaries" | "mesh" | "solver" | "results" | "three", t?: Tab) => { setSel({ kind }); if (t) setTab(t); },
   fit: () => fit(),
   zoomIn: () => zoomBy(1.25),
   zoomOut: () => zoomBy(0.8),
@@ -100,6 +100,8 @@ export const ALL_CMDS: [string, () => void, string?][] = [
   ["New inlet", C.inlet], ["New outlet", C.outlet], ["New pressure inlet", C.pressureInlet], ["New wall", C.wall], ["New symmetry line", C.symmetry], ["Wall the rest", C.wallRest],
   ["Units: SI", () => C.units("SI")], ["Units: US", () => C.units("US")],
   ["Mesh settings", () => C.go("mesh", "mesh")], ["Generate the mesh", () => cmd("mesh")], ["Solver settings", () => C.go("solver", "solve")], ["Solve", () => cmd("solve")], ["Parameters", () => C.params()], ["Sweep a parameter", () => C.sweep()], ["Stop the solve", () => cmd("stop")],
+  ["Extrude the drawing into 3D", () => cmd("extrude")], ["Revolve the drawing into 3D", () => cmd("revolve")], ["2D only (no 3D shape)", () => cmd("flat")], ["3D shape settings", () => C.go("three", "geometry")],
+  ["Make the 3D mesh", () => cmd("mesh3")], ["Show the 3D view", () => cmd("view3d")], ["Import a 3D mesh (.msh, .inp)", () => cmd("import_mesh")], ["Export the 3D mesh (.msh)", () => cmd("export_msh")],
   ["Results", () => C.go("results", "results")], ["Resume the solve", () => cmd("resume")], ["Mesh quality", () => cmd("mesh_quality")],
   ["Colour by speed", () => cmd("field", "speed")], ["Colour by pressure", () => cmd("field", "pressure")], ["Colour by temperature", () => cmd("field", "temperature")], ["Colour by vorticity", () => cmd("field", "vorticity")],
   ["Streamlines on or off", () => cmd("streamlines")], ["Velocity arrows on or off", () => cmd("arrows")], ["Place a probe", () => cmd("probe")], ["Draw a plot line", () => cmd("lineplot")], ["Draw a seed line for particle paths", () => cmd("seedline")], ["Particle paths on or off", () => cmd("paths")], ["A field from a formula", () => cmd("formula")], ["Values: flow rate, pressure drop, forces, heat", () => cmd("values")],

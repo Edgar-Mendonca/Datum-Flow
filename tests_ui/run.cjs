@@ -1122,6 +1122,96 @@ const shots = path.join(__dirname, "shots");
   check("interface edges are not labelled as edges without a boundary", await p.evaluate(() => { const l = window.__view.labels(); return l.includes("Inlet") && !l.some(t => /^(Fin |Plate top)/.test(t)); }), await p.evaluate(() => window.__view.labels().join(",")));
   await hear();
 
+  // ---------- 0.2.11: 3D shapes and 3D meshes
+  {
+  await openExample("Cylinder in a square duct (3D mesh)");
+  await tab("Geometry");
+  check("a 3D example shows its 3D shape in the tree and the ribbon", (await text(".tree")).includes("3D shape") && await p.locator('.ribbon .rb.on:has-text("Extrude")').count() === 1);
+  await tab("Mesh");
+  await p.click('.ribbon .rb:has-text("3D Mesh")'); await p.waitForSelector("[data-view3d] canvas[data-drawn]", { timeout: 60000 }); await p.waitForTimeout(300);
+  const drawn = +(await p.getAttribute("[data-view3d] canvas", "data-drawn"));
+  check("3D Mesh fills the duct and the 3D view draws its faces", drawn > 1000, String(drawn));
+  check("the duct is meshed in 27-node bricks, cut into blocks round the cylinder", (await text("[data-quality3]")).includes("27-node bricks") && (await text("[data-quality3]")).includes("strip cut across"), (await text("[data-quality3]")).slice(0, 300));
+  check("the quality report says the mesh is closed and nothing is folded", (await text('[data-q3="closed"]')).includes("closed, every face outward") && (await text('[data-q3="inverted"]')).includes("every Jacobian above zero"));
+  const leg3 = await text(".v3leg");
+  check("the 3D view's legend names each face by its 2D edge and the end faces", ["Inlet", "Outlet", "Cylinder", "Back (z = 0)", "Front (z = depth)"].some(n => leg3.includes(n)) && leg3.includes("Cylinder") && leg3.includes("Back (z = 0)"), leg3);
+  const pix = () => p.evaluate(() => { const c = document.querySelector("[data-view3d] canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let h = 0, s = new Set(); for (let i = 0; i < d.length; i += 4 * 53) { s.add(`${d[i]},${d[i + 1]},${d[i + 2]}`); h = (h * 31 + d[i] + 7 * d[i + 1] + 13 * d[i + 2]) % 1000000007; } return { n: s.size, h }; });
+  const before3 = await pix();
+  check("the 3D view paints shaded faces in several colours", before3.n > 20, String(before3.n));
+  await hear(); await shot("40-duct-3d");
+  const box = await p.locator("[data-view3d] canvas").boundingBox();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await p.mouse.down(); await p.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 40, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(200);
+  check("dragging turns the 3D view", (await pix()).h !== before3.h);
+  await p.mouse.wheel(0, -300); await p.waitForTimeout(200);
+  const zoomed = await pix();
+  await p.click('[data-view3d] .v3bar button:has-text("Iso")'); await p.waitForTimeout(150);
+  check("the wheel zooms and Iso turns it back", zoomed.h !== before3.h && (await pix()).h !== zoomed.h);
+  await p.click('[data-colour3="quality"]'); await p.waitForTimeout(200);
+  check("Colour by quality shows the quality bands in the legend", (await text(".v3leg")).includes("0.6 or more"), await text(".v3leg"));
+  await shot("41-duct-quality");
+  const withEdges = await pix();
+  await p.click("[data-edges3]"); await p.waitForTimeout(200);
+  check("element edges can be turned off", (await pix()).h !== withEdges.h);
+  await p.click("[data-edges3]"); await p.click('[data-colour3="tags"]'); await p.waitForTimeout(100);
+  const chk3 = (await ask("check")).ok;
+  check("a 3D model is not solved yet, and the checks say 3D solving comes in 0.2.12", chk3.some(i => i.level === "error" && i.text.includes("0.2.12")) && (await text("[data-solve3]")).includes("0.2.12"), JSON.stringify(chk3.map(i => i.text)));
+  await p.click('[data-view3d] .help'); await p.waitForTimeout(150);
+  check("the 3D view's ? card says how to turn, pan and zoom", (await text(".dlg")).includes("Drag to turn"));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(100);
+  await p.click("[data-close3d]"); await p.waitForTimeout(150);
+  check("2D view goes back to the drawing", await p.locator("[data-view3d]").count() === 0);
+  await hear();
+
+  // Extrude, Revolve and 2D Only are edits of the model, undone as one step each.
+  await openExample("Channel flow");
+  await tab("Geometry");
+  await p.click('.ribbon .rb:has-text("Extrude")'); await p.waitForTimeout(250);
+  let t3 = (await state()).m.three;
+  check("Geometry › Extrude makes a 3D shape a quarter of the drawing's size deep", t3?.sweep.type === "extrude" && Math.abs(t3.sweep.depth - 0.025) < 1e-12, JSON.stringify(t3));
+  await p.fill(".insp .ifield:has(label:text-is('Depth')) input", "0.01"); await p.keyboard.press("Enter"); await p.waitForTimeout(250);
+  t3 = (await state()).m.three;
+  check("the depth typed in the inspector is the model's", Math.abs(t3.sweep.depth - 0.01) < 1e-12, JSON.stringify(t3));
+  await p.click('.ribbon .rb:has-text("Revolve")'); await p.waitForTimeout(250);
+  t3 = (await state()).m.three;
+  check("Revolve turns the drawing a full turn about the line of its lowest side", t3?.sweep.type === "revolve" && t3.sweep.axis === "x" && t3.sweep.at === 0 && Math.abs(t3.sweep.angle - 2 * Math.PI) < 1e-12, JSON.stringify(t3));
+  await p.fill(".insp .ifield:has(label:text-is('Angle')) input", "90"); await p.keyboard.press("Enter"); await p.waitForTimeout(250);
+  check("the angle is typed in degrees and kept in radians", Math.abs((await state()).m.three.sweep.angle - Math.PI / 2) < 1e-12);
+  await p.fill(".insp .ifield:has(label:text-is('At y')) input", "0.005"); await p.keyboard.press("Enter"); await p.waitForTimeout(300);
+  check("an axis through the drawing is refused, saying why", (await toastText()).includes("axis crosses the drawing") && (await state()).m.three.sweep.at === 0, await toastText());
+  await p.selectOption(".insp .ifield:has(label:has-text('Elements')) select", "tets"); await p.waitForTimeout(200);
+  await p.click("[data-make3]"); await p.waitForSelector("[data-view3d] canvas[data-drawn]", { timeout: 60000 }); await p.waitForTimeout(300);
+  const q3 = await text("[data-quality3]");
+  check("a revolved channel in tetrahedra: every tetrahedron has a corner inside", q3.includes("10-node tetrahedra") && (await text('[data-q3="inner"]')).includes("every tetrahedron has one"), q3.slice(0, 400));
+  await shot("42-channel-revolved-tets");
+  await p.click('.ribbon .rb:has-text("2D Only")').catch(() => {});
+  await tab("Geometry"); await p.click('.ribbon .rb:has-text("2D Only")'); await p.waitForTimeout(300);
+  check("2D Only makes the model 2D again and closes the 3D view", !(await state()).m.three && await p.locator("[data-view3d]").count() === 0);
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(300);
+  check("Undo brings the 3D shape back", (await state()).m.three?.sweep.type === "revolve");
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+  // Gmsh, when it is not where the options say, is said plainly.
+  await p.click('.tree .ti:has-text("3D shape")'); await p.waitForTimeout(150);
+  await p.selectOption(".insp .ifield:has(label:has-text('Mesher')) select", "gmsh"); await p.waitForTimeout(200);
+  await p.fill(".insp .ifield:has(label:text-is('Gmsh')) input", "/no/such/gmsh"); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+  await p.evaluate(() => window.__TAURI__.core.invoke("mesh3_view")); // keeps the bridge warm
+  // The shell passes Gmsh's path from the options; the bridge takes it as an argument.
+  const g = await ask("mesh3", { gmsh: "/no/such/gmsh" });
+  check("Gmsh not where it is said to be: the message says so plainly", String(g.err).includes("Gmsh was not found at /no/such/gmsh"), String(g.err));
+  await hear();
+
+  // Import and export of mesh files.
+  await p.evaluate(() => { window.__msh = "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n$PhysicalNames\n1\n2 1 \"Base\"\n$EndPhysicalNames\n$Nodes\n8\n1 0 0 0\n2 2 0 0\n3 2 3 0\n4 0 3 0\n5 0 0 5\n6 2 0 5\n7 2 3 5\n8 0 3 5\n$EndNodes\n$Elements\n2\n1 3 2 1 1 1 2 3 4\n2 5 2 2 2 1 2 3 4 5 6 7 8\n$EndElements\n"; window.__mshName = "C:/Meshes/brick.msh"; });
+  await tab("Mesh");
+  await p.click('.ribbon .rb:has-text("Import Mesh")'); await p.waitForTimeout(150);
+  await p.click('.ov:last-child .dlg .btn.pri'); await p.waitForSelector("[data-view3d] canvas[data-drawn]", { timeout: 30000 }); await p.waitForTimeout(300);
+  check("Import Mesh reads a .msh brick, made 27-node, with its named face", (await text(".v3note")).includes("from brick.msh") && (await text("[data-quality3]")).includes("made 27-node from 8-node") && (await text(".v3leg")).includes("Base"), (await text(".v3note")) + " | " + (await text(".v3leg")));
+  await p.click('.ribbon .rb:has-text("Export .msh")'); await p.waitForTimeout(300);
+  const saved = await p.evaluate(() => window.__calls.filter(c => c[0] === "save_file").pop());
+  check("Export .msh saves the 3D mesh as a Gmsh file", saved?.[1].name.endsWith(".msh") && saved[1].data.startsWith("$MeshFormat\n4.1") && saved[1].data.includes("\"Base\""), JSON.stringify(saved?.[1].name));
+  await shot("43-imported-brick");
+  await hear();
+  }
+
   // ---------- public words
   const all = spoken.join("\n");
   check("the window names no commercial product", named(all).length === 0, named(all).join(", "));

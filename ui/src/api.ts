@@ -51,8 +51,21 @@ export interface View { field: string; map: string; arrows: boolean; streamlines
 export interface Model {
   name: string; notes: string; units: "SI" | "US"; grid: number; shapes: Shape[]; fluid: Fluid; physics: Physics; boundaries: Boundary[];
   mesh: MeshSettings; solver: SolverSettings; monitors: Monitor[]; probes: Probe[]; lines: Line[]; formulas?: FieldFormula[]; seeds?: Seed[]; tour?: Record<string, string>; view: View;
-  sketch?: unknown; params: Param[]; uses: Use[]; sweep: Sweep;
+  sketch?: unknown; params: Param[]; uses: Use[]; sweep: Sweep; three?: Three | null;
 }
+/** How the drawing becomes a 3D shape (0.2.11): lengths m, angles radians (crates/flow-core/src/model.rs Three). */
+export type Sweep3 = { type: "extrude"; depth: number } | { type: "revolve"; axis: "x" | "y"; at: number; angle: number };
+export interface Three { sweep: Sweep3; elements: "auto" | "bricks" | "tets"; mesher: "own" | "gmsh"; size: number; layers: number }
+/** One metric of the 3D quality report. */
+export interface Metric3 { key: string; name: string; definition: string; min: number; max: number; mean: number; edges: number[]; counts: number[]; worst: number }
+export interface Report3 {
+  kind: string; elements: number; nodes: number; corners: number; unknowns: number; metrics: Metric3[]; inverted: number; overlaps: number; open_edges: number; inward: number; untagged: number;
+  no_inner_vertex: number; split: number; volume: number; geometry_volume: number | null; volume_error: number | null; normal_sum: number; flux_error: number; tags: { faces: number; area: number }[]; method: string; choice: string;
+}
+/** A boundary tag of the 3D mesh: the sweep of a 2D edge ("edge", with its boundary), a cap, or a named surface. */
+export interface Tag3 { name: string; kind: "edge" | "start" | "end" | "named"; boundary: number; bname: string; bc: string; faces: number; area: number }
+/** The 3D mesh as the window draws it (crates/flow-cli/src/three.rs Mesh3View). */
+export interface Mesh3View { nodes: number[]; tris: number[]; tri_tag: number[]; tri_q: number[]; tri_edges: number[]; tags: Tag3[]; report: Report3; bounds: [number, number, number, number, number, number]; seconds: number; imported: string | null; hex: boolean }
 /** A named value (SI) that drives the model; `kind` is a unit kind ("" a plain number, "angle" radians). */
 export interface Param { name: string; value: number; kind: string; note: string }
 /** One value of the model set by an expression over the parameters. */
@@ -82,8 +95,8 @@ export type Op =
   | { op: "set_fluid"; fluid: Fluid } | { op: "set_physics"; physics: Physics } | { op: "set_boundary"; boundary: Boundary } | { op: "remove_boundary"; id: number } | { op: "wall_the_rest" }
   | { op: "set_mesh"; mesh: MeshSettings } | { op: "set_solver"; solver: SolverSettings } | { op: "set_monitors"; monitors: Monitor[] } | { op: "set_probes"; probes: Probe[] }
   | { op: "set_lines"; lines: Line[] } | { op: "set_formulas"; formulas: FieldFormula[] } | { op: "set_seeds"; seeds: Seed[] } | { op: "set_view"; view: View } | { op: "replace"; model: Model }
-  | { op: "set_params"; params: Param[]; uses: Use[] } | { op: "set_sweep"; sweep: Sweep };
-export interface Options { autosave: number; beta: boolean; theme: string; openLast: boolean; units: "SI" | "US"; snap: boolean; grid: boolean; map: string; paper: string; landscape: boolean; company: string; keepResults: boolean }
+  | { op: "set_params"; params: Param[]; uses: Use[] } | { op: "set_sweep"; sweep: Sweep } | { op: "set_three"; three: Three | null };
+export interface Options { autosave: number; beta: boolean; theme: string; openLast: boolean; units: "SI" | "US"; snap: boolean; grid: boolean; map: string; paper: string; landscape: boolean; company: string; keepResults: boolean; gmsh?: string }
 
 /** A number typed by a person: "−" and "," are understood ("1,5" is 1.5, "1,200" is 1200); empty
  * or not a number gives null. */
