@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.11 — (unreleased)
+## 0.2.11 — 2026-12-28
 
 3D meshing, from Datum Mesh.
 

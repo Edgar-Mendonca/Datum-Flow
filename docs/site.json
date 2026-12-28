@@ -54,19 +54,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.2.11",
-      "title": "3D meshing, from Datum Mesh",
-      "when": "Next",
-      "items": [
-        "3D shapes from the 2D drawing, extruded or revolved",
-        "Mapped and swept bricks and quadratic tetrahedra, as in Datum Mesh",
-        "A mesh quality report; other shapes meshed by Gmsh, run as a separate program"
-      ]
-    },
-    {
       "v": "0.2.12",
       "title": "3D flow and the first 3D cases",
-      "when": "Later",
+      "when": "Next",
       "items": [
         "Taylor–Hood elements in 3D",
         "The 3D cavity and the 3D cylinder benchmarks in the verification report"
