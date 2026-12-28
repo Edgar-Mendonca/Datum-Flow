@@ -427,6 +427,8 @@ pub fn quick() -> Vec<Check> {
     c.extend(kovasznay(&[4, 8, 16]));
     c.extend(manufactured(&[8, 16, 32]));
     c.extend(cylinder());
+    c.extend(crate::linear::cavity_iterative(0.1));
+    c.extend(crate::linear::heated_iterative());
     c
 }
 
@@ -453,6 +455,9 @@ pub fn full() -> Vec<Check> {
     c.extend(crate::transient::cylinder_unsteady_inflow());
     c.extend(crate::solids::kaminski_prakash());
     c.extend(crate::solids::counterflow_exchanger());
+    c.extend(crate::linear::cavity_iterative(0.04));
+    c.extend(crate::linear::cylinder_iterative());
+    c.extend(crate::linear::iteration_table());
     c.sort_by_key(|x| x.tier);
     c
 }

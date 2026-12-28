@@ -6,6 +6,7 @@
 
 pub mod cases;
 pub mod gci;
+pub mod linear;
 pub mod report;
 pub mod run;
 pub mod solids;
