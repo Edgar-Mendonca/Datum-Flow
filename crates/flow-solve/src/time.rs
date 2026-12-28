@@ -14,9 +14,9 @@
 //! (variable-step BDF) and §II.4 (step-size control); Gresho, Griffiths & Silvester (2008),
 //! SIAM J. Sci. Comput. 30, for adaptive steps in incompressible flow.
 
-use crate::assemble::{assemble, Dofs, Load};
+use crate::assemble::{assemble, pressure_operators, Dofs, Load};
 use crate::setup::{Inertia, Setup};
-use crate::solve::{prepare_with, End, Row, Run, Solved, State, Stats, Step};
+use crate::solve::{describe, linear_note, prepare_with, End, Row, Run, Solved, State, Stats, Step};
 use crate::sparse::LinearSolver;
 use flow_core::model::SolverSettings;
 use flow_mesh::Mesh;
@@ -96,6 +96,7 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
     }
     let Hooks { iter: on_iter, step: on_step, mut bc } = hooks;
     let (mut run, cold) = prepare_with(mesh, s, true)?;
+    describe(&run, solver);
     let d = run.d;
     let mut stats = Stats { unknowns: run.fr.n, nonzeros: run.jac.nnz(), linear_solver: solver.name(), ..Default::default() };
     let (mut x, t0) = match start {
@@ -264,7 +265,8 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
     }
     stats.steps = times.len() as u32;
     stats.seconds = clock.elapsed().as_secs_f64();
-    let solved = Solved { state: State::from_vec(d, &x), x, residual: r_ok, dofs: d, converged: reached, stopped, history: std::mem::take(&mut run.history), message, stats };
+    let mut solved = Solved { state: State::from_vec(d, &x), x, residual: r_ok, dofs: d, converged: reached, stopped, history: std::mem::take(&mut run.history), message, stats };
+    linear_note(&mut solved, solver);
     Ok(Marched { solved, times, t })
 }
 
@@ -303,6 +305,9 @@ fn step_solve(run: &mut Run, x: &mut Vec<f64>, r: &mut Vec<f64>, lam: f64, tol: 
         let mut dx = if fresh { None } else { solver.again(&b) };
         if dx.is_none() {
             assemble(mesh, &s, d, x, Load(lam), true, Some((&mut run.jac, &run.fr)));
+            if solver.wants_pressure() {
+                solver.pressure(pressure_operators(mesh, &s, d, x, &run.fr));
+            }
             dx = Some(solver.solve(&run.jac, &b)?);
             fresh = true;
             *have = true;

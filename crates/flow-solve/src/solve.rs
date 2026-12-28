@@ -2,9 +2,9 @@
 //! (fast near the answer). If that fails, or when asked, the driving is raised in steps from a
 //! gentle flow (continuation in the Reynolds or Rayleigh number), each step starting from the last.
 
-use crate::assemble::{assemble, free, pattern, Dofs, Free, Load};
+use crate::assemble::{assemble, free, mass_diagonal, pattern, pressure_operators, Dofs, Free, Load};
 use crate::setup::Setup;
-use crate::sparse::{Csc, LinearSolver};
+use crate::sparse::{Blocks, Csc, LinearSolver};
 use flow_core::model::{Continuation, SolverSettings};
 use flow_mesh::Mesh;
 use serde::Serialize;
@@ -77,6 +77,10 @@ pub struct Stats {
     pub linear_solver: &'static str,
     /// Continuation steps taken (0 = solved directly).
     pub steps: u32,
+    /// Iterations of the iterative linear solver over the whole solve, and the systems it solved
+    /// (both 0 with the direct solver) (0.2.9).
+    pub linear_iterations: u64,
+    pub linear_solves: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -203,6 +207,9 @@ impl Run<'_> {
             self.iter += 1;
             assemble(mesh, s, d, x, Load(lam), newton, Some((&mut self.jac, &self.fr)));
             let b: Vec<f64> = self.fr.fold(r, s).into_iter().map(|v| -v).collect();
+            if solver.wants_pressure() {
+                solver.pressure(pressure_operators(mesh, s, d, x, &self.fr));
+            }
             let dx = solver.solve(&self.jac, &b)?;
             let step = |x: &[f64], a: f64, fr: &Free| -> Vec<f64> {
                 let mut y: Vec<f64> = x.iter().enumerate().map(|(i, v)| if fr.map[i] != usize::MAX { v + a * dx[fr.map[i]] } else { *v }).collect();
@@ -284,12 +291,40 @@ pub(crate) fn prepare_with<'a>(mesh: &'a Mesh, s: &Setup, idle: bool) -> Result<
     Ok((run, cold))
 }
 
+/// Tell the linear solver which unknown each row of the run's systems is.
+pub(crate) fn describe(run: &Run, solver: &mut dyn LinearSolver) {
+    let mass = mass_diagonal(run.mesh, &run.s, run.d, &run.fr);
+    solver.structure(&Blocks { block: &run.fr.block, mass: &mass });
+}
+
+/// Say in the stats and the message which linear solver was used and what it took.
+pub(crate) fn linear_note(out: &mut Solved, solver: &dyn LinearSolver) {
+    let r = solver.report();
+    out.stats.linear_solver = solver.name();
+    out.stats.linear_iterations = r.iterations;
+    out.stats.linear_solves = r.solves;
+    if r.solves > 0 {
+        let each = r.iterations as f64 / r.solves as f64;
+        out.message.push_str(&format!(" Linear solver: GMRES, {} iteration{} over {} system{} (about {:.0} each).", r.iterations, if r.iterations == 1 { "" } else { "s" }, r.solves, if r.solves == 1 { "" } else { "s" }, each));
+    }
+    if r.fallbacks > 0 {
+        out.message.push_str(&format!(" GMRES did not converge for {} system{}; the direct solver solved {} instead.", r.fallbacks, if r.fallbacks == 1 { "" } else { "s" }, if r.fallbacks == 1 { "it" } else { "them" }));
+    }
+}
+
 /// Solve the problem on the mesh. `start` continues from an earlier answer (resume, or a nearby
 /// case). `on` is called after every iteration and stops the solve by returning false.
 pub fn solve(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
+    let mut out = solve_levels(mesh, s, opt, start, solver, on)?;
+    linear_note(&mut out, solver);
+    Ok(out)
+}
+
+fn solve_levels(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
     let t0 = std::time::Instant::now();
     let d = Dofs::of(mesh, s.heat);
     let (mut run, cold) = prepare(mesh, s)?;
+    describe(&run, solver);
     let mut stats = Stats { unknowns: run.fr.n, nonzeros: run.jac.nnz(), linear_solver: solver.name(), ..Default::default() };
     let mut x = match start {
         Some(st) if st.u.len() == d.nn && st.p.len() == d.nv && (!d.heat || st.t.len() == d.nn) => st.to_vec(d),

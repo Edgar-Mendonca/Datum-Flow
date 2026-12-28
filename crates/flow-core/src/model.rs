@@ -578,6 +578,22 @@ pub enum Continuation {
     Off,
 }
 
+/// How the linear equations of each Newton or Picard step are solved (0.2.9).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Linear {
+    /// Directly for most models; iteratively for large ones.
+    #[default]
+    Auto,
+    /// Sparse direct LU: exact, but its memory grows faster than the mesh.
+    Direct,
+    /// GMRES with a block preconditioner: less memory, for large models.
+    Iterative,
+}
+impl Linear {
+    pub fn is_auto(&self) -> bool { *self == Linear::Auto }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SolverSettings {
@@ -600,10 +616,13 @@ pub struct SolverSettings {
     /// temperature fronts smooth on coarser meshes. Plane models only; off: plain Galerkin.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub supg: bool,
+    /// The linear solver (0.2.9); left out of the file while Auto, so earlier files read as they were.
+    #[serde(skip_serializing_if = "Linear::is_auto")]
+    pub linear: Linear,
 }
 impl Default for SolverSettings {
     fn default() -> Self {
-        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false, time: TimeSettings::default(), supg: false }
+        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false, time: TimeSettings::default(), supg: false, linear: Linear::Auto }
     }
 }
 

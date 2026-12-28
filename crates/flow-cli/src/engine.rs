@@ -5,7 +5,7 @@ use flow_post::values::{along, arrows, monitor, sample, Sample, Values};
 use flow_post::paths::{self, Across, Path};
 use flow_post::{fields, Locator};
 use flow_core::pack;
-use flow_solve::{march, solve, Dofs, Hooks, Row, Setup, Solved, SparseLu, State, Stats, Step, TimeRow, TimeStep};
+use flow_solve::{march, solve, Auto, Dofs, Hooks, Row, Setup, Solved, SparseLu, State, Stats, Step, TimeRow, TimeStep};
 use serde_json::{json, Value};
 use serde::Serialize;
 use std::sync::Arc;
@@ -219,13 +219,13 @@ impl Job {
                     }
                 };
                 let bc: Option<flow_solve::time::BoundaryHook> = if in_time { Some(&mut at_time) } else { None };
-                march(&self.mesh, &self.setup, &self.model.solver, start, &mut SparseLu::default(), Hooks { iter: &mut iter, step: &mut step, bc })?
+                march(&self.mesh, &self.setup, &self.model.solver, start, &mut Auto::new(self.model.solver.linear), Hooks { iter: &mut iter, step: &mut step, bc })?
             };
             let mut solved = marched.solved;
             solved.history = rows;
             return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t), frames, stored });
         }
-        let solved = solve(&self.mesh, &self.setup, &self.model.solver, self.start.as_ref(), &mut SparseLu::default(), &mut |s: &Step| {
+        let solved = solve(&self.mesh, &self.setup, &self.model.solver, self.start.as_ref(), &mut Auto::new(self.model.solver.linear), &mut |s: &Step| {
             let monitors = monitors_at(s.x, s.residual, s.dofs);
             history.push(monitors.clone());
             on(&Progress { row: s.row, monitors, time: None, inner: false })
@@ -403,7 +403,7 @@ impl Engine {
         // The last time, even while a frame is shown.
         let latest = r.latest.as_ref().map(|(x, res)| (State::from_vec(r.solved.dofs, x), res));
         let (st, residual) = match &latest { Some((st, res)) => (st, *res), None => (&r.solved.state, &r.solved.residual) };
-        Some(json!({
+        let mut out = json!({
             "fingerprint": pack::fingerprint(m),
             "mesh": {
                 "nv": g.nv, "size": g.size,
@@ -425,7 +425,13 @@ impl Engine {
                 "t": s.t,
                 "stored": s.stored,
             },
-        }))
+        });
+        // The iterative solver's work (0.2.9); left out after a direct solve, so files read as before.
+        if s.stats.linear_solves > 0 {
+            out["summary"]["linear_iterations"] = json!(s.stats.linear_iterations);
+            out["summary"]["linear_solves"] = json!(s.stats.linear_solves);
+        }
+        Some(out)
     }
 
     /// Take the mesh and results stored in a file, if they still belong to this model. An error
@@ -469,7 +475,12 @@ impl Engine {
             let h: Vec<f64> = h.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
             (h.len() == 6).then(|| Row { iter: h[0] as u32, kind: if h[1] == 1.0 { "Newton" } else { "Picard" }, load: h[2], momentum: h[3], continuity: h[4], energy: h[5] })
         }).collect()).unwrap_or_default();
-        let stats = Stats { unknowns: num("unknowns") as usize, nonzeros: num("nonzeros") as usize, seconds: num("seconds"), linear_solver: "sparse direct LU", steps: num("steps") as u32 };
+        let solves = num("linear_solves") as u32;
+        let stats = Stats {
+            unknowns: num("unknowns") as usize, nonzeros: num("nonzeros") as usize, seconds: num("seconds"), steps: num("steps") as u32,
+            linear_solver: if solves > 0 { flow_solve::Iterative::default().name_static() } else { "sparse direct LU" },
+            linear_iterations: num("linear_iterations") as u64, linear_solves: solves,
+        };
         let summary = Summary {
             converged: sv["converged"].as_bool().unwrap_or(false), stopped: sv["stopped"].as_bool().unwrap_or(false),
             message: sv["message"].as_str().unwrap_or("").chars().take(2000).collect(), advice: strs("advice"), stats: stats.clone(), history: history.clone(),

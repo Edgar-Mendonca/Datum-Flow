@@ -1,6 +1,7 @@
 //! The linear algebra the nonlinear solver leans on: a compressed sparse column matrix whose
 //! pattern is built once from the mesh, and the `LinearSolver` interface with its first
-//! implementation, a sparse direct LU from faer (MIT). Iterative solvers will plug in here.
+//! implementation, a sparse direct LU from faer (MIT). The iterative solver (0.2.9) is in
+//! `iterative`.
 
 use faer::linalg::solvers::Solve;
 use faer::sparse::linalg::solvers::{Lu, SymbolicLu};
@@ -60,6 +61,39 @@ impl Csc {
     }
 }
 
+/// What a solver may know about the unknowns of the systems it will be given (0.2.9).
+pub struct Blocks<'a> {
+    /// The block of each row: 0 momentum (velocity), 1 continuity (pressure), 2 energy (temperature).
+    pub block: &'a [u8],
+    /// The diagonal of the mass matrix on each velocity row (0 elsewhere).
+    pub mass: &'a [f64],
+}
+
+/// The pressure convection–diffusion operators for the Schur complement of the iterative solver's
+/// preconditioner (see `assemble::pressure_operators`), on the free pressure rows.
+#[derive(Clone, Debug, Default)]
+pub struct PressureOps {
+    pub ap: Csc,
+    pub fp: Csc,
+    /// The lumped pressure mass.
+    pub mp: Vec<f64>,
+    /// The grad-div weight in F (its share of the Schur complement is γ M_p⁻¹).
+    pub gamma: f64,
+}
+
+/// What the linear solves of a run took (0.2.9): zero for a direct solver.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LinearReport {
+    /// Krylov iterations over all solves.
+    pub iterations: u64,
+    /// Systems solved iteratively (chord steps included).
+    pub solves: u32,
+    /// Systems the iterative solver could not solve.
+    pub failed: u32,
+    /// Of those, systems solved directly instead.
+    pub fallbacks: u32,
+}
+
 /// Solves A x = b. The nonlinear solver knows nothing else about how.
 pub trait LinearSolver: Send {
     fn solve(&mut self, a: &Csc, b: &[f64]) -> Result<Vec<f64>, String>;
@@ -68,6 +102,17 @@ pub trait LinearSolver: Send {
     /// method); None when the solver keeps none.
     fn again(&mut self, _b: &[f64]) -> Option<Vec<f64>> {
         None
+    }
+    /// Told once, before the first system, which unknown each row is.
+    fn structure(&mut self, _b: &Blocks) {}
+    /// Whether `pressure` should be called before each new matrix.
+    fn wants_pressure(&self) -> bool {
+        false
+    }
+    /// The pressure operators at the state the next matrix is assembled at.
+    fn pressure(&mut self, _ops: PressureOps) {}
+    fn report(&self) -> LinearReport {
+        LinearReport::default()
     }
 }
 
@@ -78,6 +123,40 @@ pub struct SparseLu {
     symbolic: Option<(usize, usize, SymbolicLu<usize>)>,
     /// The factors of the last matrix, for `again`.
     last: Option<(usize, Lu<usize, f64>)>,
+}
+
+impl SparseLu {
+    /// Factorise `a` and keep the factors for `again`.
+    pub fn factor(&mut self, a: &Csc) -> Result<(), String> {
+        if !a.val.iter().all(|v| v.is_finite()) {
+            return Err("The equations contain values that are not numbers; the last step went too far.".into());
+        }
+        let sym = SymbolicSparseColMatRef::new_checked(a.n, a.n, &a.col_ptr, None, &a.row_idx);
+        let mat = SparseColMatRef::new(sym, &a.val[..]);
+        let fresh = !matches!(&self.symbolic, Some((n, nnz, _)) if *n == a.n && *nnz == a.nnz());
+        if fresh {
+            let s = SymbolicLu::try_new(sym).map_err(|_| "Not enough memory to solve a model this large. Use a coarser mesh.".to_string())?;
+            self.symbolic = Some((a.n, a.nnz(), s));
+        }
+        let s = self.symbolic.as_ref().expect("set above").2.clone();
+        let lu = Lu::try_new_with_symbolic(s, mat).map_err(|_| singular())?;
+        self.last = Some((a.n, lu));
+        Ok(())
+    }
+    /// Solve with the kept factors.
+    pub fn with_factors(&self, b: &[f64]) -> Option<Vec<f64>> {
+        let (n, lu) = self.last.as_ref()?;
+        if *n != b.len() || !b.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let mut rhs = Mat::<f64>::zeros(*n, 1);
+        for (i, v) in b.iter().enumerate() {
+            rhs[(i, 0)] = *v;
+        }
+        let x = lu.solve(&rhs);
+        let out: Vec<f64> = (0..*n).map(|i| x[(i, 0)]).collect();
+        out.iter().all(|v| v.is_finite()).then_some(out)
+    }
 }
 
 impl LinearSolver for SparseLu {
@@ -124,17 +203,7 @@ impl LinearSolver for SparseLu {
         Ok(out)
     }
     fn again(&mut self, b: &[f64]) -> Option<Vec<f64>> {
-        let (n, lu) = self.last.as_ref()?;
-        if *n != b.len() || !b.iter().all(|v| v.is_finite()) {
-            return None;
-        }
-        let mut rhs = Mat::<f64>::zeros(*n, 1);
-        for (i, v) in b.iter().enumerate() {
-            rhs[(i, 0)] = *v;
-        }
-        let x = lu.solve(&rhs);
-        let out: Vec<f64> = (0..*n).map(|i| x[(i, 0)]).collect();
-        out.iter().all(|v| v.is_finite()).then_some(out)
+        self.with_factors(b)
     }
 }
 

@@ -129,3 +129,32 @@ fn the_newton_jacobian_matches_differences_of_the_residual() {
         assert!(err < 1e-6 * scale, "supg {supg}: {err:e} of {scale:e}");
     }
 }
+
+/// The cavity solved with the iterative linear solver (0.2.9): the same answer as the direct
+/// solver, the solver named in the stats and its iterations in the message; and the same in time.
+#[test]
+fn the_iterative_solver_gives_the_direct_solvers_answer() {
+    use flow_core::model::Linear;
+    let mut m = examples::cavity(100.0);
+    m.mesh.size = 0.1;
+    let mesh = flow_mesh::mesh(&m).unwrap();
+    let s = Setup::from_model(&m, &mesh).unwrap();
+    let opt = SolverSettings { tol: 1e-11, ..m.solver.clone() };
+    let direct = solve(&mesh, &s, &opt, None, &mut Auto::new(Linear::Auto), &mut quiet()).unwrap();
+    assert!(direct.converged && direct.stats.linear_solver == "sparse direct LU" && direct.stats.linear_iterations == 0 && !direct.message.contains("GMRES"));
+    let it = solve(&mesh, &s, &opt, None, &mut Auto::new(Linear::Iterative), &mut quiet()).unwrap();
+    assert!(it.converged, "{}", it.message);
+    assert!(it.stats.linear_solver.contains("GMRES") && it.stats.linear_iterations > 0 && it.stats.linear_solves > 0 && it.message.contains("Linear solver: GMRES"), "{:?} {}", it.stats, it.message);
+    assert!(!it.message.contains("direct solver solved"), "{}", it.message);
+    let scale = direct.x.iter().fold(0.0f64, |a, v| a.max(v.abs()));
+    let diff = direct.x.iter().zip(&it.x).fold(0.0f64, |a, (p, q)| a.max((p - q).abs()));
+    assert!(diff < 1e-9 * scale, "{diff:e} of {scale:e}");
+    // Ten steps in time from rest, with chord steps reusing the preconditioner.
+    let mut opt = opt;
+    opt.time = flow_core::model::TimeSettings { on: true, end: 0.5, step: 0.05, adaptive: false, ..Default::default() };
+    let run = |lin: Linear| march(&mesh, &s, &opt, None, &mut Auto::new(lin), Hooks { iter: &mut |_| true, step: &mut |_| true, bc: None }).unwrap().solved;
+    let (a, b) = (run(Linear::Direct), run(Linear::Iterative));
+    assert!(a.converged && b.converged && b.stats.linear_solves > 0 && !b.message.contains("direct solver solved"), "{} / {}", a.message, b.message);
+    let diff = a.x.iter().zip(&b.x).fold(0.0f64, |m, (p, q)| m.max((p - q).abs()));
+    assert!(diff < 1e-8, "{diff:e}");
+}

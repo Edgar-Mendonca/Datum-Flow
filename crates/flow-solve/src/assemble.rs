@@ -21,7 +21,7 @@
 
 use crate::fe::{edge_geo, geo, laplacians, G3, QP};
 use crate::setup::Setup;
-use crate::sparse::Csc;
+use crate::sparse::{Csc, PressureOps};
 use flow_mesh::Mesh;
 
 /// Where each unknown lives in the solution vector.
@@ -114,6 +114,131 @@ pub fn free(d: Dofs, s: &Setup) -> Free {
     // A fixed master gives its known value through the tie (see `apply`), not a column.
     let deps = s.ties.iter().map(|t| t.masters.iter().filter(|(m, _)| map[*m] != usize::MAX).map(|(m, c)| (map[*m], *c)).collect()).collect();
     Free { map, n, deps, tie_of, block }
+}
+
+/// The diagonal of the velocity mass matrix, ∫ Nₐ² (× r when round), on each free velocity row
+/// (0 on pressure and temperature rows): the iterative solver's preconditioner scales by it (0.2.9).
+pub fn mass_diagonal(mesh: &Mesh, s: &Setup, d: Dofs, f: &Free) -> Vec<f64> {
+    let mut m = vec![0.0; f.n];
+    for (ei, tri) in mesh.tris.iter().enumerate() {
+        if s.solid.get(ei).copied().flatten().is_some() {
+            continue;
+        }
+        let xy = tri.map(|n| mesh.nodes[n as usize]);
+        for q in QP {
+            let e = geo(&xy, q.0, q.1);
+            let w = (e.det * q.2).abs() * if s.axi { e.x[1].max(1e-300) } else { 1.0 };
+            for a in 0..6 {
+                for c in 0..2 {
+                    let (sp, k) = f.spread(d.u(tri[a] as usize, c));
+                    for &(row, wt) in &sp[..k] {
+                        m[row] += w * e.n[a] * e.n[a] * wt * wt;
+                    }
+                }
+            }
+        }
+    }
+    m
+}
+
+/// The pressure convection–diffusion operators of Kay, Loghin & Wathen (2002) on the free
+/// pressure rows, in their order, with the convecting velocity of the state `x` (0.2.9):
+///   A_p = ∫ ∇q·∇r,   F_p = ∫ μ ∇q·∇r + ρ (w·∇r) q + ρ a0 q r,   M_p = ∫ q (lumped),
+/// linear on the corners, over the fluid elements (× r when round), with μ the fluid's base
+/// viscosity, with natural (Neumann) conditions on every boundary.
+pub fn pressure_operators(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], f: &Free) -> PressureOps {
+    let off = f.block.iter().position(|b| *b == 1).unwrap_or(f.n);
+    let np = f.block.iter().filter(|b| **b == 1).count();
+    let local = |dof: usize| -> ([(usize, f64); 3], usize) {
+        let (sp, k) = f.spread(dof);
+        let mut out = [(0, 0.0); 3];
+        let mut m = 0;
+        for &(r, w) in &sp[..k] {
+            if r >= off && r < off + np {
+                out[m] = (r - off, w);
+                m += 1;
+            }
+        }
+        (out, m)
+    };
+    let a0 = s.inertia.as_ref().map(|i| i.a0).unwrap_or(0.0);
+    let mut cols: Vec<Vec<(usize, f64, f64)>> = vec![vec![]; np];
+    let mut mp = vec![0.0; np];
+    for (ei, tri) in mesh.tris.iter().enumerate() {
+        if s.solid.get(ei).copied().flatten().is_some() {
+            continue;
+        }
+        let xy = tri.map(|n| mesh.nodes[n as usize]);
+        let mut ke = [[0.0f64; 3]; 3];
+        let mut fe = [[0.0f64; 3]; 3];
+        let mut me = [0.0f64; 3];
+        for q in QP {
+            let e = geo(&xy, q.0, q.1);
+            let w = (e.det * q.2).abs() * if s.axi { e.x[1].max(1e-300) } else { 1.0 };
+            let mut u = [0.0; 2];
+            for a in 0..6 {
+                let n = tri[a] as usize;
+                u[0] += e.n[a] * x[d.u(n, 0)];
+                u[1] += e.n[a] * x[d.u(n, 1)];
+            }
+            for i in 0..3 {
+                me[i] += w * e.l[i];
+                for j in 0..3 {
+                    let lap = e.dl[i][0] * e.dl[j][0] + e.dl[i][1] * e.dl[j][1];
+                    ke[i][j] += w * lap;
+                    fe[i][j] += w * (s.mu * lap + s.rho * (u[0] * e.dl[j][0] + u[1] * e.dl[j][1]) * e.l[i] + s.rho * a0 * e.l[i] * e.l[j]);
+                }
+            }
+        }
+        for i in 0..3 {
+            let (ri, ni) = local(d.p(tri[i] as usize));
+            for &(r, wr) in &ri[..ni] {
+                mp[r] += me[i] * wr;
+            }
+            for j in 0..3 {
+                let (cj, nj) = local(d.p(tri[j] as usize));
+                for &(r, wr) in &ri[..ni] {
+                    for &(c, wc) in &cj[..nj] {
+                        cols[c].push((r, ke[i][j] * wr * wc, fe[i][j] * wr * wc));
+                    }
+                }
+            }
+        }
+    }
+    // Natural (Neumann) conditions on every boundary: measured on the cylinder in a channel,
+    // holding the outflow or inflow pressures needed more iterations (or did not converge).
+    // Without a pinned pressure, one row is held so A_p has an inverse: a gauge for these
+    // operators alone, which leaves the system itself unchanged.
+    let mut held = vec![false; np];
+    if s.pin.is_none() && !held.contains(&true) && np > 0 {
+        held[0] = true;
+    }
+    let (mut ap, mut fp) = (vec![], vec![]);
+    let mut pattern = Vec::with_capacity(np);
+    for (c, col) in cols.iter_mut().enumerate() {
+        col.sort_by_key(|e| e.0);
+        let mut rows: Vec<usize> = vec![];
+        for &(r, a, b) in col.iter() {
+            // A held row keeps only its diagonal.
+            if held[r] && r != c {
+                continue;
+            }
+            if rows.last() == Some(&r) {
+                *ap.last_mut().unwrap() += a;
+                *fp.last_mut().unwrap() += b;
+            } else {
+                rows.push(r);
+                ap.push(a);
+                fp.push(b);
+            }
+        }
+        pattern.push(rows);
+    }
+    let mut a = Csc::from_columns(pattern);
+    let mut fm = a.clone();
+    a.val = ap;
+    fm.val = fp;
+    PressureOps { ap: a, fp: fm, mp, gamma: s.grad_div }
 }
 
 /// The pattern of the reduced Jacobian: an unknown couples with the unknowns on every node that
