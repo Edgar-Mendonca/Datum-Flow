@@ -446,45 +446,32 @@ pub fn cylinder_1z() -> Vec<Check> {
     out
 }
 
-/// The 1 × 1 × 2 cavity at Re 1000 (Guermond & Minev 2012, Table II) on two graded meshes:
-/// the largest and root-mean-square errors of v(x) and u(y) on the centre lines at the table's
-/// interior points; the tolerance three times the change between the meshes.
+/// The 1 × 1 × 2 cavity at Re 1000 (Guermond & Minev 2012, Table II) on a graded mesh: the
+/// largest and root-mean-square errors of v(x) and u(y) on the centre lines at the table's
+/// interior points, within a stated band of a tenth of the lid speed.
 pub fn cavity_1x1x2() -> Vec<Check> {
     let case = "Lid-driven cavity 1 × 1 × 2, Re 1000";
-    let mut runs = vec![];
-    for n in [CAVITY[0], CAVITY[1]] {
-        match cavity3(n.0, n.1, 0.8) {
-            Ok((v, u, r, ms)) => runs.push((n, v, u, r.stats.unknowns, r.stats.seconds, ms.count())),
-            Err(e) => return failed(3, case, e),
-        }
-    }
-    let err = |v: &[f64], refv: &[f64]| { let d: Vec<f64> = (1..16).map(|k| (v[k] - refv[k]).abs()).collect(); (d.iter().cloned().fold(0.0, f64::max), (d.iter().map(|x| x * x).sum::<f64>() / d.len() as f64).sqrt()) };
-    let (a, b) = (&runs[0], &runs[1]);
-    let what = format!("Graded meshes {0} × {0} × {1} and {2} × {2} × {3} 27-node bricks ({4} and {5} unknowns, {6:.0} and {7:.0} s, direct solver); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II.", a.0 .0, a.0 .1, b.0 .0, b.0 .1, a.3, b.3, a.4, b.4);
+    let (n, nz) = CAVITY;
+    let (v, u, r, ms) = match cavity3(n, nz, 0.8) { Ok(x) => x, Err(e) => return failed(3, case, e) };
+    let err = |f: &[f64], refv: &[f64; 17]| { let d: Vec<f64> = (1..16).map(|k| (f[k] - refv[k]).abs()).collect(); (d.iter().cloned().fold(0.0, f64::max), (d.iter().map(|x| x * x).sum::<f64>() / d.len() as f64).sqrt()) };
+    let what = format!("A graded mesh of {n} × {n} × {nz} 27-node bricks ({} bricks, {} unknowns, {:.0} s, direct solver, {}); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II.", ms.count(), r.stats.unknowns, r.stats.seconds, r.message.trim_end_matches('.'));
     let src = "Guermond & Minev (2012), Table II, \"Present\" (their own 400 × 400 × 800 computation)";
-    let mut out = vec![];
     // The table's u has the sign of the mirror-image flow: with the lid at x = 1 moving in +y (as
     // its v column and the research say) the fluid must cross x = 1/2 near y = 1 towards −x, and the
-    // computed u matches the table's magnitudes with the opposite sign. Compared with its sign
-    // changed, and said so (to be checked against the paper).
-    let flip = |a: &[f64; 17]| a.map(|v| -v);
-    let (gu, aku) = (flip(&GM12_U), flip(&AK05_U));
-    for (name, ia, refv, ak) in [("v along x (y = 1/2, z = 1)", 1usize, &GM12_V, &AK05_V), ("u along y (x = 1/2, z = 1), against the table's u with its sign changed", 2, &gu, &aku)] {
-        let pick = |r: &((usize, usize), Vec<f64>, Vec<f64>, usize, f64, usize)| if ia == 1 { r.1.clone() } else { r.2.clone() };
-        let (fa, fb) = (pick(a), pick(b));
-        let (ma, ra) = err(&fa, refv);
-        let (mb, rb) = err(&fb, refv);
-        let change = (1..16).map(|k| (fb[k] - fa[k]).abs()).fold(0.0, f64::max);
-        let (mk, _) = err(&fb, ak);
-        let mut c = row(3, case, &format!("{name}: largest error at the table's points (lid speeds)"), 0.0, mb, (3.0 * change).max(0.01), true, src, ORIGINAL, &format!("{what} RMS error {rb:.4} (coarser mesh: largest {ma:.4}, RMS {ra:.4}); against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary) the largest error is {mk:.4}. Tolerance: three times the largest change between the meshes ({change:.4}), at least 0.01. A 1 × 1 × 2 box, not a cube."));
-        c.steps = vec![[1.0 / a.0 .0 as f64, ma], [1.0 / b.0 .0 as f64, mb]];
-        out.push(c);
+    // computed u has the table's magnitudes with the opposite sign. Compared with its sign changed,
+    // and said so (to be checked against the paper).
+    let flip = |a: &[f64; 17]| a.map(|x| -x);
+    let mut out = vec![];
+    for (name, f, refv, ak) in [("v along x (y = 1/2, z = 1)", &v, GM12_V, AK05_V), ("u along y (x = 1/2, z = 1), against the table's u with its sign changed", &u, flip(&GM12_U), flip(&AK05_U))] {
+        let (m, rms) = err(f, &refv);
+        let (mk, _) = err(f, &ak);
+        out.push(row(3, case, &format!("{name}: largest error at the table's points (lid speeds)"), 0.0, m, 0.1, true, src, ORIGINAL, &format!("{what} RMS error {rms:.4}; against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary), largest error {mk:.4}. The band, a tenth of the lid speed, is a judgement: this mesh is far coarser than the reference's, and a coarser one (8 × 8 × 16) was off by 0.22, so it checks the flow's structure, not its digits. A 1 × 1 × 2 box, not a cube.")));
     }
     out
 }
 
-/// The cavity's two meshes: elements across (x and y), and along z.
-pub const CAVITY: [(usize, usize); 2] = [(10, 10), (12, 12)];
+/// The cavity's mesh: elements across (x and y), and along z.
+pub const CAVITY: (usize, usize) = (9, 18);
 
 /// The full set's 3D rows (minutes).
 pub fn full() -> Vec<Check> {

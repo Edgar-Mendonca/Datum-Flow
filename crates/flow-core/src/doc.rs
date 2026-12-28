@@ -514,4 +514,27 @@ mod tests {
             assert!(e.contains(why), "{e}");
         }
     }
+
+    #[test]
+    fn an_end_cap_takes_a_boundary_or_a_new_one_and_falls_back_to_a_wall() {
+        let mut d = Doc::new(crate::examples::duct_3d());
+        // A new symmetry boundary for the far cap, in one edit.
+        d.apply(Op::SetCap { end: true, boundary: 0, new: Some(BcKind::Symmetry) }).unwrap();
+        let t = d.m.three.clone().unwrap();
+        let b = d.m.boundary(t.end).unwrap();
+        assert!(b.name == "Front" && b.kind == BcKind::Symmetry && b.edges.is_empty() && t.start == 0);
+        // An existing boundary for the near cap; a missing one is refused.
+        let outlet = d.m.boundaries.iter().find(|b| b.name == "Outlet").unwrap().id;
+        d.apply(Op::SetCap { end: false, boundary: outlet, new: None }).unwrap();
+        assert_eq!(d.m.three.as_ref().unwrap().start, outlet);
+        assert!(d.apply(Op::SetCap { end: false, boundary: 999, new: None }).unwrap_err().contains("no longer exists"));
+        // Removing the cap's boundary makes it a fixed wall again; old files leave the caps out.
+        d.apply(Op::RemoveBoundary { id: t.end }).unwrap();
+        assert_eq!(d.m.three.as_ref().unwrap().end, 0);
+        let text = serde_json::to_string(&crate::examples::duct_3d()).unwrap();
+        assert!(!text.contains("\"start\"") && !text.contains("\"end\""));
+        // A 2D model has no caps.
+        let mut flat = Doc::new(crate::examples::channel());
+        assert!(flat.apply(Op::SetCap { end: true, boundary: 0, new: Some(BcKind::Symmetry) }).unwrap_err().contains("2D"));
+    }
 }

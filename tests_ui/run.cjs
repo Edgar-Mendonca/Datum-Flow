@@ -1238,7 +1238,7 @@ const shots = path.join(__dirname, "shots");
   await p.waitForSelector("[data-legend3]", { timeout: 30000 }).catch(() => {});
   check("after a 3D solve the 3D view shows the results, coloured by speed with its legend", await p.locator('[data-colour3="field"].on').count() === 1 && (await text("[data-legend3]")).includes("Speed"), await text(".v3leg"));
   const px3 = await p.evaluate(() => { const c = document.querySelector("[data-view3d] canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let s = new Set(); for (let i = 0; i < d.length; i += 4 * 53) s.add(`${d[i]},${d[i + 1]},${d[i + 2]}`); return s.size; });
-  check("the faces are painted in the field's colours", px3 > 30, String(px3));
+  check("the faces are painted in the field's colours, with a cut through the middle of the depth to start", px3 > 30 && +(await p.getAttribute("[data-view3d] canvas", "data-cut")) > 50, String(px3));
   await shot("44-duct-3d-speed");
   await p.selectOption("[data-field3]", "pressure"); await p.waitForTimeout(400);
   check("the field can be changed to pressure (kept as the view's field)", (await text("[data-legend3]")).includes("Pressure") && (await state()).m.view.field === "pressure", await text("[data-legend3]"));

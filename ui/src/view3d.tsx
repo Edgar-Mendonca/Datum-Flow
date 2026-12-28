@@ -405,7 +405,8 @@ export const ThreePanel = (p: { Sec: (q: { t: string; h?: string; children: any;
 /** Keep the 3D mesh in step with the engine after every edit, undo or model opened. */
 export const initThree = () => {
   // After a 3D solve: the 3D view, coloured by the solved field.
-  simHooks.solved3 = async () => { await reload3(); if (mesh3()) { setShow3d(true); setColour3("field"); await load3(); setTimeout(fit3, 50); } };
+  // The faces of walls are still, so a cut through the middle of the depth shows the flow at once.
+  simHooks.solved3 = async () => { await reload3(); if (mesh3()) { setShow3d(true); setColour3("field"); if (cut3().axis < 0) setCut(2); await load3(); setTimeout(fit3, 50); } };
   createEffect(on(() => [out()?.revision, solved3(), fid3(), cut3().axis, cut3().at, out()?.m.three ? 1 : 0], () => { if (solved3()) load3(); else setField3(null); }, { defer: true }));
   wire("extrude", () => extrude()); wire("revolve", revolve); wire("flat", flat); wire("mesh3", make3); wire("import_mesh", importMesh); wire("export_msh", exportMsh);
   wire("view3d", () => (mesh3() ? setShow3d(true) : make3()));
