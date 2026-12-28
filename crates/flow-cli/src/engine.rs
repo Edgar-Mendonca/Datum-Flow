@@ -939,6 +939,32 @@ mod tests {
     }
 
     #[test]
+    fn a_3d_mesh_follows_its_drawing_and_an_imported_one_stays_until_another_model() {
+        let mut m = examples::duct_3d();
+        m.three.as_mut().unwrap().size = 0.1;
+        let mut e = Engine::default();
+        let v = e.mesh3(&m, "").unwrap();
+        assert!(v.hex && v.report.open_edges == 0 && v.tags.iter().any(|t| t.name == "Cylinder" && t.bc == "wall"));
+        assert!(v.tri_edges.len() == v.tri_tag.len() && v.tris.len() == 3 * v.tri_tag.len());
+        // An edit elsewhere keeps it; a change of the drawing hides it; going back shows it again.
+        e.invalidate();
+        assert!(e.mesh3_view(&m).is_some());
+        let mut n = m.clone();
+        n.three.as_mut().unwrap().sweep = Sweep3::Extrude { depth: 0.2 };
+        assert!(e.mesh3_view(&n).is_none() && e.msh(&n).is_err());
+        assert!(e.mesh3_view(&m).is_some() && e.msh(&m).unwrap().starts_with("$MeshFormat\n4.1"));
+        // An imported mesh stays through edits of the model, until another model is opened.
+        let text = e.msh(&m).unwrap();
+        e.import_mesh(&n, "duct.msh", &text, 1.0).unwrap();
+        e.invalidate();
+        assert!(e.mesh3_view(&n).is_some_and(|v| v.imported.as_deref() == Some("duct.msh")));
+        e.forget();
+        assert!(e.mesh3_view(&n).is_none());
+        // A 2D model has no 3D mesh to make, and says how to get one.
+        assert!(e.mesh3(&examples::channel(), "").unwrap_err().contains("Extrude or Revolve"));
+    }
+
+    #[test]
     #[ignore = "the slower examples: run in release mode, nightly and before a release"]
     fn every_example_solves_in_under_a_minute_and_conserves_mass() {
         for (id, _, _) in examples::EXAMPLES {

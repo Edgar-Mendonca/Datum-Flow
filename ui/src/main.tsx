@@ -50,7 +50,7 @@ const Status = () => {
       </Show>
       <span class="grow" />
       <Show when={out()?.has_results}><HoverValues /></Show>
-      <Show when={cursor()}>{c => <span class="muted coords">x {num(toU("len", c()[0]), 4)} · y {num(toU("len", c()[1]), 4)} {ulabel("len")}</span>}</Show>
+      <Show when={!show3d() && cursor()}>{c => <span class="muted coords">x {num(toU("len", c()[0]), 4)} · y {num(toU("len", c()[1]), 4)} {ulabel("len")}</span>}</Show>
       <button onClick={C.zoomOut} title="Zoom Out">−</button><button class="zpct" title="Fit the model in the view (F)" onClick={C.fit}>{pct()}%</button><button onClick={C.zoomIn} title="Zoom In">+</button>
     </footer>
   );
