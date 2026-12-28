@@ -130,7 +130,7 @@ export const bcText = (b: Boundary): string => {
   const k = b.kind, f = (kind: string, v: number) => fmt(kind, v);
   const nameOf = (id: number) => out()?.m.boundaries.find(x => x.id === id)?.name ?? "a missing boundary";
   switch (k.type) {
-    case "inlet": return k.profile === "formula" ? `speed by formula: ${k.formula}` : k.profile === "table" ? `speed from a table of ${(k.table ?? []).length} rows` : `${k.rate != null ? `${f("flow", k.rate)} flow rate` : `${f("speed", k.speed)} mean`}, ${k.profile === "parabolic" ? "fully developed" : "uniform"}`;
+    case "inlet": return k.profile === "formula" ? `speed by formula: ${k.formula}` : k.profile === "table" ? `speed from a table of ${(k.table ?? []).length} rows` : `${k.rate != null ? `${f("flow", k.rate)} flow rate` : `${f("speed", k.speed)} mean`}, ${k.profile === "parabolic" ? "fully developed" : k.profile === "duct" ? "developed in a duct" : "uniform"}`;
     case "outlet": return `pressure ${f("pressure", k.pressure)}`;
     case "pressure_inlet": return `pressure ${f("pressure", k.pressure)} driving the flow in`;
     case "wall": return k.u[0] || k.u[1] ? `moving at ${f("speed", k.u[0])}, ${f("speed", k.u[1])}` : "fixed, no slip";

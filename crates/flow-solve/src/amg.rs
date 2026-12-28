@@ -126,7 +126,7 @@ fn diagonal(a: &Csr) -> Vec<usize> {
 }
 
 /// The aggregate of each unknown, and how many aggregates.
-fn aggregate(a: &Csr, diag: &[usize]) -> (Vec<usize>, usize) {
+fn aggregate(a: &Csr, diag: &[usize], theta: f64) -> (Vec<usize>, usize) {
     let n = a.rows;
     let d: Vec<f64> = (0..n).map(|i| if diag[i] == usize::MAX { 0.0 } else { a.val[diag[i]].abs() }).collect();
     // Strong neighbours (symmetrised: j is strong for i if either entry is large).
@@ -136,7 +136,7 @@ fn aggregate(a: &Csr, diag: &[usize]) -> (Vec<usize>, usize) {
         for (m, k0, k1) in [(a, a.ptr[i], a.ptr[i + 1]), (&at, at.ptr[i], at.ptr[i + 1])] {
             for k in k0..k1 {
                 let j = m.col[k] as usize;
-                if j != i && m.val[k].abs() >= THETA * (d[i] * d[j]).sqrt() {
+                if j != i && m.val[k].abs() >= theta * (d[i] * d[j]).sqrt() {
                     strong[i].push(j);
                 }
             }
@@ -237,7 +237,14 @@ impl Amg {
             if diag.contains(&usize::MAX) {
                 break;
             }
-            let (agg, na) = aggregate(&cur, &diag);
+            let (mut agg, mut na) = aggregate(&cur, &diag, THETA);
+            // 0.2.12: the 27-node bricks' diffusion matrix has many couplings below the threshold
+            // (64 125 rows of the 3D duct made 31 212 aggregates, and a coarse level seven times
+            // denser than the fine one): when fewer than four rows join each aggregate, try again
+            // with a threshold an eighth as high. Plane meshes coarsen far faster and never do.
+            if 4 * na > cur.rows {
+                (agg, na) = aggregate(&cur, &diag, THETA / 8.0);
+            }
             // Coarsening has stalled: stop here and solve this level directly.
             if na as f64 > 0.8 * cur.rows as f64 {
                 break;

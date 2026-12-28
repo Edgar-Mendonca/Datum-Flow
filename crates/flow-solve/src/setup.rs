@@ -219,11 +219,11 @@ impl Setup {
                             // In a round pipe, an inlet from the axis to the wall: u = 2U (1 − (r/R)²).
                             let pipe = axi && ends.is_some_and(|(p, q)| p[1].abs() < 1e-12 * (1.0 + q[1].abs()) || q[1].abs() < 1e-12 * (1.0 + p[1].abs()));
                             let v = match (profile, at) {
-                                (Profile::Parabolic, Some(_)) if pipe => {
+                                (Profile::Parabolic | Profile::Duct, Some(_)) if pipe => {
                                     let rr = ends.map(|(p, q)| p[1].abs().max(q[1].abs())).unwrap_or(1.0).max(1e-300);
                                     mean * 2.0 * (1.0 - (x[1] / rr).powi(2)).max(0.0)
                                 }
-                                (Profile::Parabolic, Some(t)) => mean * 6.0 * t * (1.0 - t),
+                                (Profile::Parabolic | Profile::Duct, Some(t)) => mean * 6.0 * t * (1.0 - t),
                                 (Profile::Formula, Some(t)) => flow_core::params::eval_at(formula, &m.params, t, x, time).map_err(|e| format!("The formula of {} cannot be used: {e}", b.name))?,
                                 (Profile::Table, Some(t)) => table_at(table, t),
                                 _ => mean,
@@ -317,7 +317,7 @@ pub fn solids(m: &Model, mesh: &Mesh, s: &mut Setup) {
 }
 
 /// A speed from an inlet's table at `t` (0 to 1 along the edge), straight between its rows.
-fn table_at(table: &[[f64; 2]], t: f64) -> f64 {
+pub(crate) fn table_at(table: &[[f64; 2]], t: f64) -> f64 {
     match table.iter().position(|r| r[0] >= t) {
         None => table.last().map(|r| r[1]).unwrap_or(0.0),
         Some(0) => table[0][1],

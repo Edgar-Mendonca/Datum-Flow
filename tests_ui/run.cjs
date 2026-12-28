@@ -1124,7 +1124,7 @@ const shots = path.join(__dirname, "shots");
 
   // ---------- 0.2.11: 3D shapes and 3D meshes
   {
-  await openExample("Cylinder in a square duct (3D mesh)");
+  await openExample("Cylinder in a square duct, Re 20 (3D)");
   await tab("Geometry");
   check("a 3D example shows its 3D shape in the tree and the ribbon", (await text(".tree")).includes("3D shape") && await p.locator('.ribbon .rb.on:has-text("Extrude")').count() === 1);
   await tab("Mesh");
@@ -1154,7 +1154,7 @@ const shots = path.join(__dirname, "shots");
   check("element edges can be turned off", (await pix()).h !== withEdges.h);
   await p.click("[data-edges3]"); await p.click('[data-colour3="tags"]'); await p.waitForTimeout(100);
   const chk3 = (await ask("check")).ok;
-  check("a 3D model is not solved yet, and the checks say 3D solving comes in 0.2.12", chk3.some(i => i.level === "error" && i.text.includes("0.2.12")) && (await text("[data-solve3]")).includes("0.2.12"), JSON.stringify(chk3.map(i => i.text)));
+  check("a 3D model passes the checks on its 3D mesh: ready to solve in 3D (0.2.12)", chk3[0]?.level === "ok" && chk3[0].text === "Ready to solve." && !chk3.some(i => i.level === "error") && (await text("[data-solve3]")).includes("Solve › Solve"), JSON.stringify(chk3.map(i => i.text)));
   await p.click('[data-view3d] .help'); await p.waitForTimeout(150);
   check("the 3D view's ? card says how to turn, pan and zoom", (await text(".dlg")).includes("Drag to turn"));
   await p.keyboard.press("Escape"); await p.waitForTimeout(100);
@@ -1209,6 +1209,59 @@ const shots = path.join(__dirname, "shots");
   const saved = await p.evaluate(() => window.__calls.filter(c => c[0] === "save_file").pop());
   check("Export .msh saves the 3D mesh as a Gmsh file", saved?.[1].name.endsWith(".msh") && saved[1].data.startsWith("$MeshFormat\n4.1") && saved[1].data.includes("\"Base\""), JSON.stringify(saved?.[1].name));
   await shot("43-imported-brick");
+  await hear();
+  }
+
+  // ---------- 0.2.12: flow in 3D
+  {
+  await openExample("Cylinder in a square duct, Re 20 (3D)");
+  await p.click('.tree .ti:has-text("3D shape")'); await p.waitForTimeout(150);
+  check("the 3D shape's properties offer the end caps, fixed walls to start", await p.locator('[data-cap="start"]').count() === 1 && (await p.locator('[data-cap="end"] option:checked').innerText()) === "Fixed wall");
+  // A new symmetry boundary for the front cap: one edit, listed with the boundaries.
+  await p.selectOption('[data-cap="end"]', "new:symmetry"); await p.waitForTimeout(250);
+  let st3 = await state();
+  const front = st3.m.boundaries.find(b => b.id === st3.m.three.end);
+  check("an end cap takes a new symmetry boundary, named after it", front?.name === "Front" && front.kind.type === "symmetry" && !st3.m.three.start, JSON.stringify(st3.m.three));
+  const capChecks = (await ask("check")).ok;
+  check("a boundary used only by a cap is not reported as unused", !capChecks.some(i => i.text.includes("is not on any edge")), JSON.stringify(capChecks.map(i => i.text)));
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+  check("Undo gives the cap back to the fixed wall", !(await state()).m.three.end && !(await state()).m.boundaries.some(b => b.name === "Front"));
+  // A coarse 3D mesh, so the solve takes seconds.
+  await p.click(".insp .ifield:has(label:text-is('Size')) input[type=checkbox]"); await p.waitForTimeout(150);
+  await p.fill(".insp .ifield:has(label:text-is('Element size')) input", "0.12"); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
+  check("the element size typed is the 3D shape's", Math.abs((await state()).m.three.size - 0.12) < 1e-12, JSON.stringify((await state()).m.three));
+  await p.click('.tree .ti:has-text("Inlet")').catch(() => {}); await p.waitForTimeout(150);
+  check("a 3D inlet can be developed in a duct, in both directions across it", (await p.locator(".insp .ifield:has(label:text-is('Profile')) select option:checked").innerText().catch(() => "")) === "Developed in a duct (3D)", await p.locator(".insp .ifield:has(label:text-is('Profile')) select").innerText().catch(() => "no profile picker"));
+  await run("Solve"); await solved(240000);
+  const sum3 = await ask("summary");
+  check("Solve solves the 3D flow: it converges, on the 3D mesh's unknowns", sum3.ok?.converged && sum3.ok.stats.unknowns > 1000, JSON.stringify(sum3.ok?.message));
+  await p.waitForSelector("[data-legend3]", { timeout: 30000 }).catch(() => {});
+  check("after a 3D solve the 3D view shows the results, coloured by speed with its legend", await p.locator('[data-colour3="field"].on').count() === 1 && (await text("[data-legend3]")).includes("Speed"), await text(".v3leg"));
+  const px3 = await p.evaluate(() => { const c = document.querySelector("[data-view3d] canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let s = new Set(); for (let i = 0; i < d.length; i += 4 * 53) s.add(`${d[i]},${d[i + 1]},${d[i + 2]}`); return s.size; });
+  check("the faces are painted in the field's colours", px3 > 30, String(px3));
+  await shot("44-duct-3d-speed");
+  await p.selectOption("[data-field3]", "pressure"); await p.waitForTimeout(400);
+  check("the field can be changed to pressure (kept as the view's field)", (await text("[data-legend3]")).includes("Pressure") && (await state()).m.view.field === "pressure", await text("[data-legend3]"));
+  await p.selectOption("[data-cut3]", "2"); await p.waitForTimeout(500);
+  const cut = +(await p.getAttribute("[data-view3d] canvas", "data-cut"));
+  check("a plane cut at z = through the middle of the duct is drawn, coloured by the field", cut > 50 && (await text("[data-cutat]")).includes("0.205"), `${cut} ${await text("[data-cutat]")}`);
+  await p.fill("[data-cutpos]", "200"); await p.dispatchEvent("[data-cutpos]", "input"); await p.waitForTimeout(500);
+  check("the slider moves the cut", (await text("[data-cutat]")).includes("0.082"), await text("[data-cutat]"));
+  await p.selectOption("[data-cut3]", "0"); await p.waitForTimeout(500);
+  check("a cut across the duct (x =) is drawn too", +(await p.getAttribute("[data-view3d] canvas", "data-cut")) > 10);
+  await shot("45-duct-3d-cut");
+  await p.click('[data-view3d] .help'); await p.waitForTimeout(150);
+  check("the 3D view's ? card after a solve explains the results and the cut", (await text(".dlg")).includes("plane cut"), (await text(".dlg")).slice(0, 200));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(100);
+  await p.click('.side button:has-text("Values")'); await p.waitForTimeout(600);
+  const vals3 = await text(".pgview");
+  check("the Values page of a 3D solve lists drag, the probes' pressure difference and the mass balance", vals3.includes("Cylinder: drag") && vals3.includes("Pressure difference, Front of the cylinder − Back of the cylinder") && vals3.includes("Net flow over the flow in") && vals3.includes("for the whole 3D shape"), vals3.slice(0, 400));
+  const v3 = (await ask("values")).ok;
+  const net3 = v3.find(r => r.name === "Net flow over the flow in")?.value;
+  check("mass is conserved in 3D: net flow over the flow in near zero", Math.abs(net3) < 1e-9, String(net3));
+  await shot("46-duct-3d-values");
+  await p.click('.side button:has-text("Results")').catch(() => {}); await p.waitForTimeout(200);
+  check("the probes are listed with their place across the drawing (z)", (await text(".insp")).includes("0.205"), (await text(".insp")).slice(0, 300));
   await hear();
   }
 

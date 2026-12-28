@@ -5,6 +5,7 @@
 #![allow(clippy::needless_range_loop)]
 
 pub mod cases;
+pub mod flow3;
 pub mod gci;
 pub mod linear;
 pub mod meshing3;

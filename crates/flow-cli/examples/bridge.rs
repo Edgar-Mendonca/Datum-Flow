@@ -142,6 +142,8 @@ fn bridge() {
             }
             "summary" => Ok(json!(if eng.revision == doc.revision { eng.summary() } else { None })),
             "field" => eng.field(&doc.m, args["id"].as_str().unwrap_or(""), args["lines"].as_u64().unwrap_or(24) as usize).map(|v| json!(v)),
+            "field3" => eng.field3(&doc.m, args["id"].as_str().unwrap_or(""), args["axis"].as_u64().map(|a| a as usize).zip(args["at"].as_f64())).map(|v| json!(v)),
+            "probes3" => eng.probes3(&doc.m).map(|v| json!(v)),
             "field_ranges" => eng.field_ranges(&doc.m).map(|v| json!(v)),
             "paths" => eng.paths(&doc.m).map(|v| json!(v)),
             "across" => eng.across(&doc.m, args["index"].as_u64().unwrap_or(0) as usize).map(|v| json!(v)),

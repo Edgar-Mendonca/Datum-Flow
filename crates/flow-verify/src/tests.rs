@@ -258,3 +258,13 @@ fn the_thread_table_gives_the_same_answer_on_every_count() {
     }
     assert_pass(&rows);
 }
+
+#[test]
+fn flow_in_3d_meets_its_exact_answers() {
+    let rows = crate::flow3::quick();
+    for r in &rows {
+        eprintln!("FLOW3 {} | {} | ref {} result {} err {:.2e} tol {:.1e} {} | {}", r.case, r.quantity, r.reference, r.result, r.error, r.tolerance, if r.pass { "PASS" } else { "FAIL" }, r.note);
+    }
+    assert_pass(&rows);
+}
+

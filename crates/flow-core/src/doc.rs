@@ -57,6 +57,10 @@ pub enum Op {
     SetSweep { sweep: crate::params::Sweep },
     /// The 3D shape made from the drawing and its mesh settings (0.2.11), or None for a 2D model.
     SetThree { three: Option<Three> },
+    /// The boundary of an end cap of the 3D shape (0.2.12): `end` false for where the sweep
+    /// starts, true for where it ends; `boundary` an existing one, 0 for a fixed wall; with `new`,
+    /// a new boundary of that kind made for the cap (named after it).
+    SetCap { end: bool, #[serde(default)] boundary: u32, #[serde(default)] new: Option<BcKind> },
 }
 
 const UNDO_LIMIT: usize = 200;
@@ -177,6 +181,23 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
                 }
             }
             m.three = three;
+        }
+        Op::SetCap { end, boundary, new } => {
+            let Some(t) = m.three.clone() else { return Err("The model is 2D: Extrude or Revolve it first; then its end caps can be given a boundary.".into()) };
+            if t.full_turn() { return Err("A full turn has no end caps.".into()); }
+            let extrude = matches!(t.sweep, Sweep3::Extrude { .. });
+            let id = match new {
+                Some(kind) => {
+                    let name = match (end, extrude) { (false, true) => "Back", (true, true) => "Front", (false, false) => "Start of the turn", (true, false) => "End of the turn" };
+                    let id = m.next_id();
+                    edit(m, Op::SetBoundary { boundary: Boundary { id: 0, name: name.into(), edges: vec![], kind, heat: HeatBc::Insulated } })?;
+                    id
+                }
+                None if boundary == 0 || m.boundary(boundary).is_some() => boundary,
+                None => return Err("That boundary no longer exists.".into()),
+            };
+            let t = m.three.as_mut().expect("checked above");
+            if end { t.end = id } else { t.start = id }
         }
         Op::SetSweep { sweep } => {
             if sweep.values.len() > 200 { return Err("A sweep runs at most 200 values.".into()); }

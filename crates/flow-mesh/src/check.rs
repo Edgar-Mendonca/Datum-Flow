@@ -34,9 +34,24 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
         out.push(issue("error", e, "Fix the drawing in the Geometry tab.", 0));
         return out;
     }
-    // 0.2.11: a 3D shape is meshed, not solved yet.
+    // 0.2.12: a 3D shape is solved in 3D, for steady flow of a fluid of constant viscosity.
+    let caps: Vec<u32> = m.three.as_ref().filter(|t| !t.full_turn()).map(|t| vec![t.start, t.end]).unwrap_or_default();
     if m.three.is_some() {
-        out.push(issue("error", "This model is 3D (extruded or revolved): solving in 3D comes in Datum Flow 0.2.12. This release makes and checks 3D meshes only.", "To solve the 2D drawing instead, choose Geometry › 2D Only (Undo brings the 3D shape back).", 0));
+        let not_yet = |what: &str, fix: &str| issue("error", format!("{what} in 3D come in a later release."), fix, 0);
+        if m.physics.heat { out.push(not_yet("Heat and temperature", "Turn heat off (Physics › Heat) to solve the 3D flow, or choose Geometry › 2D Only.")); }
+        if m.solver.time.on { out.push(not_yet("Flows in time", "Turn time off (Solve › Time) to solve the steady 3D flow, or choose Geometry › 2D Only.")); }
+        if m.physics.axisymmetric { out.push(issue("error", "The model is axisymmetric and 3D: a 3D shape is already the whole round body.", "Turn axisymmetric off in Physics (a revolved 3D shape needs no axis condition), or choose Geometry › 2D Only.", 0)); }
+        if !m.fluid.viscosity.is_newtonian() || m.fluid.mu_follows_t { out.push(not_yet("Fluids whose viscosity changes with the shear rate or the temperature", "Use a fluid of constant viscosity (Physics › Fluid), or choose Geometry › 2D Only.")); }
+        if m.shapes.iter().any(|s| s.solid.is_some()) { out.push(not_yet("Solid parts", "Make the solid parts holes or fluid, or choose Geometry › 2D Only.")); }
+        if m.boundaries.iter().any(|b| !b.edges.is_empty() && matches!(b.kind, BcKind::Periodic { .. })) { out.push(not_yet("Periodic boundaries", "Use an inlet and an outlet instead, or choose Geometry › 2D Only.")); }
+        if m.solver.supg { out.push(issue("warning", "Streamline stabilisation is for 2D models: it is left off in 3D.", "Untick it under Solver settings, or leave it: the model solves without it.", 0)); }
+        for b in m.boundaries.iter().filter(|b| caps.contains(&b.id)) {
+            if let BcKind::Inlet { profile, .. } = &b.kind {
+                if *profile != Profile::Uniform {
+                    out.push(issue("error", format!("Inlet \"{}\" is on an end cap of the 3D shape, where only a uniform speed can be given.", b.name), "Give it a uniform profile (the other profiles run along a 2D edge).", b.id));
+                }
+            }
+        }
     }
     // Edges without a boundary.
     let free: Vec<EdgeRef> = match mesh {
@@ -54,7 +69,7 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
         out.push(issue("error", format!("{} {} no boundary: {}{more}.", free.len(), if free.len() == 1 { "edge has" } else { "edges have" }, names.join(", ")),
             "Click each edge and say what it is (inlet, outlet, wall or symmetry), or use Physics › Wall the Rest.", 0));
     }
-    let used = |b: &&Boundary| !b.edges.is_empty();
+    let used = |b: &&Boundary| !b.edges.is_empty() || caps.contains(&b.id);
     let inlets: Vec<&Boundary> = m.boundaries.iter().filter(used).filter(|b| matches!(b.kind, BcKind::Inlet { .. })).collect();
     let outlets: Vec<&Boundary> = m.boundaries.iter().filter(used).filter(|b| matches!(b.kind, BcKind::Outlet { .. } | BcKind::PressureInlet { .. })).collect();
     if !inlets.is_empty() && outlets.is_empty() {
@@ -103,7 +118,7 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
             }
         }
     }
-    for b in m.boundaries.iter().filter(|b| b.edges.is_empty()) {
+    for b in m.boundaries.iter().filter(|b| b.edges.is_empty() && !caps.contains(&b.id)) {
         out.push(issue("warning", format!("\"{}\" is not on any edge.", b.name), "Pick its edges in the view, or delete it.", b.id));
     }
     for b in m.boundaries.iter().filter(used) {
@@ -124,7 +139,7 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
                         }
                     }
                 }
-                if *profile == Profile::Parabolic && !(b.edges.len() == 1 && shapes[0].is_some_and(|s| s.geom.straight(b.edges[0].edge as usize))) {
+                if matches!(profile, Profile::Parabolic | Profile::Duct) && !(b.edges.len() == 1 && shapes[0].is_some_and(|s| s.geom.straight(b.edges[0].edge as usize))) {
                     out.push(issue("error", format!("Inlet \"{}\" has a fully developed profile but is not one straight edge.", b.name), "Use one straight edge for it, or choose a uniform profile.", b.id));
                 }
                 if m.physics.heat && !matches!(b.heat, HeatBc::Temperature { .. }) {
@@ -213,8 +228,12 @@ mod tests {
             let m = example(id).unwrap();
             let g = crate::mesh(&m).unwrap();
             if m.three.is_some() {
-                // A 3D model is refused, saying 3D solving comes in 0.2.12.
-                assert!(check(&m, Some(&g)).iter().any(|i| i.level == "error" && i.text.contains("0.2.12")), "{title}");
+                // A 3D model (0.2.12) is checked without the 2D mesh; the engine adds its 3D mesh's checks.
+                let c = check(&m, None);
+                assert!(c[0].level == "ok" && c.iter().all(|i| i.level != "error"), "{title}: {c:?}");
+                let mut h = m.clone();
+                h.physics.heat = true;
+                assert!(check(&h, None).iter().any(|i| i.level == "error" && i.text.contains("in 3D come in a later release")), "{title}");
                 continue;
             }
             let c = check(&m, Some(&g));

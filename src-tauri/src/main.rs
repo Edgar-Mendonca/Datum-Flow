@@ -488,6 +488,21 @@ async fn field(st: State<'_, St>, id: String, lines: Option<usize>) -> R<flow_cl
     guard(|| a.engine.field(&a.doc.m, &id, lines.unwrap_or(24)))
 }
 
+/// A field of the 3D solution (0.2.12): on the 3D view's surface, and on the plane axis = at
+/// (axis 0 x, 1 y, 2 z) when given.
+#[tauri::command]
+async fn field3(st: State<'_, St>, id: String, axis: Option<usize>, at: Option<f64>) -> R<flow_cli::three::Field3> {
+    let a = st.lock();
+    guard(|| a.engine.field3(&a.doc.m, &id, axis.zip(at)))
+}
+
+/// The probes of a 3D solution (0.2.12).
+#[tauri::command]
+fn probes3(st: State<St>) -> R<Vec<(String, flow_post::three::Sample3)>> {
+    let a = st.lock();
+    guard(|| a.engine.probes3(&a.doc.m))
+}
+
 /// The smallest and largest value of every field (the results tree).
 #[tauri::command]
 async fn field_ranges(st: State<'_, St>) -> R<Vec<flow_cli::engine::FieldRange>> {
@@ -955,7 +970,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, mesh3, mesh3_view, import_mesh, clear_mesh3, check, solve_start, solve_stop, targets, sweep_start, sweep_table, adapt_start, summary, field, field_ranges,
+            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, mesh3, mesh3_view, import_mesh, clear_mesh3, check, solve_start, solve_stop, targets, sweep_start, sweep_table, adapt_start, summary, field, field3, probes3, field_ranges,
             paths, across, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update, guide, show_frame, frames_target, save_frame
         ])
         .run(tauri::generate_context!())

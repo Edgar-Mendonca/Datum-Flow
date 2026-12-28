@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.12 — (unreleased)
+
+3D flow and the first 3D cases.
+
+- **Solving in 3D.** A 3D model (extruded or revolved) is now solved in 3D: steady, incompressible flow of a fluid of constant viscosity, with Taylor–Hood elements on 27-node bricks (quadratic velocity, linear pressure on the corners) or 10-node tetrahedra, Picard then Newton as in 2D. Solve meshes the 3D shape first if there is no 3D mesh. Small models are solved directly; larger ones with the iterative solver, on every core, and the answer does not depend on how many.
+- **Boundaries in 3D.** Each face swept from an edge of the drawing takes that edge's boundary. The two end caps are fixed walls unless you give them a boundary (the 3D shape's properties › End caps: any of the model's boundaries, or a new symmetry, outlet, inlet or moving wall). The surfaces of an imported mesh take the boundary with the same name. A new inlet profile, Developed in a duct, gives the flow developed across both directions of a rectangular duct.
+- **Results in 3D.** After a 3D solve the 3D view colours its faces by speed, pressure or a velocity component, with a legend, and can show a plane cut through the flow at x, y or z = a value you move with a slider. The Values page lists every boundary's flow rate and mean pressure, the force, drag and lift on walls, the probes' pressure and speed (probes now have a z) and the pressure difference between the first two, and the mass balance.
+- **The checks know 3D.** Heat, flow in time, solid parts, periodic boundaries and fluids whose viscosity changes are not solved in 3D yet: the checks say so plainly. Symmetry faces in 3D must face along x, y or z.
+- **The 3D benchmark.** The duct example is now the 3D cylinder benchmark (3D-1Z of Schäfer & Turek 1996), ready to solve: its inflow developed in both directions, probes at the benchmark's two pressure points.
+- **Verification.** New rows: a quadratic 3D flow and plane Poiseuille flow through the model, exact on bricks and tetrahedra; flow in a square duct against its series solution, converging at the elements' order; the discrete inf–sup constant of both element pairs on a sequence of meshes (no spurious pressure modes); the 3D assembly on four threads, bit for bit the serial one; mass conservation and the boundary conditions in 3D; the 3D cylinder 3D-1Z against John (2002) and within the 1996 intervals; the 1 × 1 × 2 lid-driven cavity at Re 1000 against Guermond & Minev (2012).
+- **Not kept in the file.** 3D results, like the 3D mesh, are kept while the model is open: solve again after opening it.
+
 ## 0.2.11 — 2026-12-28
 
 3D meshing, from Datum Mesh.

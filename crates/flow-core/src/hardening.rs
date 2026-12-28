@@ -82,7 +82,7 @@ fn random_op(r: &mut Rng, m: &Model) -> Op {
         15 => Op::SetMesh { mesh: MeshSettings { size: h(r), wall: h(r), corner: h(r), wake: h(r), growth: h(r), min_angle: h(r), refine: vec![Refine { at: Target::Point { x: h(r), y: h(r) }, size: h(r) }], layers: Layers { count: r.pick(4) as u32, first: h(r), growth: h(r) }, adapted: vec![], adapt: Default::default() } },
         16 => Op::SetSolver { solver: SolverSettings { max_iter: r.pick(3) as u32 * 1_000_000, tol: h(r), picard: r.next() as u32, grad_div: h(r), ..Default::default() } },
         17 => Op::SetMonitors { monitors: vec![Monitor { name: "m".into(), kind: MonitorKind::PressureDrop { from: bid, to: r.pick(9) as u32 } }, Monitor { name: "s".into(), kind: MonitorKind::Speed { x: h(r), y: h(r) } }] },
-        18 => Op::SetProbes { probes: vec![Probe { name: "p".into(), x: h(r), y: h(r) }] },
+        18 => Op::SetProbes { probes: vec![Probe { name: "p".into(), x: h(r), y: h(r), z: 0.0 }] },
         _ => Op::SetLines { lines: vec![Line { name: "l".into(), a: [h(r), h(r)], b: [h(r), h(r)], n: r.next() as u32 }] },
     }
 }
@@ -227,7 +227,7 @@ fn hostile_models_are_made_safe_on_loading() {
         mesh: MeshSettings { size: bad, wall: 0.0, corner: 9.0, wake: bad, growth: 0.0, min_angle: 89.0, refine: vec![Refine { at: Target::Point { x: bad, y: 0.0 }, size: 1.0 }, Refine { at: Target::Point { x: 0.0, y: 0.0 }, size: -1.0 }], layers: Layers { count: 99, first: bad, growth: 0.0 }, adapted: vec![[bad, 0.0, 1.0]], adapt: Adapt { monitor: String::new(), tol: bad, cycles: 0, max_elements: 0 } },
         solver: SolverSettings { max_iter: 0, tol: 0.0, picard: u32::MAX, grad_div: bad, ..Default::default() },
         monitors: vec![Monitor { name: "x".into(), kind: MonitorKind::Drag { boundary: 99 } }],
-        probes: vec![Probe { name: "p".into(), x: bad, y: 0.0 }],
+        probes: vec![Probe { name: "p".into(), x: bad, y: 0.0, z: 0.0 }],
         lines: vec![Line { n: 0, ..Default::default() }, Line { a: [bad, 0.0], ..Default::default() }],
         view: View { ranges: [("speed".to_string(), [1.0, 0.0]), ("pressure".to_string(), [bad, 1.0]), ("u".to_string(), [0.0, 2.0])].into_iter().collect(), ..Default::default() },
         ..Default::default()

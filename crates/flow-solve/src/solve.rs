@@ -300,25 +300,30 @@ pub(crate) fn prepare_with<'a>(mesh: &'a Mesh, s: &Setup, idle: bool) -> Result<
 /// Tell the linear solver which unknown each row of the run's systems is.
 pub(crate) fn describe(run: &Run, solver: &mut dyn LinearSolver) {
     let mass = mass_diagonal(run.mesh, &run.s, run.d, &run.fr);
-    solver.structure(&Blocks { block: &run.fr.block, mass: &mass, nnz: run.jac.nnz() });
+    solver.structure(&Blocks { block: &run.fr.block, mass: &mass, nnz: run.jac.nnz(), three: false });
 }
 
 /// Say in the stats and the message which linear solver was used and what it took.
 pub(crate) fn linear_note(out: &mut Solved, solver: &dyn LinearSolver) {
+    note_linear(&mut out.message, &mut out.stats, solver);
+}
+
+/// The same for any solve's message and stats (2D or 3D).
+pub(crate) fn note_linear(message: &mut String, stats: &mut Stats, solver: &dyn LinearSolver) {
     let r = solver.report();
     let threads = rayon::current_num_threads();
-    out.stats.threads = threads as u32;
-    out.stats.linear_solver = solver.name();
-    out.stats.linear_iterations = r.iterations;
-    out.stats.linear_solves = r.solves;
+    stats.threads = threads as u32;
+    stats.linear_solver = solver.name();
+    stats.linear_iterations = r.iterations;
+    stats.linear_solves = r.solves;
     if r.solves > 0 {
         let each = r.iterations as f64 / r.solves as f64;
-        out.message.push_str(&format!(" Linear solver: GMRES, {} iteration{} over {} system{} (about {:.0} each).", r.iterations, if r.iterations == 1 { "" } else { "s" }, r.solves, if r.solves == 1 { "" } else { "s" }, each));
+        message.push_str(&format!(" Linear solver: GMRES, {} iteration{} over {} system{} (about {:.0} each).", r.iterations, if r.iterations == 1 { "" } else { "s" }, r.solves, if r.solves == 1 { "" } else { "s" }, each));
     }
     if r.fallbacks > 0 {
-        out.message.push_str(&format!(" GMRES did not converge for {} system{}; the direct solver solved {} instead.", r.fallbacks, if r.fallbacks == 1 { "" } else { "s" }, if r.fallbacks == 1 { "it" } else { "them" }));
+        message.push_str(&format!(" GMRES did not converge for {} system{}; the direct solver solved {} instead.", r.fallbacks, if r.fallbacks == 1 { "" } else { "s" }, if r.fallbacks == 1 { "it" } else { "them" }));
     }
-    out.message.push_str(&format!(" Solved on {threads} thread{}.", if threads == 1 { "" } else { "s" }));
+    message.push_str(&format!(" Solved on {threads} thread{}.", if threads == 1 { "" } else { "s" }));
 }
 
 /// Solve the problem on the mesh. `start` continues from an earlier answer (resume, or a nearby

@@ -98,3 +98,20 @@ Definitions confirmed: Pe = 2aV/α (full width), ξ = X/(Pe₁a₁), Δ_w = δ_w
 **Cylinder 3D (original Schäfer & Turek 1996, Tables 7 and 9).** 3D-1Z (Re 20): c_D 6.05–6.25, c_L 0.008–0.010, ΔP 0.165–0.175. 3D-2Z (Re 100): c_D,max 3.29–3.31, c_L,max −0.011 to −0.008, St 0.29–0.35; no ΔP given. John (2002), Table III (original): extrapolated c_D 6.1853329 (the text uses 6.1853267), c_L 9.4009839e−3, Δp_ref 1.70826996e−1 (at least three digits asserted). Bayraktar et al. (2012) transient values are case 3D-3Z, not 3D-2Z.
 
 **3D lid-driven cavity (original Guermond & Minev 2012, Table II, p. 863).** A 1 × 1 × 2 box (not a cube), Re 1000: centre-line profiles, their own computation and Albensoeder & Kuhlmann (2005) as quoted (secondary). The original cube tables (Ku, Hirsh & Taylor 1987; Albensoeder & Kuhlmann 2005) were not obtained.
+
+## In use from 0.2.12 (3D flow)
+
+How each 3D reference was confirmed, as the user's research of 2026-12-28 records it (the papers were read by that research, not by this program's author; "original" below means the research read the paper itself):
+
+| Source | Values | Confirmed | Rows |
+| --- | --- | --- | --- |
+| Schäfer & Turek (1996), §§2.1, 2.3, Fig. 3, Table 7 | 3D-1Z geometry and inflow U = 16 Um y z (H − y)(H − z)/H⁴, Um = 0.45 m/s, Ū = 4Um/9 = 0.2 m/s; intervals c_D 6.05–6.25, c_L 0.008–0.010, ΔP 0.165–0.175 Pa between (0.45, 0.20, 0.205) and (0.55, 0.20, 0.205) | original paper | 3D-1Z "within the 1996 interval" rows; the inlet row |
+| John (2002), Table III p. 787, §5 pp. 787–788 | c_D 6.1853329 (extrapolated; the text takes 6.1853267), c_L 9.4009839e−3 (extrapolated), Δp_ref 1.70826996e−1 Pa (the mean of his Q2/P1disc level 4 and Q3/P2disc level 3; at least three digits asserted) | original paper | 3D-1Z coefficient rows |
+| Guermond & Minev (2012), Table II p. 863, §3.2 | The 1 × 1 × 2 cavity at Re 1000, lid x = 1 moving in +y: v(x) on y = 1/2, z = 1 and u(y) on x = 1/2, z = 1, their own "Present" values (400 × 400 × 800 grid, to t = 250) | original paper | 3D cavity rows |
+| Albensoeder & Kuhlmann (2005), as quoted in Guermond & Minev (2012), Table II | The same profiles | secondary (quoted) | in the cavity rows' notes only |
+| Boffi, Brezzi & Fortin (2008), eq. (20), Theorem 8.2, Remark 8.3; Šístek et al. (2011), §5.2 | The inf–sup condition behind the diagnostic; P2–P1 stable with an inner vertex per tetrahedron; full Q2–Q1 bricks (not 20-node serendipity) for closed boxes | original (the research) | inf–sup rows |
+| White (2006), *Viscous Fluid Flow*, 3rd ed., eqs. (3-47), (3-48) | The series for fully developed flow in a rectangular duct | keyed from the textbook's formulas, checked by their wide-duct limit; not against a printed table | square-duct rows |
+
+**A sign to check against the paper.** As transcribed, Table II's u column has the opposite sign to the flow of a lid at x = 1 moving in +y: such a lid pushes fluid up the wall x = 1, so it must cross x = 1/2 near y = 1 towards −x (u < 0), while the table gives u = +0.47 at y = 0.9063. Datum Flow's computed u has the table's magnitudes with the opposite sign everywhere along the line, so the rows compare with the table's u sign changed and say so. Whether the paper's u is the mirror-image flow's, or the transcription changed a sign, is to be checked against the paper's p. 863.
+
+**Not in use yet:** 3D-2Z (Table 9: c_D,max, c_L,max, St; no ΔP) and Guermond & Minev's start-up profiles (Tables III–X) need flow in time in 3D. The unit-cube cavity tables (Ku, Hirsh & Taylor 1987; Albensoeder & Kuhlmann 2005) were not obtained.

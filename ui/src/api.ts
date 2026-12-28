@@ -20,7 +20,7 @@ export interface EdgeRef { shape: number; edge: number }
 export type Viscosity = { type: "newtonian" } | { type: "power_law"; k: number; n: number } | { type: "carreau"; mu0: number; mu_inf: number; lambda: number; n: number };
 export interface Fluid { preset: string; name: string; at: number; rho: number; mu: number; k: number; cp: number; beta: number; source: string; viscosity?: Viscosity; mu_follows_t?: boolean }
 export interface Physics { heat: boolean; buoyancy: boolean; gravity: Pt; t_ref: number; length: number; depth: number; axisymmetric?: boolean }
-export type Profile = "uniform" | "parabolic" | "formula" | "table";
+export type Profile = "uniform" | "parabolic" | "duct" | "formula" | "table";
 /** An inlet gives a mean speed, or a flow rate when `rate` is set; a formula (in s, x, y and the
  *  parameters) or a table of [s, speed] gives the speed across it for those profiles. */
 export type Inlet = { type: "inlet"; speed: number; profile: Profile; rate?: number | null; formula?: string; table?: Pt[] };
@@ -41,7 +41,7 @@ export type MonitorKind =
   | { type: "drag" | "lift" | "flow_rate" | "mean_temperature" | "heat_flow" | "nusselt"; boundary: number }
   | { type: "pressure_drop"; from: number; to: number } | { type: "speed" | "temperature"; x: number; y: number } | { type: "heat_stored" };
 export interface Monitor { name: string; kind: MonitorKind }
-export interface Probe { name: string; x: number; y: number }
+export interface Probe { name: string; x: number; y: number; z?: number }
 export interface Line { name: string; a: Pt; b: Pt; n: number }
 /** A field worked out by a formula over the solved fields (`kind` a unit kind, "" a plain number). */
 export interface FieldFormula { name: string; expr: string; kind: string }
@@ -55,7 +55,11 @@ export interface Model {
 }
 /** How the drawing becomes a 3D shape (0.2.11): lengths m, angles radians (crates/flow-core/src/model.rs Three). */
 export type Sweep3 = { type: "extrude"; depth: number } | { type: "revolve"; axis: "x" | "y"; at: number; angle: number };
-export interface Three { sweep: Sweep3; elements: "auto" | "bricks" | "tets"; mesher: "own" | "gmsh"; size: number; layers: number }
+export interface Three { sweep: Sweep3; elements: "auto" | "bricks" | "tets"; mesher: "own" | "gmsh"; size: number; layers: number; start?: number; end?: number }
+/** A field of a 3D solution (0.2.12, crates/flow-cli/src/three.rs Field3): a value at every node of the 3D view's surface,
+ *  and a plane cut through the flow (three points of x y z per triangle, a value per point). */
+export interface Slice3 { points: number[]; values: number[] }
+export interface Field3 { id: string; name: string; kind: string; surface: number[]; slice: Slice3 | null; min: number; max: number }
 /** One metric of the 3D quality report. */
 export interface Metric3 { key: string; name: string; definition: string; min: number; max: number; mean: number; edges: number[]; counts: number[]; worst: number }
 export interface Report3 {
@@ -95,7 +99,7 @@ export type Op =
   | { op: "set_fluid"; fluid: Fluid } | { op: "set_physics"; physics: Physics } | { op: "set_boundary"; boundary: Boundary } | { op: "remove_boundary"; id: number } | { op: "wall_the_rest" }
   | { op: "set_mesh"; mesh: MeshSettings } | { op: "set_solver"; solver: SolverSettings } | { op: "set_monitors"; monitors: Monitor[] } | { op: "set_probes"; probes: Probe[] }
   | { op: "set_lines"; lines: Line[] } | { op: "set_formulas"; formulas: FieldFormula[] } | { op: "set_seeds"; seeds: Seed[] } | { op: "set_view"; view: View } | { op: "replace"; model: Model }
-  | { op: "set_params"; params: Param[]; uses: Use[] } | { op: "set_sweep"; sweep: Sweep } | { op: "set_three"; three: Three | null };
+  | { op: "set_params"; params: Param[]; uses: Use[] } | { op: "set_sweep"; sweep: Sweep } | { op: "set_three"; three: Three | null } | { op: "set_cap"; end: boolean; boundary?: number; new?: Boundary["kind"] | null };
 export interface Options { autosave: number; beta: boolean; theme: string; openLast: boolean; units: "SI" | "US"; snap: boolean; grid: boolean; map: string; paper: string; landscape: boolean; company: string; keepResults: boolean; gmsh?: string }
 
 /** A number typed by a person: "−" and "," are understood ("1,5" is 1.5, "1,200" is 1200); empty

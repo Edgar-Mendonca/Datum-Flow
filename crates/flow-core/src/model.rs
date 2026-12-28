@@ -414,6 +414,10 @@ pub enum Profile {
     Formula,
     /// The speed across the edge from a table (`Inlet::table`).
     Table,
+    /// 3D (0.2.12): developed in a rectangular duct, a parabola across the edge times a parabola
+    /// through the depth, 36 U s (1 − s) f (1 − f) with the given mean U (the 3D cylinder
+    /// benchmark's inflow); in 2D, the same as `Parabolic`.
+    Duct,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -723,7 +727,11 @@ pub struct Probe {
     pub name: String,
     pub x: f64,
     pub y: f64,
+    /// Across the drawing's plane, for 3D models (0.2.12); left out of the file while 0.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub z: f64,
 }
+fn is_zero_f64(v: &f64) -> bool { *v == 0.0 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -868,10 +876,16 @@ pub struct Three {
     /// Elements through the depth or round the turn; 0 = from the size.
     #[serde(default)]
     pub layers: u32,
+    /// The boundaries of the end caps (0.2.12): where the sweep starts (the drawing's own plane)
+    /// and where it ends, by id; 0 = a fixed wall. Left out of the file while 0.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub start: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub end: u32,
 }
 impl Default for Three {
     fn default() -> Self {
-        Three { sweep: Sweep3::Extrude { depth: 0.1 }, elements: Elements3::Auto, mesher: Mesher3::Own, size: 0.0, layers: 0 }
+        Three { sweep: Sweep3::Extrude { depth: 0.1 }, elements: Elements3::Auto, mesher: Mesher3::Own, size: 0.0, layers: 0, start: 0, end: 0 }
     }
 }
 /// The most layers a 3D sweep may have.
@@ -1217,7 +1231,7 @@ impl Model {
         if self.monitors.len() != before {
             notes.push("Monitors of boundaries that no longer exist were removed.".into());
         }
-        self.probes.retain(|p| p.x.is_finite() && p.y.is_finite());
+        self.probes.retain(|p| p.x.is_finite() && p.y.is_finite() && p.z.is_finite());
         self.lines.retain(|l| l.a.iter().chain(l.b.iter()).all(|v| v.is_finite()));
         for l in &mut self.lines { l.n = l.n.clamp(2, 5000); }
         self.seeds.retain(|l| l.a.iter().chain(l.b.iter()).all(|v| v.is_finite()));
@@ -1260,6 +1274,13 @@ impl Model {
         if self.three.as_ref().is_some_and(|t| t.problem().is_some()) {
             self.three = None;
             notes.push("The 3D shape's settings could not be used, so the model was read as 2D.".into());
+        }
+        // An end cap whose boundary is gone is a fixed wall again.
+        let ids: Vec<u32> = self.boundaries.iter().map(|b| b.id).collect();
+        if let Some(t) = self.three.as_mut() {
+            for cap in [&mut t.start, &mut t.end] {
+                if !ids.contains(cap) { *cap = 0; }
+            }
         }
         self.sweep.values.retain(|x| x.is_finite());
         self.sweep.values.truncate(200);

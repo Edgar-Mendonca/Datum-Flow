@@ -59,6 +59,9 @@ impl Default for Options {
 
 /// Unknowns above which Auto chooses the iterative solver.
 pub const AUTO_THRESHOLD: usize = 300_000;
+/// The same in 3D (0.2.12): measured on the 3D duct, the iterative solver was slower at 23 579
+/// unknowns (29 s against 15 s) but faster at 34 463 (47 s against 68 s, and 0.58 GB against 4.9).
+pub const AUTO_THRESHOLD3: usize = 30_000;
 /// Unknowns up to which a system the iterative solver could not solve is solved directly instead,
 /// when the direct factors' estimated memory also fits (`direct_fits`).
 pub const DIRECT_MAX: usize = 600_000;
@@ -72,6 +75,14 @@ pub const DIRECT_SHARE: f64 = 0.6;
 /// grid), so no fixed number of bytes per unknown holds.
 pub fn direct_bytes(nnz: usize) -> f64 {
     2.16e9 * (nnz as f64 / 3.53e6).powf(1.3)
+}
+
+/// The same for a 3D system (0.2.12), whose factors fill far faster: 1.37 GB measured at 3.86
+/// million nonzeros (the 3D duct, 23 579 unknowns), and more than 11.5 GB at 12.1 million (68 094
+/// unknowns: the factorisation could not allocate under that limit), so at least as nnz^1.86;
+/// taken as nnz², which says 13.5 GB there.
+pub fn direct_bytes3(nnz: usize) -> f64 {
+    1.37e9 * (nnz as f64 / 3.86e6).powi(2)
 }
 
 /// The memory this process may still take (bytes): the operating system's available memory, and
@@ -110,10 +121,11 @@ pub fn available_bytes() -> Option<f64> {
 /// Whether the direct solver's factors of a matrix with `nnz` nonzeros should fit: their
 /// estimate within `DIRECT_SHARE` of the memory available (true when that cannot be read).
 pub fn direct_fits(nnz: usize) -> bool {
-    fits(nnz, available_bytes())
+    fits(nnz, available_bytes(), false)
 }
-fn fits(nnz: usize, available: Option<f64>) -> bool {
-    available.map(|a| direct_bytes(nnz) <= DIRECT_SHARE * a).unwrap_or(true)
+fn fits(nnz: usize, available: Option<f64>, three: bool) -> bool {
+    let need = if three { direct_bytes3(nnz) } else { direct_bytes(nnz) };
+    available.map(|a| need <= DIRECT_SHARE * a).unwrap_or(true)
 }
 
 /// The approximation of the Schur complement's inverse.
@@ -358,6 +370,8 @@ pub struct Iterative {
     mat: Option<(Csr, Vec<f64>, Pre)>,
     report: LinearReport,
     direct: Option<SparseLu>,
+    /// The systems are of a 3D model (their direct factors' memory is estimated as such).
+    three: bool,
     /// How the last solve ended.
     pub last: Krylov,
 }
@@ -439,6 +453,7 @@ impl LinearSolver for Iterative {
     fn structure(&mut self, b: &Blocks) {
         self.block = b.block.to_vec();
         self.mass = b.mass.to_vec();
+        self.three = b.three;
     }
     fn wants_pressure(&self) -> bool {
         true
@@ -465,7 +480,7 @@ impl LinearSolver for Iterative {
         // the system is small enough for the direct factors to fit.
         self.report.failed += 1;
         let why = match built { Err(e) => e, Ok(()) => format!("GMRES reached {:.1e} of the right-hand side in {} iterations", self.last.relative, self.last.iterations) };
-        if a.n <= self.opt.fallback_max && direct_fits(a.nnz()) {
+        if a.n <= self.opt.fallback_max && fits(a.nnz(), available_bytes(), self.three) {
             self.report.fallbacks += 1;
             let lu = self.direct.get_or_insert_with(SparseLu::default);
             let x = lu.solve(a, b)?;
@@ -473,7 +488,7 @@ impl LinearSolver for Iterative {
             self.mat = None;
             return Ok(x);
         }
-        Err(format!("the iterative linear solver did not converge ({why}), and with {} unknowns the model is too large to solve directly instead (its factors would need about {:.1} GB)", a.n, direct_bytes(a.nnz()) / 1e9))
+        Err(format!("the iterative linear solver did not converge ({why}), and with {} unknowns the model is too large to solve directly instead (its factors would need about {:.1} GB)", a.n, if self.three { direct_bytes3(a.nnz()) } else { direct_bytes(a.nnz()) } / 1e9))
     }
     fn again(&mut self, b: &[f64]) -> Option<Vec<f64>> {
         if self.mat.is_none() {
@@ -501,11 +516,13 @@ pub struct Auto {
     chosen: Option<(usize, usize, bool)>,
     /// The memory available (bytes), when not the system's (tests).
     pub available: Option<f64>,
+    /// The systems are of a 3D model (0.2.12).
+    three: bool,
 }
 
 impl Auto {
     pub fn new(choice: Choice) -> Auto {
-        Auto { choice, threshold: AUTO_THRESHOLD, direct: SparseLu::default(), iterative: Iterative::default(), using: false, chosen: None, available: None }
+        Auto { choice, threshold: AUTO_THRESHOLD, direct: SparseLu::default(), iterative: Iterative::default(), using: false, chosen: None, available: None, three: false }
     }
     /// Whether a system of `n` unknowns and `nnz` nonzeros goes to the iterative solver.
     pub fn wants_iterative(&mut self, n: usize, nnz: usize) -> bool {
@@ -520,7 +537,8 @@ impl Auto {
                 }
                 // nnz = 0: not known yet (told only the rows); about 29 nonzeros per unknown.
                 let nz = if nnz > 0 { nnz } else { 29 * n };
-                let it = n > self.threshold || !fits(nz, self.available.or_else(available_bytes));
+                let threshold = if self.three { self.threshold.min(AUTO_THRESHOLD3) } else { self.threshold };
+                let it = n > threshold || !fits(nz, self.available.or_else(available_bytes), self.three);
                 if nnz > 0 {
                     self.chosen = Some((n, nnz, it));
                 }
@@ -535,6 +553,7 @@ impl LinearSolver for Auto {
         if self.using { self.iterative.name() } else { self.direct.name() }
     }
     fn structure(&mut self, b: &Blocks) {
+        self.three = b.three;
         self.using = self.wants_iterative(b.block.len(), b.nnz);
         self.iterative.structure(b);
     }
@@ -629,7 +648,7 @@ mod tests {
             let want = SparseLu::default().solve(&sys.a, &sys.b).unwrap();
             for pcd in [true, false] {
                 let mut it = Iterative::new(Options { rtol: 1e-12, ..Default::default() });
-                it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
+                it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz(), three: false });
                 if pcd {
                     it.pressure(sys.ops.clone());
                 }
@@ -652,7 +671,7 @@ mod tests {
             let sys = system_on(24, true, newton, false, false, false);
             let want = SparseLu::default().solve(&sys.a, &sys.b).unwrap();
             let mut it = Iterative::new(Options { rtol: 1e-12, ..Default::default() });
-            it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
+            it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz(), three: false });
             it.pressure(sys.ops.clone());
             let x = it.solve(&sys.a, &sys.b).unwrap();
             let Some((_, _, Pre::Saddle(sp))) = &it.mat else { panic!() };
@@ -668,7 +687,7 @@ mod tests {
         // pressure part must be −S̃⁻¹ v_p with S̃ positive: v_p · z_p < 0.
         let sys = system(true, false, false, false, false);
         let mut it = Iterative::new(Options::default());
-        it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
+        it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz(), three: false });
         it.pressure(sys.ops.clone());
         it.build(&sys.a).unwrap();
         let Some((_, _, Pre::Saddle(sp))) = &it.mat else { panic!("a saddle-point preconditioner") };
@@ -707,18 +726,18 @@ mod tests {
     fn auto_stays_direct_for_small_models_and_falls_back_when_gmres_fails() {
         let sys = system(false, true, false, false, false);
         let mut auto = Auto::new(Choice::Auto);
-        auto.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
+        auto.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz(), three: false });
         assert!(!auto.wants_pressure() && auto.name() == "sparse direct LU");
         let want = auto.solve(&sys.a, &sys.b).unwrap();
         assert_eq!(auto.report(), LinearReport::default());
         // Iterative, with too few iterations allowed: the direct solver steps in, and says so.
         let mut it = Iterative::new(Options { max_iter: 2, ..Default::default() });
-        it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
+        it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz(), three: false });
         let x = it.solve(&sys.a, &sys.b).unwrap();
         assert!(agree(&x, &want) < 1e-12 && it.report().fallbacks == 1 && it.report().failed == 1);
         // Too large to fall back: an error in words.
         let mut it = Iterative::new(Options { max_iter: 2, fallback_max: 10, ..Default::default() });
-        it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
+        it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz(), three: false });
         let e = it.solve(&sys.a, &sys.b).unwrap_err();
         assert!(e.contains("did not converge") && e.contains("too large"), "{e}");
     }

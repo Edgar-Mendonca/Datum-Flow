@@ -69,6 +69,8 @@ pub struct Blocks<'a> {
     pub mass: &'a [f64],
     /// Nonzeros of the systems' matrices (0.2.10; 0 when not known).
     pub nnz: usize,
+    /// The systems are of a 3D model (0.2.12): their direct factors fill far faster.
+    pub three: bool,
 }
 
 /// The pressure convection–diffusion operators for the Schur complement of the iterative solver's

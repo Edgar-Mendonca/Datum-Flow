@@ -17,6 +17,8 @@ export interface TimeRow { step: number; t: number; dt: number; iters: number; e
 export interface Summary { converged: boolean; stopped: boolean; message: string; advice: string[]; stats: { unknowns: number; nonzeros: number; seconds: number; linear_solver: string; steps: number; linear_iterations?: number; linear_solves?: number }; history: ResRow[]; monitor_names: string[]; monitor_kinds: string[]; monitors: number[][]; times?: TimeRow[]; t?: number | null; frames?: number[] }
 export interface Issue { level: "error" | "warning" | "ok"; text: string; fix: string; boundary: number }
 export interface Sample { x: number; y: number; u: number; v: number; speed: number; pressure: number; temperature: number | null; vorticity: number; inside: boolean }
+/** A point of a 3D solution (crates/flow-post/src/three.rs Sample3). */
+export interface Sample3 { x: number; y: number; z: number; u: number; v: number; w: number; speed: number; pressure: number; inside: boolean }
 export interface ValueRow { group: string; name: string; value: number; kind: string; note: string }
 export interface Check { tier: number; case: string; quantity: string; reference: number; result: number; error: number; tolerance: number; absolute: boolean; pass: boolean; source: string; confirmed: string; note: string; steps: [number, number][] }
 /** One particle's path: x, y and time (s) at about two points per element, and how it ended. */
@@ -65,7 +67,7 @@ export const [lineStart, setLineStart] = createSignal<Pt | null>(null);
 export const [lineEnd, setLineEnd] = createSignal<Pt | null>(null);
 
 /** Hooks the dialogs register (they live in simui.tsx, which imports this file). */
-export const ui: { advice?: (s: Summary) => void; refused?: (i: Issue) => void; linePlot?: (index: number) => void } = {};
+export const ui: { advice?: (s: Summary) => void; refused?: (i: Issue) => void; linePlot?: (index: number) => void; solved3?: () => void } = {};
 
 const refreshOut = async () => { const o = await call<Out>("state"); if (o) setOut(o); };
 const needResults = () => { if (out()?.has_results) return true; toast("There are no results yet: solve the model first (Solve › Solve)."); return false; };
@@ -133,6 +135,8 @@ const onDone = async (d: { summary: Summary | null; error: string | null; out: O
   if (s.converged) toast(s.message, true);
   else if (s.stopped) toast(s.message, true);
   else ui.advice?.(s);
+  // A 3D solve (0.2.12): its results are shown in the 3D view.
+  if (M().three) { ui.solved3?.(); setSel({ kind: "results" }); setTab("results"); return; }
   const v = await call<MeshView | null>("mesh_view");
   if (v) setMesh(v);
   await loadResults(true);
@@ -145,6 +149,12 @@ let loaded = "";
 const loadResults = async (force = false) => {
   const o = out();
   if (!o?.has_results) return;
+  // 3D (0.2.12): the 3D view fetches its own field; the probes read in 3D.
+  if (o.m.three) {
+    if (!o.m.probes.length) setProbeData([]);
+    else setProbeData(((await call<[string, Sample3][]>("probes3")) ?? []).map(([n, p]) => [n, { x: p.x, y: p.y, u: p.u, v: p.v, speed: p.speed, pressure: p.pressure, temperature: null, vorticity: NaN, inside: p.inside }] as [string, Sample]));
+    return;
+  }
   const v = o.m.view, seeds = JSON.stringify(v.paths === false ? [] : o.m.seeds ?? []);
   const key = [o.revision, frame(), v.field, v.streamlines, v.arrows, arrowCount(), JSON.stringify(o.m.probes), seeds, JSON.stringify(o.m.formulas ?? [])].join("\u0001");
   if (!force && key === loaded) return;
@@ -219,11 +229,12 @@ export const initSim = () => {
     const hasMesh = !!out()?.has_mesh, hasResults = !!out()?.has_results;
     if (!hasMesh) { setMesh(null); setShowQuality(false); }
     if (!hasResults) { clearResults(); setFrame(null); if (!untrack(running)) setSummary(null); }
-    if (!hasMesh && !untrack(running)) { setRows([]); setMonValues([]); setTimes([]); }
+    if (!hasMesh && !hasResults && !untrack(running)) { setRows([]); setMonValues([]); setTimes([]); }
     setPlacing(null);
     // A model that already has them (opened with its results, or the window was reloaded): fetch what is there.
     if (hasMesh && !untrack(running)) call<MeshView | null>("mesh_view").then(v => v && setMesh(v));
     if (hasResults && !untrack(running)) call<Summary | null>("summary").then(s => { if (s) take(s); });
+    if (hasResults && !untrack(running) && out()?.m.three) ui.solved3?.();
     redraw();
   }));
   // Checks on show follow the model: every edit runs them again; another model starts clean.
@@ -248,7 +259,7 @@ export const reloadSolved = async () => {
 /** The value under the pointer, asked for at most ten times a second. */
 let hoverBusy = false, hoverNext: Pt | null = null;
 export const hoverAt = (w: Pt | null) => {
-  if (!w || !out()?.has_results) { if (hoverSample()) setHoverSample(null); return; }
+  if (!w || !out()?.has_results || out()?.m.three) { if (hoverSample()) setHoverSample(null); return; }
   hoverNext = w;
   if (hoverBusy) return;
   hoverBusy = true;

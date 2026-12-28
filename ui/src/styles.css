@@ -815,3 +815,11 @@ button.irow:hover, .irow span:hover { color: var(--blue); }
 .v3note { position: absolute; bottom: 6px; right: 10px; font: 400 10.5px var(--mono); color: var(--muted); }
 .tbl.m3 { margin-top: 6px; font-size: 11.5px; }
 .tbl.m3 td, .tbl.m3 th { padding: 2px 4px; }
+.v3bar select { font: 400 11px var(--sans); padding: 1px 2px; }
+.v3bar input[type=range] { width: 110px; }
+.v3at { font: 400 10.5px var(--mono); color: var(--text2); min-width: 52px; }
+.v3fl { display: flex; flex-direction: column; gap: 2px; }
+.v3fl canvas { width: 200px; height: 10px; border: 1px solid var(--line3); }
+.v3ft { display: flex; justify-content: space-between; font: 400 10.5px var(--mono); }
+.v3note.warn { bottom: 24px; color: var(--crit); }
+.v3bar { max-width: calc(100% - 290px); flex-wrap: wrap; }

@@ -113,6 +113,8 @@ pub struct Progress {
 /// What a solve found: the state, the monitors' history and, in time, the steps.
 pub struct Ran {
     pub solved: Solved,
+    /// A 3D solve's answer (0.2.12).
+    pub three: Option<flow_solve::three::Solved3>,
     pub monitors: Vec<Vec<f64>>,
     pub times: Vec<TimeRow>,
     pub t: Option<f64>,
@@ -143,6 +145,8 @@ pub struct Engine {
     axi: bool,
     /// The 3D mesh (0.2.11), made from the drawing or read from a file.
     pub space: Option<crate::three::Held>,
+    /// The results of a 3D solve (0.2.12), on the 3D mesh held.
+    res3: Option<crate::three::Results3>,
 }
 
 /// A solve, ready to run away from the document (on a worker thread): it owns copies of what it needs.
@@ -154,6 +158,8 @@ pub struct Job {
     start: Option<State>,
     /// Solving in time: the time `start` was reached (a stopped march carries on from there).
     t_start: Option<f64>,
+    /// A 3D solve (0.2.12): the 2D mesh and setup above are then empty.
+    space: Option<crate::three::Job3>,
 }
 
 impl Job {
@@ -162,6 +168,9 @@ impl Job {
     }
     /// Run the solve. `on` hears every iteration (and every time step) and stops it by returning false.
     pub fn run(&self, on: &mut dyn FnMut(&Progress) -> bool) -> R<Ran> {
+        if let Some(j) = &self.space {
+            return self.run3(j, on);
+        }
         let loc = Locator::new(&self.mesh);
         let mut history = vec![];
         let monitors_at = |x: &[f64], residual: &[f64], d: Dofs| -> Vec<f64> {
@@ -225,14 +234,34 @@ impl Job {
             };
             let mut solved = marched.solved;
             solved.history = rows;
-            return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t), frames, stored });
+            return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t), frames, stored, three: None });
         }
         let solved = solve(&self.mesh, &self.setup, &self.model.solver, self.start.as_ref(), &mut Auto::new(self.model.solver.linear), &mut |s: &Step| {
             let monitors = monitors_at(s.x, s.residual, s.dofs);
             history.push(monitors.clone());
             on(&Progress { row: s.row, monitors, time: None, inner: false })
         })?;
-        Ok(Ran { solved, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![] })
+        Ok(Ran { solved, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![], three: None })
+    }
+}
+
+impl Job {
+    /// The 3D solve: the monitors followed after every iteration, as in 2D.
+    fn run3(&self, j: &crate::three::Job3, on: &mut dyn FnMut(&Progress) -> bool) -> R<Ran> {
+        let mut history = vec![];
+        let m = &self.model;
+        let solved = flow_solve::three::solve3(&j.mesh, &j.setup, &m.solver, j.start.as_ref(), &mut Auto::new(m.solver.linear), &mut |s| {
+            let st = flow_solve::three::State3::from_vec(s.dofs, s.x);
+            let monitors: Vec<f64> = match flow_post::three::Values3::new(m, &j.mesh, &st, s.residual, s.dofs) {
+                Ok(v) => m.monitors.iter().map(|k| flow_post::three::monitor3(&v, &k.kind).0).collect(),
+                Err(_) => vec![f64::NAN; m.monitors.len()],
+            };
+            history.push(monitors.clone());
+            on(&Progress { row: s.row, monitors, time: None, inner: false })
+        })?;
+        // The 2D part of the answer is empty; the history, message and stats are the 3D solve's.
+        let plain = Solved { state: State::default(), x: vec![], residual: vec![], dofs: Dofs { nn: 0, nv: 0, heat: false }, converged: solved.converged, stopped: solved.stopped, history: solved.history.clone(), message: solved.message.clone(), stats: solved.stats.clone() };
+        Ok(Ran { solved: plain, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![], three: Some(solved) })
     }
 }
 
@@ -278,7 +307,11 @@ impl Engine {
         self.mesh.is_some()
     }
     pub fn has_results(&self) -> bool {
-        self.results.is_some()
+        self.results.is_some() || self.res3.is_some()
+    }
+    /// The 3D mesh held for this model, if any (made from its drawing as it is now, or imported).
+    fn held(&self, m: &Model) -> Option<&crate::three::Held> {
+        self.space.as_ref().filter(|h| h.imported.is_some() || h.key == crate::three::key(m))
     }
     pub fn mesh_ref(&self) -> Option<&Mesh> {
         self.mesh.as_ref().map(|m| &*m.0)
@@ -308,11 +341,28 @@ impl Engine {
     }
     /// The checks before solving, against the mesh if there is one.
     pub fn check(&self, m: &Model) -> Vec<Issue> {
+        if m.three.is_some() {
+            // 3D (0.2.12): the model's checks, then its 3D mesh's when there is one.
+            let mut out = check(m, None);
+            if let Some(h) = self.held(m) {
+                let more = crate::three::check3(m, h);
+                if !more.is_empty() {
+                    out.retain(|i| i.level != "ok");
+                    out.extend(more);
+                } else if let Some(i) = out.first_mut().filter(|i| i.level == "ok") {
+                    i.text = "Ready to solve.".into();
+                }
+            }
+            return out;
+        }
         check(m, self.mesh_ref())
     }
 
     /// Get a solve ready: mesh if needed, refuse if the checks find an error.
     pub fn job(&mut self, m: &Model, revision: u64) -> R<Job> {
+        if m.three.is_some() {
+            return self.job3(m, revision);
+        }
         if self.mesh.is_none() || self.revision != revision {
             self.mesh(m, revision)?;
         }
@@ -342,11 +392,48 @@ impl Engine {
                 _ => start = None,
             }
         }
-        Ok(Job { revision, model: m.clone(), mesh, setup, start, t_start })
+        Ok(Job { revision, model: m.clone(), mesh, setup, start, t_start, space: None })
+    }
+    /// A 3D solve (0.2.12): on the 3D mesh held for the model, made with Flow's own mesher when
+    /// there is none (Gmsh's is made only by Mesh › 3D Mesh); refused if the checks find an error.
+    fn job3(&mut self, m: &Model, revision: u64) -> R<Job> {
+        if self.held(m).is_none() {
+            if m.three.as_ref().is_some_and(|t| t.mesher == Mesher3::Gmsh) {
+                return Err("Make the 3D mesh first (Mesh › 3D Mesh): Gmsh's mesh is made only when asked.".into());
+            }
+            self.mesh3(m, "")?;
+        }
+        let issues = self.check(m);
+        if let Some(e) = issues.iter().find(|i| i.level == "error") {
+            return Err(format!("{} {}", e.text, e.fix));
+        }
+        let mesh = self.held(m).expect("made above").mesh.clone();
+        let setup = flow_solve::three::Setup3::from_model(m, &mesh)?;
+        // Carry on from the last answer on this mesh (resume).
+        let start = self.res3.as_ref().filter(|r| Arc::ptr_eq(&r.mesh, &mesh) && self.revision == revision).map(|r| r.solved.state.clone());
+        self.revision = revision;
+        let space = Some(crate::three::Job3 { mesh, setup: setup.clone(), start });
+        Ok(Job { revision, model: m.clone(), mesh: Arc::new(Mesh::default()), setup: Setup::new(&Mesh::default(), m.fluid.rho, m.fluid.mu), start: None, t_start: None, space })
     }
     /// Keep what a job found. Ignored if the model has moved on since the job was made.
     pub fn finish(&mut self, job: &Job, ran: Ran) -> Option<Summary> {
-        let Ran { solved, monitors, times, t, frames, stored } = ran;
+        if let (Some(j), Some(s3)) = (&job.space, ran.three) {
+            // 3D: kept only if the model and its 3D mesh are those the job was made with.
+            if self.revision != job.revision || !self.space.as_ref().is_some_and(|h| Arc::ptr_eq(&h.mesh, &j.mesh)) {
+                return None;
+            }
+            let kinds = match flow_post::three::Values3::new(&job.model, &j.mesh, &s3.state, &s3.residual, s3.dofs) {
+                Ok(v) => job.model.monitors.iter().map(|k| flow_post::three::monitor3(&v, &k.kind).1).collect(),
+                Err(_) => vec![],
+            };
+            let advice = if s3.converged || s3.stopped { vec![] } else { vec!["Raise the speed in steps (Solve › Settings › Continuation: Always), or use a finer 3D mesh where the flow changes fast.".to_string()] };
+            let summary = Summary { converged: s3.converged, stopped: s3.stopped, message: s3.message.clone(), advice, stats: s3.stats.clone(), history: s3.history.clone(), monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors: ran.monitors, times: vec![], t: None, frames: vec![], stored: vec![] };
+            self.results = None;
+            self.mesh = None;
+            self.res3 = Some(crate::three::Results3 { mesh: j.mesh.clone(), solved: s3, summary: summary.clone() });
+            return Some(summary);
+        }
+        let Ran { solved, monitors, times, t, frames, stored, .. } = ran;
         self.axi = job.model.physics.axisymmetric;
         if self.revision != job.revision || !self.mesh.as_ref().is_some_and(|m| Arc::ptr_eq(&m.0, &job.mesh)) {
             return None;
@@ -424,7 +511,70 @@ impl Engine {
     }
 
     pub fn summary(&self) -> Option<&Summary> {
-        self.results.as_ref().map(|r| &r.summary)
+        self.results.as_ref().map(|r| &r.summary).or(self.res3.as_ref().map(|r| &r.summary))
+    }
+    /// A field of the 3D solution for the window: on the surface, and on the plane `axis` = `at`
+    /// when asked (0.2.12).
+    pub fn field3(&self, m: &Model, id: &str, cut: Option<(usize, f64)>) -> R<crate::three::Field3> {
+        let r = self.res3.as_ref().ok_or("There are no 3D results yet: solve the model first (Solve › Solve).")?;
+        let h = self.held(m).filter(|h| Arc::ptr_eq(&h.mesh, &r.mesh)).ok_or("The 3D mesh has changed since the solve: solve again.")?;
+        crate::three::field3(h, r, id, cut)
+    }
+    /// The model's probes in 3D (x, y, z).
+    pub fn probes3(&self, m: &Model) -> R<Vec<(String, flow_post::three::Sample3)>> {
+        let r = self.res3.as_ref().ok_or("There are no 3D results yet: solve the model first (Solve › Solve).")?;
+        Ok(m.probes.iter().enumerate().map(|(i, p)| (if p.name.is_empty() { format!("Probe {}", i + 1) } else { p.name.clone() }, flow_post::three::sample3(&r.mesh, &r.solved.state, [p.x, p.y, p.z]))).collect())
+    }
+    /// The values table of a 3D solution: monitors, every boundary's numbers, the probes, the
+    /// mass balance and the extremes.
+    fn values3(&self, m: &Model, r: &crate::three::Results3) -> R<Vec<ValueRow>> {
+        let s = &r.solved;
+        let v = flow_post::three::Values3::new(m, &r.mesh, &s.state, &s.residual, s.dofs)?;
+        let mut out = vec![];
+        let mut row = |group: &'static str, name: String, value: f64, kind: &'static str, note: &'static str| out.push(ValueRow { group, name, value, kind, note });
+        for mon in &m.monitors {
+            let (value, kind) = flow_post::three::monitor3(&v, &mon.kind);
+            row("Monitors", mon.name.clone(), value, kind, "");
+        }
+        for id in v.ids() {
+            let (name, kind) = match m.boundary(id) { Some(b) => (b.name.clone(), b.kind.clone()), None => ("End caps (fixed wall)".to_string(), BcKind::Wall { u: [0.0; 2] }) };
+            match kind {
+                BcKind::Inlet { .. } | BcKind::Outlet { .. } | BcKind::PressureInlet { .. } | BcKind::Periodic { .. } => {
+                    row("Boundaries", format!("{name}: flow out"), v.flow_rate(id), "flow", "");
+                    row("Boundaries", format!("{name}: mean pressure"), v.mean_pressure(id), "pressure", "");
+                }
+                BcKind::Wall { .. } => {
+                    let f = v.force(id);
+                    let dl = v.drag_lift(id);
+                    row("Boundaries", format!("{name}: force x"), f[0], "force", "");
+                    row("Boundaries", format!("{name}: force y"), f[1], "force", "");
+                    row("Boundaries", format!("{name}: force z"), f[2], "force", "");
+                    row("Boundaries", format!("{name}: drag"), dl[0], "force", "along the oncoming flow");
+                    row("Boundaries", format!("{name}: lift"), dl[1], "force", "across the flow in the drawing's plane");
+                }
+                BcKind::Symmetry => {}
+            }
+            row("Boundaries", format!("{name}: area"), v.area(id), "area", "");
+        }
+        let probes: Vec<(String, flow_post::three::Sample3)> = m.probes.iter().enumerate().map(|(i, p)| (if p.name.is_empty() { format!("Probe {}", i + 1) } else { p.name.clone() }, v.sample([p.x, p.y, p.z]))).collect();
+        for (name, p) in &probes {
+            row("Probes", format!("{name}: pressure"), p.pressure, "pressure", if p.inside { "" } else { "outside the flow" });
+            row("Probes", format!("{name}: speed"), p.speed, "speed", "");
+        }
+        if probes.len() >= 2 {
+            row("Probes", format!("Pressure difference, {} − {}", probes[0].0, probes[1].0), probes[0].1.pressure - probes[1].1.pressure, "pressure", "the first probe minus the second");
+        }
+        let (net, inflow) = v.balance();
+        row("Balances", "Flow in".into(), inflow, "flow", "");
+        row("Balances", "Net flow through all boundaries".into(), net, "flow", "mass conservation: should be near zero");
+        if inflow > 0.0 {
+            row("Balances", "Net flow over the flow in".into(), net / inflow, "ratio", "mass conservation: should be near zero");
+        }
+        row("Extremes", "Largest speed".into(), s.state.u.iter().map(|u| (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt()).fold(0.0, f64::max), "speed", "");
+        let pr = fields::range(&s.state.p);
+        row("Extremes", "Lowest pressure".into(), pr[0], "pressure", "");
+        row("Extremes", "Highest pressure".into(), pr[1], "pressure", "");
+        Ok(out)
     }
 
     /// The mesh and results to keep in the `.dflow` file, if there are results for this revision.
@@ -603,6 +753,13 @@ impl Engine {
     /// The smallest and largest value of every field there is (temperature only with heat), then
     /// the formulas' (a formula that cannot be worked out is left out).
     pub fn field_ranges(&mut self, m: &Model) -> R<Vec<FieldRange>> {
+        if let Some(r) = &self.res3 {
+            return Ok(flow_post::three::FIELDS3.iter().filter_map(|(id, name, kind)| {
+                let v = flow_post::three::nodal3(&r.mesh, &r.solved.state, id)?;
+                let [min, max] = fields::range(&v);
+                Some(FieldRange { id: id.to_string(), name: name.to_string(), kind: kind.to_string(), min, max })
+            }).collect());
+        }
         let psi = self.psi()?;
         let (mesh, r) = self.need()?;
         let mut out: Vec<FieldRange> = fields::FIELDS.iter().filter_map(|(id, name, kind)| {
@@ -653,6 +810,9 @@ impl Engine {
     }
     /// The values table: monitors, every boundary's numbers, the balances and the extremes.
     pub fn values(&self, m: &Model) -> R<Vec<ValueRow>> {
+        if let Some(r) = &self.res3 {
+            return self.values3(m, r);
+        }
         let (mesh, r) = self.need()?;
         let v = Values::new(m, mesh, &r.solved.state, &r.solved.residual, r.solved.dofs);
         let mut out = vec![];
@@ -962,6 +1122,41 @@ mod tests {
         assert!(e.mesh3_view(&n).is_none());
         // A 2D model has no 3D mesh to make, and says how to get one.
         assert!(e.mesh3(&examples::channel(), "").unwrap_err().contains("Extrude or Revolve"));
+    }
+
+    #[test]
+    fn a_3d_model_solves_in_3d_and_reads_its_values_fields_and_cuts() {
+        // The duct example on a coarse 3D mesh: Solve makes the 3D mesh, solves it in 3D (0.2.12).
+        let mut m = examples::duct_3d();
+        m.three.as_mut().unwrap().size = 0.12;
+        let mut e = Engine::default();
+        assert_eq!(e.check(&m)[0].text, "The setup is complete.");
+        let s = e.solve_now(&m, 3, &mut |_| true).unwrap();
+        assert!(s.converged && e.has_results() && !e.has_mesh() && s.stats.unknowns > 1000, "{}", s.message);
+        assert!(s.monitor_kinds == ["force", "force"] && s.monitors.len() == s.history.len());
+        assert_eq!(e.check(&m)[0].text, "Ready to solve.");
+        let rows = e.values(&m).unwrap();
+        let get = |name: &str| rows.iter().find(|r| r.name == name).unwrap_or_else(|| panic!("{name}")).value;
+        assert!(get("Net flow over the flow in").abs() < 1e-9 && (get("Flow in") - 0.2 * 0.41 * 0.41).abs() < 1e-9 * get("Flow in"));
+        assert!((get("Cylinder: drag") - get("Drag on the cylinder")).abs() < 1e-15 && get("Cylinder: drag") > 0.0);
+        assert!(get("Pressure difference, Front of the cylinder − Back of the cylinder") > 0.1);
+        // The field on the surface (one value per node of the view) and a cut through the middle.
+        let view = e.mesh3_view(&m).unwrap();
+        let f = e.field3(&m, "speed", Some((2, 0.205))).unwrap();
+        assert!(f.surface.len() == view.nodes.len() / 3 && f.min == 0.0 && f.max > 0.4);
+        let cut = f.slice.unwrap();
+        assert!(cut.values.len() > 100 && cut.points.len() == 3 * cut.values.len() && cut.points.chunks(3).all(|p| (p[2] - 0.205).abs() < 1e-6));
+        assert!(e.field3(&m, "nope", None).is_err() && e.field_ranges(&m).unwrap().len() == 5);
+        let p = e.probes3(&m).unwrap();
+        assert!(p.len() == 2 && p.iter().all(|x| x.1.inside));
+        // Resuming starts from the answer; an edit of the model drops the results.
+        assert_eq!(e.solve_now(&m, 3, &mut |_| true).unwrap().history.len(), 1);
+        e.invalidate();
+        assert!(!e.has_results() && e.field3(&m, "speed", None).is_err());
+        // A face set without a boundary refuses the solve, saying which.
+        let mut n = m.clone();
+        n.boundaries.retain(|b| b.name != "Cylinder");
+        assert!(e.solve_now(&n, 4, &mut |_| true).unwrap_err().contains("Cylinder"));
     }
 
     #[test]

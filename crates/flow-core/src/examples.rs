@@ -14,7 +14,7 @@ pub const EXAMPLES: [(&str, &str, &str); 22] = [
     ("channel", "Channel flow", "Water between two plates: the exact parabolic profile and pressure drop."),
     ("cylinder", "Flow past a cylinder, Re 20", "The standard benchmark: drag, lift and pressure difference."),
     ("cylinder-100", "Vortex shedding behind a cylinder, Re 100", "The benchmark cylinder five times faster, followed in time: vortices shed from alternate sides."),
-    ("duct-3d", "Cylinder in a square duct (3D mesh)", "The 2D cylinder channel extruded into a square duct and meshed in 27-node bricks: the 3D benchmark's shape, ready for 3D flow in 0.2.12."),
+    ("duct-3d", "Cylinder in a square duct, Re 20 (3D)", "The 3D benchmark: the cylinder channel extruded into a square duct, meshed in 27-node bricks and solved in 3D: drag, lift and pressure difference."),
     ("step", "Backward-facing step", "Air over a step: how far the recirculation reaches."),
     ("pipe-expansion", "Pipe with a sudden expansion", "A round pipe that doubles in diameter, solved as axisymmetric: the ring eddy past the step."),
     ("cylinder-row", "Row of cylinders, one section", "A repeating section of an endless row: periodic ends, slip lines between the rows."),
@@ -112,7 +112,7 @@ pub fn cylinder() -> Model {
         ],
         mesh: MeshSettings { size: 0.03, wall: 0.6, wake: 0.5, refine: vec![Refine { at: Target::Edge { shape: 2, edge: 0 }, size: 0.004 }], ..Default::default() },
         monitors: vec![mon("Drag on the cylinder", MonitorKind::Drag { boundary: 6 }), mon("Lift on the cylinder", MonitorKind::Lift { boundary: 6 })],
-        probes: vec![Probe { name: "Front of the cylinder".into(), x: 0.15, y: 0.2 }, Probe { name: "Back of the cylinder".into(), x: 0.25, y: 0.2 }],
+        probes: vec![Probe { name: "Front of the cylinder".into(), x: 0.15, y: 0.2, z: 0.0 }, Probe { name: "Back of the cylinder".into(), x: 0.25, y: 0.2, z: 0.0 }],
         lines: vec![Line { name: "Wake centre line".into(), a: [0.25, 0.2], b: [2.2, 0.2], n: 201 }],
         ..Default::default()
     }
@@ -126,7 +126,7 @@ pub fn cylinder_shedding() -> Model {
     m.notes = "The benchmark of Schäfer & Turek (1996), case 2D-2: the cylinder of the Re 20 example with the inlet five times faster (mean 1 m/s, Re 100), followed in time from rest. The wake soon starts to swing and vortices leave the cylinder from alternate sides, about three times a second. Solve, then open Solve › Monitors: the lift swings between about −1 and +1 (coefficients are the force × 20 here, 2 F / (ρ U² D) with U = 1 m/s), and the drag swings twice as fast. Values › Oscillation gives the period, the extremes and the Strouhal number (published interval 0.295 to 0.305). The inlet rises to its full speed over the first half second (Time › Ramp). The longest step is held at 0.01 s, a thirtieth of the period: longer steps would damp the swinging before it could grow. It takes a few minutes.".into();
     m.boundaries[0].kind = BcKind::inlet(1.0, Profile::Parabolic);
     m.solver.time = TimeSettings { on: true, end: 8.0, max_step: 0.01, ramp: 0.5, ..Default::default() };
-    m.probes.push(Probe { name: "In the wake".into(), x: 0.5, y: 0.2 });
+    m.probes.push(Probe { name: "In the wake".into(), x: 0.5, y: 0.2, z: 0.0 });
     m
 }
 
@@ -254,7 +254,7 @@ pub fn tutorial() -> Model {
         ],
         mesh: MeshSettings { size: 0.004, wall: 0.7, wake: 0.5, refine: vec![Refine { at: Target::Edge { shape: 2, edge: 0 }, size: 0.0008 }], ..Default::default() },
         monitors: vec![mon("Drag on the rod", MonitorKind::Drag { boundary: 6 }), mon("Heat from the rod", MonitorKind::HeatFlow { boundary: 6 }), mon("Outlet temperature", MonitorKind::MeanTemperature { boundary: 4 })],
-        probes: vec![Probe { name: "Behind the rod".into(), x: 0.085, y: 0.03 }],
+        probes: vec![Probe { name: "Behind the rod".into(), x: 0.085, y: 0.03, z: 0.0 }],
         lines: vec![Line { name: "Across the wake".into(), a: [0.12, 0.0], b: [0.12, 0.06], n: 201 }],
         seeds: vec![Seed { name: "Upstream".into(), a: [0.01, 0.004], b: [0.01, 0.056], n: 14 }],
         formulas: vec![FieldFormula { name: "Temperature rise".into(), expr: "T - 293.15".into(), kind: "dtemp".into() }],
@@ -369,17 +369,19 @@ pub fn heatsink() -> Model {
     }
 }
 
-/// The cylinder channel of Schäfer & Turek's 3D case (3D-1Z): a duct 2.5 m long with a square
-/// section 0.41 m across, a cylinder of diameter 0.1 m through it at (0.5, 0.2), extruded 0.41 m.
-/// 0.2.11 meshes it (27-node bricks); solving it in 3D comes in 0.2.12.
+/// The cylinder channel of Schäfer & Turek's 3D case (3D-1Z, Re 20): a duct 2.5 m long with a
+/// square section 0.41 m across, a cylinder of diameter 0.1 m through it at (0.5, 0.2), extruded
+/// 0.41 m; the inflow developed in both directions across the duct (mean 0.2 m/s, Um = 0.45 m/s),
+/// the end caps fixed walls; probes at the benchmark's two pressure points.
 pub fn duct_3d() -> Model {
     let mut m = cylinder();
-    m.name = "Cylinder in a square duct (3D mesh)".into();
-    m.notes = "The geometry of the 3D benchmark of Schäfer & Turek (1996), case 3D-1Z: a square duct 0.41 m across and 2.5 m long, with a cylinder of diameter 0.1 m standing across it. Mesh › 3D Mesh fills it with 27-node bricks, mapped round the cylinder and swept through the depth; the 3D view shows the faces by boundary and the mesh quality. Solving in 3D comes in 0.2.12.".into();
+    m.name = "Cylinder in a square duct, Re 20 (3D)".into();
+    m.notes = "The 3D benchmark of Schäfer & Turek (1996), case 3D-1Z: a square duct 0.41 m across and 2.5 m long, with a cylinder of diameter 0.1 m standing across it, slightly off the middle. The inflow is developed across both directions of the duct (mean 0.2 m/s, 0.45 m/s at the centre); the front and back of the duct are walls. Mesh › 3D Mesh fills it with 27-node bricks; Solve solves it in 3D. Published intervals (1996): drag coefficient 6.05 to 6.25, lift coefficient 0.008 to 0.010, pressure difference between the probes 0.165 to 0.175 Pa; John (2002) computed 6.18533, 0.0094010 and 0.17083 Pa. Coefficients are 2 F / (ρ U² D H): the force × 1219.5 here.".into();
     m.shapes[0].geom = Geom::rect(0.0, 0.0, 2.5, 0.41);
     m.shapes[1].geom = Geom::Circle { c: [0.5, 0.2], r: 0.05 };
+    m.boundaries[0].kind = BcKind::inlet(0.2, Profile::Duct);
     m.lines.clear();
-    m.probes.clear();
+    m.probes = vec![Probe { name: "Front of the cylinder".into(), x: 0.45, y: 0.2, z: 0.205 }, Probe { name: "Back of the cylinder".into(), x: 0.55, y: 0.2, z: 0.205 }];
     m.three = Some(Three { sweep: Sweep3::Extrude { depth: 0.41 }, ..Default::default() });
     m
 }

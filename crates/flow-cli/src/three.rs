@@ -29,7 +29,9 @@ pub struct Held {
 /// A fingerprint of what a 3D mesh made from the drawing depends on: the shapes, the 2D mesh
 /// settings and the 3D shape (FNV-1a of their JSON).
 pub fn key(m: &Model) -> u64 {
-    let text = serde_json::to_string(&serde_json::json!([m.shapes, m.mesh, m.three])).unwrap_or_default();
+    // The end caps' boundaries do not change the mesh.
+    let three = m.three.clone().map(|t| flow_core::model::Three { start: 0, end: 0, ..t });
+    let text = serde_json::to_string(&serde_json::json!([m.shapes, m.mesh, three])).unwrap_or_default();
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in text.bytes() {
         h ^= b as u64;
@@ -100,6 +102,21 @@ impl Held {
         let (report, sj) = report(&ms);
         Held { mesh: Arc::new(ms), report, sj, seconds, imported, key }
     }
+    /// The mesh's nodes on its surface, in the order the window is sent them (first seen face by face).
+    pub fn surface_nodes(&self) -> Vec<u32> {
+        let ms = &*self.mesh;
+        let mut seen = vec![false; ms.nodes.len()];
+        let mut out = vec![];
+        for f in &ms.faces {
+            for n in ms.face_nodes(f) {
+                if !seen[n as usize] {
+                    seen[n as usize] = true;
+                    out.push(n);
+                }
+            }
+        }
+        out
+    }
     /// The window's view of the mesh.
     pub fn view(&self, m: &Model) -> Mesh3View {
         let ms = &*self.mesh;
@@ -138,14 +155,12 @@ impl Held {
             }
         }
         let tags = ms.tags.iter().enumerate().map(|(k, t)| {
-            let (kind, boundary, bname, bc) = match t {
-                Tag::Edge { shape, edge } => match m.boundary_of(EdgeRef { shape: *shape, edge: *edge }) {
-                    Some(bd) => ("edge", bd.id, bd.name.clone(), bc_name(&bd.kind).to_string()),
-                    None => ("edge", 0, String::new(), String::new()),
-                },
-                Tag::Start => ("start", 0, String::new(), String::new()),
-                Tag::End => ("end", 0, String::new(), String::new()),
-                Tag::Named { .. } => ("named", 0, String::new(), String::new()),
+            let kind = match t { Tag::Edge { .. } => "edge", Tag::Start => "start", Tag::End => "end", Tag::Named { .. } => "named" };
+            // The boundary the faces take (0.2.12: the caps' own, and named surfaces by name).
+            let (boundary, bname, bc) = match flow_solve::three::setup::tag_boundary(m, t).ok().and_then(|id| m.boundary(id)) {
+                Some(bd) => (bd.id, bd.name.clone(), bc_name(&bd.kind).to_string()),
+                None if matches!(t, Tag::Start | Tag::End) => (0, "Fixed wall".to_string(), "wall".to_string()),
+                None => (0, String::new(), String::new()),
             };
             TagView { name: tag_name(m, t), kind, boundary, bname, bc, faces: self.report.tags.get(k).map(|x| x.faces).unwrap_or(0), area: self.report.tags.get(k).map(|x| x.area).unwrap_or(0.0) }
         }).collect();
@@ -177,4 +192,54 @@ pub fn import(name: &str, text: &str, scale: f64) -> R<Held> {
 /// The mesh as Gmsh's `.msh` 4.1, each tag a physical surface named as the window names it.
 pub fn msh(h: &Held, m: &Model) -> String {
     t3::msh::write_msh(&h.mesh, &|t| tag_name(m, t))
+}
+
+// ---------------------------------------------------------------- 0.2.12: flow in 3D
+
+/// A 3D solve, ready to run on a worker thread.
+pub struct Job3 {
+    pub mesh: Arc<Mesh3>,
+    pub setup: flow_solve::three::Setup3,
+    pub start: Option<flow_solve::three::State3>,
+}
+
+/// The results of a 3D solve, kept while the model is open (not in the file: solve again after
+/// opening, as 2D results were before 0.1.4).
+pub struct Results3 {
+    pub mesh: Arc<Mesh3>,
+    pub solved: flow_solve::three::Solved3,
+    pub summary: crate::engine::Summary,
+}
+
+/// A field of a 3D solution for the window: its value at every node the window draws the
+/// surface with (`Held::surface_nodes` order), and on a plane cut through the flow when asked.
+#[derive(Clone, Debug, Serialize)]
+pub struct Field3 {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub surface: Vec<f32>,
+    pub slice: Option<flow_post::three::Slice>,
+    /// The field's range over the whole flow (SI).
+    pub min: f64,
+    pub max: f64,
+}
+
+pub fn field3(h: &Held, r: &Results3, id: &str, cut: Option<(usize, f64)>) -> R<Field3> {
+    let (_, name, kind) = flow_post::three::FIELDS3.iter().find(|f| f.0 == id).ok_or("That field does not exist in 3D.")?;
+    let v = flow_post::three::nodal3(&r.mesh, &r.solved.state, id).ok_or("That field does not exist in 3D.")?;
+    let (min, max) = v.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(*x), b.max(*x)));
+    let surface = h.surface_nodes().iter().map(|&n| v[n as usize] as f32).collect();
+    let slice = cut.map(|(axis, at)| flow_post::three::slice(&r.mesh, &v, axis.min(2), at));
+    Ok(Field3 { id: id.into(), name: name.to_string(), kind: kind.to_string(), surface, slice, min, max })
+}
+
+/// The checks a 3D model's mesh adds: every face set has a boundary and the conditions can be
+/// set up (symmetry faces square to an axis, inlet profiles that run along an edge).
+pub fn check3(m: &Model, h: &Held) -> Vec<flow_mesh::Issue> {
+    let mut out = vec![];
+    if let Err(e) = flow_solve::three::Setup3::from_model(m, &h.mesh) {
+        out.push(flow_mesh::Issue { level: "error", text: e, fix: "Say what every face set of the 3D mesh is: the faces swept from each edge take its boundary, the end caps theirs (the 3D shape's properties), the surfaces of an imported mesh the boundary of the same name.".into(), boundary: 0 });
+    }
+    out
 }

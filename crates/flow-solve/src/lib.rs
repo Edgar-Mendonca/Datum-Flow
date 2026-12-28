@@ -16,6 +16,7 @@ pub mod par;
 pub mod setup;
 pub mod solve;
 pub mod sparse;
+pub mod three;
 pub mod time;
 
 pub use assemble::Dofs;

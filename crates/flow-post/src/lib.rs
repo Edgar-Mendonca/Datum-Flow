@@ -9,6 +9,7 @@ pub mod fields;
 pub mod locate;
 pub mod paths;
 pub mod series;
+pub mod three;
 pub mod values;
 
 #[cfg(test)]
