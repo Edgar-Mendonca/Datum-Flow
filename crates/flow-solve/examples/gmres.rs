@@ -1,5 +1,6 @@
 //! Exploration (0.2.9): the cavity solved with the direct and the iterative linear solver; times,
-//! GMRES iterations and agreement. `cargo run --release -p flow-solve --example gmres -- <Re> <size> [direct|iterative|both]`
+//! GMRES iterations and agreement. `cargo run --release -p flow-solve --example gmres -- <Re> <size> [direct|iterative|both] [cavity|cylinder] [threads]`
+//! (0.2.10: threads, 0 = every core).
 use flow_core::examples;
 use flow_core::model::{Linear, MeshSettings};
 use flow_solve::{solve, Auto, Setup};
@@ -20,6 +21,7 @@ fn main() {
         m.mesh = MeshSettings { size, wall: 1.0, corner: 1.0, ..Default::default() };
     }
     m.solver.tol = 1e-10;
+    m.solver.threads = a.get(5).and_then(|x| x.parse().ok()).unwrap_or(0);
     let mesh = flow_mesh::mesh(&m).unwrap();
     let s = Setup::from_model(&m, &mesh).unwrap();
     let mut out = vec![];
@@ -27,7 +29,7 @@ fn main() {
         if which != "both" && which != name { continue; }
         let t = std::time::Instant::now();
         let mut lin = Auto::new(ch);
-        let r = solve(&mesh, &s, &m.solver, None, &mut lin, &mut |st| { eprintln!("  {} {:.2e}", st.row.kind, st.row.worst()); true }).unwrap();
+        let r = solve(&mesh, &s, &m.solver, None, &mut lin, &mut |st| { eprintln!("  {} {:.2e} at {:.1} s", st.row.kind, st.row.worst(), t.elapsed().as_secs_f64()); true }).unwrap();
         println!("{name}: {} unknowns, {} iterations, {:.2} s, converged {}: {}", r.stats.unknowns, r.history.len(), t.elapsed().as_secs_f64(), r.converged, r.message);
         out.push(r.x);
     }

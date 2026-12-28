@@ -79,8 +79,9 @@ struct Seg {
     arc: Option<([f64; 2], f64)>,
 }
 
-/// The largest number of triangles a mesh may have.
-pub const MAX_ELEMENTS: usize = 200_000;
+/// The largest number of triangles a mesh may have (200 000 until 0.2.10; 500 000 is about 2.2
+/// million unknowns of plane flow, for the iterative solver).
+pub const MAX_ELEMENTS: usize = 500_000;
 
 fn dist_seg(p: [f64; 2], s: &Seg) -> f64 {
     if let Some((c, r)) = s.arc {

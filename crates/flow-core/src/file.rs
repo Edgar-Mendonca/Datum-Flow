@@ -5,8 +5,9 @@ use crate::model::*;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-/// The largest file read (bytes).
-pub const MAX_BYTES: usize = 64 * 1024 * 1024;
+/// The largest file read (bytes): 64 MiB until 0.2.10; 256 MiB holds the results of the largest
+/// mesh (500 000 triangles with heat, about 120 MB).
+pub const MAX_BYTES: usize = 256 * 1024 * 1024;
 
 /// Write the model as a `.dflow` document.
 pub fn write(m: &Model) -> String {

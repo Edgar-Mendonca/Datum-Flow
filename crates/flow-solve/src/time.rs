@@ -14,7 +14,8 @@
 //! (variable-step BDF) and §II.4 (step-size control); Gresho, Griffiths & Silvester (2008),
 //! SIAM J. Sci. Comput. 30, for adaptive steps in incompressible flow.
 
-use crate::assemble::{assemble, pressure_operators, Dofs, Load};
+use crate::assemble::{assemble_with, pressure_operators, Dofs, Load};
+use crate::par::with_threads;
 use crate::setup::{Inertia, Setup};
 use crate::solve::{describe, linear_note, prepare_with, End, Row, Run, Solved, State, Stats, Step};
 use crate::sparse::LinearSolver;
@@ -88,7 +89,12 @@ pub fn milne(h: f64, h1: f64, h2: f64) -> f64 {
 
 /// March the flow from `start` (a state and its time; rest at t = 0 when None) to the end time of
 /// `opt.time`.
+/// It runs on `opt.threads` threads (every core when 0).
 pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State, f64)>, solver: &mut dyn LinearSolver, hooks: Hooks) -> Result<Marched, String> {
+    with_threads(opt.threads, || march_on(mesh, s, opt, start, solver, hooks))
+}
+
+fn march_on(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State, f64)>, solver: &mut dyn LinearSolver, hooks: Hooks) -> Result<Marched, String> {
     let clock = std::time::Instant::now();
     let ts = &opt.time;
     if let Some(e) = ts.problem() {
@@ -121,7 +127,7 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
     }
     // Nothing drives the cold start (a hot body cooling): the starting state sets the scale.
     if run.scale.iter().all(|v| *v == 0.0) {
-        let r0 = assemble(mesh, &run.s, d, &x, Load(1.0), false, None);
+        let r0 = assemble_with(Some(&run.plan), mesh, &run.s, d, &x, Load(1.0), false, None);
         run.scaled(&r0, &x, true);
         if run.scale.iter().all(|v| *v == 0.0) {
             return Err("Nothing drives the flow: the fluid at rest already satisfies every equation, and the starting state too.".into());
@@ -140,7 +146,7 @@ pub fn march(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<(&State
     // The accepted states, newest first: (time, unknowns), at most three.
     let mut past: Vec<(f64, Vec<f64>)> = vec![(t0, x.clone())];
     let mut times: Vec<TimeRow> = vec![];
-    let mut r = assemble(mesh, &run.s, d, &x, Load(ramp(t0, ts.ramp)), false, None);
+    let mut r = assemble_with(Some(&run.plan), mesh, &run.s, d, &x, Load(ramp(t0, ts.ramp)), false, None);
     // The residual at the last accepted state: at fixed unknowns, the reactions (forces, heat flows).
     let mut r_ok = r.clone();
     let mut t = t0;
@@ -279,7 +285,7 @@ fn step_solve(run: &mut Run, x: &mut Vec<f64>, r: &mut Vec<f64>, lam: f64, tol: 
     let (mesh, d) = (run.mesh, run.d);
     let s = run.s.clone();
     run.fix(x, lam);
-    *r = assemble(mesh, &s, d, x, Load(lam), false, None);
+    *r = assemble_with(Some(&run.plan), mesh, &s, d, x, Load(lam), false, None);
     let mut fresh_next = !*have;
     let merit_of = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     for it in 0..=max_iter {
@@ -304,7 +310,7 @@ fn step_solve(run: &mut Run, x: &mut Vec<f64>, r: &mut Vec<f64>, lam: f64, tol: 
         let mut fresh = fresh_next;
         let mut dx = if fresh { None } else { solver.again(&b) };
         if dx.is_none() {
-            assemble(mesh, &s, d, x, Load(lam), true, Some((&mut run.jac, &run.fr)));
+            assemble_with(Some(&run.plan), mesh, &s, d, x, Load(lam), true, Some((&mut run.jac, &run.fr)));
             if solver.wants_pressure() {
                 solver.pressure(pressure_operators(mesh, &s, d, x, &run.fr));
             }
@@ -324,7 +330,7 @@ fn step_solve(run: &mut Run, x: &mut Vec<f64>, r: &mut Vec<f64>, lam: f64, tol: 
         let mut taken = false;
         for _ in 0..(if fresh { 6 } else { 1 }) {
             let xt = step(a, run);
-            let rt = assemble(mesh, &s, d, &xt, Load(lam), false, None);
+            let rt = assemble_with(Some(&run.plan), mesh, &s, d, &xt, Load(lam), false, None);
             let mt = merit_of(run.scaled(&rt, &xt, false));
             if mt.is_finite() && (mt < merit || merit < 1e-11) {
                 // Slow progress with old factors: factor afresh next time.

@@ -1088,6 +1088,7 @@ dependencies = [
  "faer",
  "flow-core",
  "flow-mesh",
+ "rayon",
  "serde",
  "serde_json",
 ]

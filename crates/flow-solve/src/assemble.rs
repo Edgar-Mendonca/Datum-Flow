@@ -20,6 +20,7 @@
 //! Jacobian leaves out how τ changes with the velocity.
 
 use crate::fe::{edge_geo, geo, laplacians, G3, QP};
+use crate::par::Plan;
 use crate::setup::Setup;
 use crate::sparse::{Csc, PressureOps};
 use flow_mesh::Mesh;
@@ -328,317 +329,370 @@ pub struct Load(pub f64);
 
 /// The residual of every equation (fixed unknowns included: there it is the reaction), and, when
 /// `jac` is given, the Jacobian on the free unknowns.
-pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: bool, mut jac: Option<(&mut Csc, &Free)>) -> Vec<f64> {
+pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: bool, jac: Option<(&mut Csc, &Free)>) -> Vec<f64> {
+    assemble_with(None, mesh, s, d, x, load, newton, jac)
+}
+
+/// `assemble`, on every core of the current thread pool when given the run's `Plan` (0.2.10).
+/// The answer is the same to the last bit with or without a plan, and for any number of threads:
+/// each part of the plan adds only to the entries it owns, in the serial order.
+#[allow(clippy::too_many_arguments)]
+pub fn assemble_with(plan: Option<&Plan>, mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: bool, mut jac: Option<(&mut Csc, &Free)>) -> Vec<f64> {
     let mut r = vec![0.0; d.n()];
-    if let Some((j, _)) = jac.as_mut() {
-        j.clear();
-    }
     let lam = load.0;
-    let g = [s.g[0] * lam, s.g[1] * lam];
-    let buoy = if s.buoyancy { s.rho * s.beta } else { 0.0 };
-    let rcp = s.rho * s.cp;
+    let c = Ctx::new(mesh, s, d, x, lam, newton, jac.is_some());
+    match plan.filter(|p| p.fits(mesh, d, jac.as_ref().map(|(j, _)| &**j))) {
+        Some(p) => p.run(&c, &mut r, jac.as_mut().map(|(j, f)| (&mut **j, *f))),
+        None => {
+            if let Some((j, _)) = jac.as_mut() {
+                j.clear();
+            }
+            let mut ke = [0.0f64; 441];
+            let mut re = [0.0f64; 21];
+            let mut idx = [0usize; 21];
+            for ei in 0..mesh.tris.len() {
+                if let Some((lo, hi)) = element(&c, ei, &mut ke, &mut re, &mut idx) {
+                    for a in lo..hi {
+                        r[idx[a]] += re[a];
+                    }
+                    if let Some((j, f)) = jac.as_mut() {
+                        scatter(j, f, &ke, &idx, lo, hi);
+                    }
+                }
+            }
+        }
+    }
+    boundary(&c, &mut r, jac);
+    r
+}
+
+/// Add an element's Jacobian (local rows and columns lo..hi) to the matrix, each entry spread to
+/// the rows and columns its unknowns go to, in the order every assembly keeps.
+pub(crate) fn scatter(j: &mut Csc, f: &Free, ke: &[f64; 441], idx: &[usize; 21], lo: usize, hi: usize) {
+    for a in lo..hi {
+        let (ra, na) = f.spread(idx[a]);
+        if na == 0 { continue; }
+        for b in lo..hi {
+            let v = ke[a * 21 + b];
+            if v == 0.0 { continue; }
+            let (cb, nb) = f.spread(idx[b]);
+            for &(row, wa) in &ra[..na] {
+                for &(col, wb) in &cb[..nb] {
+                    j.add(row, col, v * wa * wb);
+                }
+            }
+        }
+    }
+}
+
+/// What every element needs besides itself: the problem, the state and the share of the driving.
+#[derive(Clone, Copy)]
+pub(crate) struct Ctx<'a> {
+    pub(crate) mesh: &'a Mesh,
+    s: &'a Setup,
+    pub(crate) d: Dofs,
+    x: &'a [f64],
+    lam: f64,
+    newton: bool,
+    /// The Jacobian is wanted, not only the residual.
+    pub(crate) want: bool,
+    g: [f64; 2],
+    buoy: f64,
+    rcp: f64,
+    a0: f64,
+    hist: Option<&'a Vec<f64>>,
+}
+
+impl<'a> Ctx<'a> {
+    fn new(mesh: &'a Mesh, s: &'a Setup, d: Dofs, x: &'a [f64], lam: f64, newton: bool, want: bool) -> Ctx<'a> {
+        Ctx {
+            mesh,
+            s,
+            d,
+            x,
+            lam,
+            newton,
+            want,
+            g: [s.g[0] * lam, s.g[1] * lam],
+            buoy: if s.buoyancy { s.rho * s.beta } else { 0.0 },
+            rcp: s.rho * s.cp,
+            a0: s.inertia.as_ref().map(|i| i.a0).unwrap_or(0.0),
+            hist: s.inertia.as_ref().map(|i| &i.hist),
+        }
+    }
+}
+
+/// One element: its residual `re`, its Jacobian `ke` (21 × 21, when wanted) and its unknowns
+/// `idx` (velocities 0–11, pressures 12–14, temperatures 15–20). Returns the local rows in use
+/// (all of them, or the temperatures alone in a solid part), or None when it adds nothing.
+pub(crate) fn element(c: &Ctx, ei: usize, ke: &mut [f64; 441], re: &mut [f64; 21], idx: &mut [usize; 21]) -> Option<(usize, usize)> {
+    let Ctx { mesh, s, d, x, lam, newton, want, g, buoy, rcp, a0, hist } = *c;
     let nl = if d.heat { 21 } else { 15 };
-    let (a0, hist) = match &s.inertia { Some(i) => (i.a0, Some(&i.hist)), None => (0.0, None) };
-    let mut ke = vec![0.0f64; 21 * 21];
-    let mut idx = [0usize; 21];
-    for (ei, tri) in mesh.tris.iter().enumerate() {
-        let mut xy = [[0.0; 2]; 6];
-        let mut ue = [[0.0; 2]; 6];
-        let mut pe = [0.0; 3];
-        let mut te = [0.0; 6];
-        // The history part of the time derivative at the nodes.
-        let (mut hu, mut ht) = ([[0.0; 2]; 6], [0.0; 6]);
-        for a in 0..6 {
-            let n = tri[a] as usize;
-            if let Some(h) = hist {
-                hu[a] = [h[d.u(n, 0)], h[d.u(n, 1)]];
-                if d.heat { ht[a] = h[d.t(n)]; }
-            }
-            xy[a] = mesh.nodes[n];
-            ue[a] = [x[d.u(n, 0)], x[d.u(n, 1)]];
-            idx[2 * a] = d.u(n, 0);
-            idx[2 * a + 1] = d.u(n, 1);
-            if d.heat {
-                te[a] = x[d.t(n)];
-                idx[15 + a] = d.t(n);
-            }
+    let tri = &mesh.tris[ei];
+    let mut xy = [[0.0; 2]; 6];
+    let mut ue = [[0.0; 2]; 6];
+    let mut pe = [0.0; 3];
+    let mut te = [0.0; 6];
+    // The history part of the time derivative at the nodes.
+    let (mut hu, mut ht) = ([[0.0; 2]; 6], [0.0; 6]);
+    for a in 0..6 {
+        let n = tri[a] as usize;
+        if let Some(h) = hist {
+            hu[a] = [h[d.u(n, 0)], h[d.u(n, 1)]];
+            if d.heat { ht[a] = h[d.t(n)]; }
         }
-        for b in 0..3 {
-            pe[b] = x[d.p(tri[b] as usize)];
-            idx[12 + b] = d.p(tri[b] as usize);
+        xy[a] = mesh.nodes[n];
+        ue[a] = [x[d.u(n, 0)], x[d.u(n, 1)]];
+        idx[2 * a] = d.u(n, 0);
+        idx[2 * a + 1] = d.u(n, 1);
+        if d.heat {
+            te[a] = x[d.t(n)];
+            idx[15 + a] = d.t(n);
         }
-        let mut re = [0.0f64; 21];
-        let want = jac.is_some();
-        // A solid element (0.2.6): heat conduction only, ρ cp ∂T/∂t − k ∇²T = S in weak form.
-        if let Some([ks, rhos, cps]) = s.solid.get(ei).copied().flatten() {
-            if !d.heat { continue; }
-            if want { ke.iter_mut().for_each(|v| *v = 0.0); }
-            let rcs = rhos * cps;
-            for q in QP {
-                let e = geo(&xy, q.0, q.1);
-                let w = e.det * q.2 * if s.axi { e.x[1].max(1e-300) } else { 1.0 };
-                let (mut t, mut gt, mut th) = (0.0, [0.0; 2], 0.0);
-                for a in 0..6 {
-                    t += e.n[a] * te[a];
-                    gt[0] += e.dn[a][0] * te[a];
-                    gt[1] += e.dn[a][1] * te[a];
-                    th += e.n[a] * ht[a];
-                }
-                let tt = a0 * t + th;
-                let src = s.source.as_ref().map(|f| f(e.x)).unwrap_or(0.0);
-                for a in 0..6 {
-                    re[15 + a] += w * (rcs * tt * e.n[a] + ks * (gt[0] * e.dn[a][0] + gt[1] * e.dn[a][1]) - src * e.n[a]);
-                    if want {
-                        for b in 0..6 {
-                            ke[(15 + a) * 21 + 15 + b] += w * (rcs * a0 * e.n[b] * e.n[a] + ks * (e.dn[a][0] * e.dn[b][0] + e.dn[a][1] * e.dn[b][1]));
-                        }
-                    }
-                }
-            }
-            for a in 15..21 {
-                r[idx[a]] += re[a];
-            }
-            if let Some((j, f)) = jac.as_mut() {
-                for a in 15..21 {
-                    let (ra, na) = f.spread(idx[a]);
-                    for b in 15..21 {
-                        let v = ke[a * 21 + b];
-                        if v == 0.0 { continue; }
-                        let (cb, nb) = f.spread(idx[b]);
-                        for &(row, wa) in &ra[..na] {
-                            for &(col, wb) in &cb[..nb] {
-                                j.add(row, col, v * wa * wb);
-                            }
-                        }
-                    }
-                }
-            }
-            continue;
-        }
-        // The shape functions' Laplacians and the corners' gradients, for the stabilisation.
-        let (lapn, gl) = if s.supg { laplacians(&xy) } else { ([0.0; 6], [[0.0; 2]; 3]) };
-        if want {
-            ke.iter_mut().for_each(|v| *v = 0.0);
-        }
+    }
+    for b in 0..3 {
+        pe[b] = x[d.p(tri[b] as usize)];
+        idx[12 + b] = d.p(tri[b] as usize);
+    }
+    *re = [0.0f64; 21];
+    // A solid element (0.2.6): heat conduction only, ρ cp ∂T/∂t − k ∇²T = S in weak form.
+    if let Some([ks, rhos, cps]) = s.solid.get(ei).copied().flatten() {
+        if !d.heat { return None; }
+        if want { ke.iter_mut().for_each(|v| *v = 0.0); }
+        let rcs = rhos * cps;
         for q in QP {
             let e = geo(&xy, q.0, q.1);
-            // Axisymmetric: every integral is weighted by the radius r = y.
-            let rad = e.x[1].max(1e-300);
-            let w = e.det * q.2 * if s.axi { rad } else { 1.0 };
-            let (mut u, mut gu, mut p, mut t, mut gt) = ([0.0; 2], [[0.0; 2]; 2], 0.0, 0.0, [0.0; 2]);
+            let w = e.det * q.2 * if s.axi { e.x[1].max(1e-300) } else { 1.0 };
+            let (mut t, mut gt, mut th) = (0.0, [0.0; 2], 0.0);
             for a in 0..6 {
-                for i in 0..2 {
-                    u[i] += e.n[a] * ue[a][i];
-                    gu[i][0] += e.dn[a][0] * ue[a][i];
-                    gu[i][1] += e.dn[a][1] * ue[a][i];
-                }
                 t += e.n[a] * te[a];
                 gt[0] += e.dn[a][0] * te[a];
                 gt[1] += e.dn[a][1] * te[a];
+                th += e.n[a] * ht[a];
             }
-            for b in 0..3 {
-                p += e.l[b] * pe[b];
-            }
-            // ∂u/∂t and ∂T/∂t here (zero when steady).
-            let (mut ut, mut tt) = ([a0 * u[0], a0 * u[1]], a0 * t);
-            if hist.is_some() {
-                for a in 0..6 {
-                    ut[0] += e.n[a] * hu[a][0];
-                    ut[1] += e.n[a] * hu[a][1];
-                    tt += e.n[a] * ht[a];
-                }
-            }
-            // The hoop strain u_r / r of a round body (zero in plane flow).
-            let hoop = if s.axi { u[1] / rad } else { 0.0 };
-            let div = gu[0][0] + gu[1][1] + hoop;
-            // The viscosity here: constant (the Laplacian form), or from the shear rate and the
-            // temperature (the symmetric form, ∇·(μ (∇u + ∇uᵀ))).
-            let sym = !s.visc.is_newtonian() || s.mu_t.is_some();
-            let (mut muq, mut dmu_g, mut dmu_t, mut ge) = (s.mu, 0.0, 0.0, 1.0);
-            let sr = [[2.0 * gu[0][0], gu[0][1] + gu[1][0]], [gu[0][1] + gu[1][0], 2.0 * gu[1][1]]];
-            if sym {
-                let g2 = 0.5 * (sr[0][0] * sr[0][0] + 2.0 * sr[0][1] * sr[0][1] + sr[1][1] * sr[1][1]) + 2.0 * hoop * hoop;
-                ge = (g2 + s.gamma0 * s.gamma0).sqrt().max(1e-300);
-                let (base, dbase) = match &s.mu_t { Some(tab) if d.heat => tab.at(t), _ => (s.mu, 0.0) };
-                let (v, dv) = s.visc.at(base, ge);
-                muq = v;
-                dmu_g = dv;
-                dmu_t = if s.visc.is_newtonian() { dbase } else { 0.0 };
-            }
-            // (μ (∇u + ∇uᵀ))·∇N for every shape function, per component.
-            let mut sa = [[0.0; 2]; 6];
-            if sym {
-                for a in 0..6 {
-                    for i in 0..2 {
-                        sa[a][i] = sr[i][0] * e.dn[a][0] + sr[i][1] * e.dn[a][1];
-                    }
-                    // The hoop part of 2D:∇v for the radial component.
-                    if s.axi { sa[a][1] += 2.0 * hoop * e.n[a] / rad; }
-                }
-            }
-            let conv = [u[0] * gu[0][0] + u[1] * gu[0][1], u[0] * gu[1][0] + u[1] * gu[1][1]];
-            let body = match &s.force { Some(f) => { let v = f(e.x); [v[0] * lam, v[1] * lam] } None => [0.0; 2] };
-            let dt = t - s.t_ref;
-            // u·∇N for every shape function.
-            let mut adv = [0.0; 6];
+            let tt = a0 * t + th;
+            let src = s.source.as_ref().map(|f| f(e.x)).unwrap_or(0.0);
             for a in 0..6 {
-                adv[a] = u[0] * e.dn[a][0] + u[1] * e.dn[a][1];
+                re[15 + a] += w * (rcs * tt * e.n[a] + ks * (gt[0] * e.dn[a][0] + gt[1] * e.dn[a][1]) - src * e.n[a]);
+                if want {
+                    for b in 0..6 {
+                        ke[(15 + a) * 21 + 15 + b] += w * (rcs * a0 * e.n[b] * e.n[a] + ks * (e.dn[a][0] * e.dn[b][0] + e.dn[a][1] * e.dn[b][1]));
+                    }
+                }
             }
+        }
+        return Some((15, 21));
+    }
+    // The shape functions' Laplacians and the corners' gradients, for the stabilisation.
+    let (lapn, gl) = if s.supg { laplacians(&xy) } else { ([0.0; 6], [[0.0; 2]; 3]) };
+    if want {
+        ke.iter_mut().for_each(|v| *v = 0.0);
+    }
+    for q in QP {
+        let e = geo(&xy, q.0, q.1);
+        // Axisymmetric: every integral is weighted by the radius r = y.
+        let rad = e.x[1].max(1e-300);
+        let w = e.det * q.2 * if s.axi { rad } else { 1.0 };
+        let (mut u, mut gu, mut p, mut t, mut gt) = ([0.0; 2], [[0.0; 2]; 2], 0.0, 0.0, [0.0; 2]);
+        for a in 0..6 {
+            for i in 0..2 {
+                u[i] += e.n[a] * ue[a][i];
+                gu[i][0] += e.dn[a][0] * ue[a][i];
+                gu[i][1] += e.dn[a][1] * ue[a][i];
+            }
+            t += e.n[a] * te[a];
+            gt[0] += e.dn[a][0] * te[a];
+            gt[1] += e.dn[a][1] * te[a];
+        }
+        for b in 0..3 {
+            p += e.l[b] * pe[b];
+        }
+        // ∂u/∂t and ∂T/∂t here (zero when steady).
+        let (mut ut, mut tt) = ([a0 * u[0], a0 * u[1]], a0 * t);
+        if hist.is_some() {
+            for a in 0..6 {
+                ut[0] += e.n[a] * hu[a][0];
+                ut[1] += e.n[a] * hu[a][1];
+                tt += e.n[a] * ht[a];
+            }
+        }
+        // The hoop strain u_r / r of a round body (zero in plane flow).
+        let hoop = if s.axi { u[1] / rad } else { 0.0 };
+        let div = gu[0][0] + gu[1][1] + hoop;
+        // The viscosity here: constant (the Laplacian form), or from the shear rate and the
+        // temperature (the symmetric form, ∇·(μ (∇u + ∇uᵀ))).
+        let sym = !s.visc.is_newtonian() || s.mu_t.is_some();
+        let (mut muq, mut dmu_g, mut dmu_t, mut ge) = (s.mu, 0.0, 0.0, 1.0);
+        let sr = [[2.0 * gu[0][0], gu[0][1] + gu[1][0]], [gu[0][1] + gu[1][0], 2.0 * gu[1][1]]];
+        if sym {
+            let g2 = 0.5 * (sr[0][0] * sr[0][0] + 2.0 * sr[0][1] * sr[0][1] + sr[1][1] * sr[1][1]) + 2.0 * hoop * hoop;
+            ge = (g2 + s.gamma0 * s.gamma0).sqrt().max(1e-300);
+            let (base, dbase) = match &s.mu_t { Some(tab) if d.heat => tab.at(t), _ => (s.mu, 0.0) };
+            let (v, dv) = s.visc.at(base, ge);
+            muq = v;
+            dmu_g = dv;
+            dmu_t = if s.visc.is_newtonian() { dbase } else { 0.0 };
+        }
+        // (μ (∇u + ∇uᵀ))·∇N for every shape function, per component.
+        let mut sa = [[0.0; 2]; 6];
+        if sym {
             for a in 0..6 {
                 for i in 0..2 {
-                    // ∇·v of a round body has v_r / r too.
-                    let dv = e.dn[a][i] + if s.axi && i == 1 { e.n[a] / rad } else { 0.0 };
-                    let mut visc = if sym { muq * sa[a][i] } else { s.mu * (gu[i][0] * e.dn[a][0] + gu[i][1] * e.dn[a][1]) };
-                    if s.axi && i == 1 && !sym { visc += s.mu * hoop * e.n[a] / rad; }
-                    re[2 * a + i] += w * (s.rho * (conv[i] + ut[i]) * e.n[a] + visc - p * dv + s.grad_div * div * dv + (buoy * dt * g[i] - body[i]) * e.n[a]);
+                    sa[a][i] = sr[i][0] * e.dn[a][0] + sr[i][1] * e.dn[a][1];
                 }
+                // The hoop part of 2D:∇v for the radial component.
+                if s.axi { sa[a][1] += 2.0 * hoop * e.n[a] / rad; }
+            }
+        }
+        let conv = [u[0] * gu[0][0] + u[1] * gu[0][1], u[0] * gu[1][0] + u[1] * gu[1][1]];
+        let body = match &s.force { Some(f) => { let v = f(e.x); [v[0] * lam, v[1] * lam] } None => [0.0; 2] };
+        let dt = t - s.t_ref;
+        // u·∇N for every shape function.
+        let mut adv = [0.0; 6];
+        for a in 0..6 {
+            adv[a] = u[0] * e.dn[a][0] + u[1] * e.dn[a][1];
+        }
+        for a in 0..6 {
+            for i in 0..2 {
+                // ∇·v of a round body has v_r / r too.
+                let dv = e.dn[a][i] + if s.axi && i == 1 { e.n[a] / rad } else { 0.0 };
+                let mut visc = if sym { muq * sa[a][i] } else { s.mu * (gu[i][0] * e.dn[a][0] + gu[i][1] * e.dn[a][1]) };
+                if s.axi && i == 1 && !sym { visc += s.mu * hoop * e.n[a] / rad; }
+                re[2 * a + i] += w * (s.rho * (conv[i] + ut[i]) * e.n[a] + visc - p * dv + s.grad_div * div * dv + (buoy * dt * g[i] - body[i]) * e.n[a]);
+            }
+        }
+        for b in 0..3 {
+            re[12 + b] -= w * e.l[b] * div;
+        }
+        // ∇·N for each shape function and component, with the hoop part for the radial one.
+        let dvf = |a: usize, i: usize| e.dn[a][i] + if s.axi && i == 1 { e.n[a] / rad } else { 0.0 };
+        if d.heat {
+            let src = s.source.as_ref().map(|f| f(e.x)).unwrap_or(0.0);
+            let ugt = u[0] * gt[0] + u[1] * gt[1];
+            for a in 0..6 {
+                re[15 + a] += w * (rcp * (ugt + tt) * e.n[a] + s.k * (gt[0] * e.dn[a][0] + gt[1] * e.dn[a][1]) - src * e.n[a]);
+            }
+        }
+        // Streamline-upwind/Petrov–Galerkin terms.
+        if s.supg {
+            let speed = u[0].hypot(u[1]);
+            // The element's length along the flow, from the corners' gradients; halved for P2.
+            let along: f64 = (0..3).map(|k| (u[0] * gl[k][0] + u[1] * gl[k][1]).abs()).sum();
+            let area = 0.5 * e.det.abs();
+            let h = 0.5 * if along > 1e-300 * speed && speed > 0.0 { 2.0 * speed / along } else { (2.0 * area).sqrt() };
+            let rate = (4.0 / 3.0) * a0;
+            let tau_of = |diff: f64| if let Some(t) = s.tau_fixed { t } else { 1.0 / (rate * rate + (2.0 * speed / h).powi(2) + (4.0 * diff / (h * h)).powi(2)).sqrt() };
+            let tau = tau_of(muq / s.rho);
+            let mut lapu = [0.0; 2];
+            let mut gp = [0.0; 2];
+            for a in 0..6 {
+                lapu[0] += lapn[a] * ue[a][0];
+                lapu[1] += lapn[a] * ue[a][1];
             }
             for b in 0..3 {
-                re[12 + b] -= w * e.l[b] * div;
+                gp[0] += e.dl[b][0] * pe[b];
+                gp[1] += e.dl[b][1] * pe[b];
             }
-            // ∇·N for each shape function and component, with the hoop part for the radial one.
-            let dvf = |a: usize, i: usize| e.dn[a][i] + if s.axi && i == 1 { e.n[a] / rad } else { 0.0 };
+            let ru = [0, 1].map(|i| s.rho * (ut[i] + conv[i]) - muq * lapu[i] + gp[i] + buoy * dt * g[i] - body[i]);
+            for a in 0..6 {
+                for i in 0..2 {
+                    re[2 * a + i] += w * tau * adv[a] * ru[i];
+                }
+            }
+            let (tau_t, mut rt) = (if d.heat { tau_of(s.k / rcp) } else { 0.0 }, 0.0);
             if d.heat {
+                let lapt: f64 = (0..6).map(|a| lapn[a] * te[a]).sum();
                 let src = s.source.as_ref().map(|f| f(e.x)).unwrap_or(0.0);
-                let ugt = u[0] * gt[0] + u[1] * gt[1];
+                rt = rcp * (tt + u[0] * gt[0] + u[1] * gt[1]) - s.k * lapt - src;
                 for a in 0..6 {
-                    re[15 + a] += w * (rcp * (ugt + tt) * e.n[a] + s.k * (gt[0] * e.dn[a][0] + gt[1] * e.dn[a][1]) - src * e.n[a]);
-                }
-            }
-            // Streamline-upwind/Petrov–Galerkin terms.
-            if s.supg {
-                let speed = u[0].hypot(u[1]);
-                // The element's length along the flow, from the corners' gradients; halved for P2.
-                let along: f64 = (0..3).map(|k| (u[0] * gl[k][0] + u[1] * gl[k][1]).abs()).sum();
-                let area = 0.5 * e.det.abs();
-                let h = 0.5 * if along > 1e-300 * speed && speed > 0.0 { 2.0 * speed / along } else { (2.0 * area).sqrt() };
-                let rate = (4.0 / 3.0) * a0;
-                let tau_of = |diff: f64| if let Some(t) = s.tau_fixed { t } else { 1.0 / (rate * rate + (2.0 * speed / h).powi(2) + (4.0 * diff / (h * h)).powi(2)).sqrt() };
-                let tau = tau_of(muq / s.rho);
-                let mut lapu = [0.0; 2];
-                let mut gp = [0.0; 2];
-                for a in 0..6 {
-                    lapu[0] += lapn[a] * ue[a][0];
-                    lapu[1] += lapn[a] * ue[a][1];
-                }
-                for b in 0..3 {
-                    gp[0] += e.dl[b][0] * pe[b];
-                    gp[1] += e.dl[b][1] * pe[b];
-                }
-                let ru = [0, 1].map(|i| s.rho * (ut[i] + conv[i]) - muq * lapu[i] + gp[i] + buoy * dt * g[i] - body[i]);
-                for a in 0..6 {
-                    for i in 0..2 {
-                        re[2 * a + i] += w * tau * adv[a] * ru[i];
-                    }
-                }
-                let (tau_t, mut rt) = (if d.heat { tau_of(s.k / rcp) } else { 0.0 }, 0.0);
-                if d.heat {
-                    let lapt: f64 = (0..6).map(|a| lapn[a] * te[a]).sum();
-                    let src = s.source.as_ref().map(|f| f(e.x)).unwrap_or(0.0);
-                    rt = rcp * (tt + u[0] * gt[0] + u[1] * gt[1]) - s.k * lapt - src;
-                    for a in 0..6 {
-                        re[15 + a] += w * tau_t * adv[a] * rt;
-                    }
-                }
-                if want {
-                    for a in 0..6 {
-                        let wa = w * tau * adv[a];
-                        for b in 0..6 {
-                            let lin = s.rho * (a0 * e.n[b] + adv[b]) - muq * lapn[b];
-                            for i in 0..2 {
-                                for j in 0..2 {
-                                    let mut v = if i == j { wa * lin } else { 0.0 };
-                                    if newton {
-                                        v += wa * s.rho * e.n[b] * gu[i][j];
-                                        // The test function u·∇N_a changes with u too.
-                                        v += w * tau * e.n[b] * e.dn[a][j] * ru[i];
-                                    }
-                                    ke[(2 * a + i) * 21 + 2 * b + j] += v;
-                                }
-                                if d.heat {
-                                    ke[(2 * a + i) * 21 + 15 + b] += wa * buoy * g[i] * e.n[b];
-                                }
-                            }
-                            if d.heat {
-                                let wt = w * tau_t * adv[a];
-                                ke[(15 + a) * 21 + 15 + b] += wt * (rcp * (a0 * e.n[b] + adv[b]) - s.k * lapn[b]);
-                                if newton {
-                                    for j in 0..2 {
-                                        ke[(15 + a) * 21 + 2 * b + j] += wt * rcp * e.n[b] * gt[j] + w * tau_t * e.n[b] * e.dn[a][j] * rt;
-                                    }
-                                }
-                            }
-                        }
-                        for b in 0..3 {
-                            for i in 0..2 {
-                                ke[(2 * a + i) * 21 + 12 + b] += wa * e.dl[b][i];
-                            }
-                        }
-                    }
+                    re[15 + a] += w * tau_t * adv[a] * rt;
                 }
             }
             if want {
                 for a in 0..6 {
+                    let wa = w * tau * adv[a];
                     for b in 0..6 {
-                        let lap = e.dn[a][0] * e.dn[b][0] + e.dn[a][1] * e.dn[b][1];
-                        let same = w * (s.rho * (adv[b] + a0 * e.n[b]) * e.n[a] + muq * lap);
+                        let lin = s.rho * (a0 * e.n[b] + adv[b]) - muq * lapn[b];
                         for i in 0..2 {
                             for j in 0..2 {
-                                let mut v = w * s.grad_div * dvf(a, i) * dvf(b, j);
-                                if i == j { v += same; }
-                                // The hoop term of the radial component: μ u_r v_r / r² (2μ in the symmetric form).
-                                if s.axi && i == 1 && j == 1 { v += w * muq * if sym { 2.0 } else { 1.0 } * e.n[a] * e.n[b] / (rad * rad); }
-                                if newton { v += w * s.rho * e.n[b] * gu[i][j] * e.n[a]; }
-                                if sym {
-                                    v += w * muq * e.dn[b][i] * e.dn[a][j];
-                                    // How the viscosity changes with the shear rate.
-                                    if newton && dmu_g != 0.0 { v += w * dmu_g / ge * sa[b][j] * sa[a][i]; }
+                                let mut v = if i == j { wa * lin } else { 0.0 };
+                                if newton {
+                                    v += wa * s.rho * e.n[b] * gu[i][j];
+                                    // The test function u·∇N_a changes with u too.
+                                    v += w * tau * e.n[b] * e.dn[a][j] * ru[i];
                                 }
                                 ke[(2 * a + i) * 21 + 2 * b + j] += v;
                             }
                             if d.heat {
-                                // Momentum against temperature (buoyancy), energy against velocity.
-                                ke[(2 * a + i) * 21 + 15 + b] += w * buoy * g[i] * e.n[b] * e.n[a];
-                                // How the viscosity changes with the temperature.
-                                if newton && dmu_t != 0.0 { ke[(2 * a + i) * 21 + 15 + b] += w * dmu_t * e.n[b] * sa[a][i]; }
-                                if newton { ke[(15 + a) * 21 + 2 * b + i] += w * rcp * e.n[b] * gt[i] * e.n[a]; }
+                                ke[(2 * a + i) * 21 + 15 + b] += wa * buoy * g[i] * e.n[b];
                             }
                         }
                         if d.heat {
-                            ke[(15 + a) * 21 + 15 + b] += w * (rcp * (adv[b] + a0 * e.n[b]) * e.n[a] + s.k * lap);
+                            let wt = w * tau_t * adv[a];
+                            ke[(15 + a) * 21 + 15 + b] += wt * (rcp * (a0 * e.n[b] + adv[b]) - s.k * lapn[b]);
+                            if newton {
+                                for j in 0..2 {
+                                    ke[(15 + a) * 21 + 2 * b + j] += wt * rcp * e.n[b] * gt[j] + w * tau_t * e.n[b] * e.dn[a][j] * rt;
+                                }
+                            }
                         }
                     }
                     for b in 0..3 {
                         for i in 0..2 {
-                            let v = -w * e.l[b] * dvf(a, i);
-                            ke[(2 * a + i) * 21 + 12 + b] += v;
-                            ke[(12 + b) * 21 + 2 * a + i] += v;
+                            ke[(2 * a + i) * 21 + 12 + b] += wa * e.dl[b][i];
                         }
                     }
                 }
             }
         }
-        for a in 0..nl {
-            r[idx[a]] += re[a];
-        }
-        if let Some((j, f)) = jac.as_mut() {
-            for a in 0..nl {
-                let (ra, na) = f.spread(idx[a]);
-                if na == 0 { continue; }
-                for b in 0..nl {
-                    let v = ke[a * 21 + b];
-                    if v == 0.0 { continue; }
-                    let (cb, nb) = f.spread(idx[b]);
-                    for &(row, wa) in &ra[..na] {
-                        for &(col, wb) in &cb[..nb] {
-                            j.add(row, col, v * wa * wb);
+        if want {
+            for a in 0..6 {
+                for b in 0..6 {
+                    let lap = e.dn[a][0] * e.dn[b][0] + e.dn[a][1] * e.dn[b][1];
+                    let same = w * (s.rho * (adv[b] + a0 * e.n[b]) * e.n[a] + muq * lap);
+                    for i in 0..2 {
+                        for j in 0..2 {
+                            let mut v = w * s.grad_div * dvf(a, i) * dvf(b, j);
+                            if i == j { v += same; }
+                            // The hoop term of the radial component: μ u_r v_r / r² (2μ in the symmetric form).
+                            if s.axi && i == 1 && j == 1 { v += w * muq * if sym { 2.0 } else { 1.0 } * e.n[a] * e.n[b] / (rad * rad); }
+                            if newton { v += w * s.rho * e.n[b] * gu[i][j] * e.n[a]; }
+                            if sym {
+                                v += w * muq * e.dn[b][i] * e.dn[a][j];
+                                // How the viscosity changes with the shear rate.
+                                if newton && dmu_g != 0.0 { v += w * dmu_g / ge * sa[b][j] * sa[a][i]; }
+                            }
+                            ke[(2 * a + i) * 21 + 2 * b + j] += v;
                         }
+                        if d.heat {
+                            // Momentum against temperature (buoyancy), energy against velocity.
+                            ke[(2 * a + i) * 21 + 15 + b] += w * buoy * g[i] * e.n[b] * e.n[a];
+                            // How the viscosity changes with the temperature.
+                            if newton && dmu_t != 0.0 { ke[(2 * a + i) * 21 + 15 + b] += w * dmu_t * e.n[b] * sa[a][i]; }
+                            if newton { ke[(15 + a) * 21 + 2 * b + i] += w * rcp * e.n[b] * gt[i] * e.n[a]; }
+                        }
+                    }
+                    if d.heat {
+                        ke[(15 + a) * 21 + 15 + b] += w * (rcp * (adv[b] + a0 * e.n[b]) * e.n[a] + s.k * lap);
+                    }
+                }
+                for b in 0..3 {
+                    for i in 0..2 {
+                        let v = -w * e.l[b] * dvf(a, i);
+                        ke[(2 * a + i) * 21 + 12 + b] += v;
+                        ke[(12 + b) * 21 + 2 * a + i] += v;
                     }
                 }
             }
         }
     }
-    // Boundary loads: the pressure at open edges, and heat fluxes.
+    Some((0, nl))
+}
+
+/// The boundary loads: the pressure at open edges, and heat fluxes and convection (serial: the
+/// edges are few).
+fn boundary(c: &Ctx, r: &mut [f64], mut jac: Option<(&mut Csc, &Free)>) {
+    let Ctx { mesh, s, d, x, lam, .. } = *c;
     let edge = |i: usize| { let e = &mesh.edges[i]; (e.n, mesh.nodes[e.n[0] as usize], mesh.nodes[e.n[1] as usize], mesh.nodes[e.n[2] as usize]) };
     for &(i, pressure) in s.outlets.iter().chain(&s.jumps) {
         if pressure == 0.0 { continue; }
@@ -693,5 +747,4 @@ pub fn assemble(mesh: &Mesh, s: &Setup, d: Dofs, x: &[f64], load: Load, newton: 
             }
         }
     }
-    r
 }

@@ -31,7 +31,7 @@
 //! and at the end, so momentum, continuity and energy (in different units) weigh alike.
 
 use crate::amg::{transpose, Amg};
-use crate::krylov::{fgmres, Csr, Krylov};
+use crate::krylov::{gmres, rcm, Csr, Krylov};
 use crate::sparse::{Blocks, Csc, LinearReport, LinearSolver, PressureOps, SparseLu};
 use flow_core::model::Linear as Choice;
 
@@ -55,14 +55,67 @@ impl Default for Options {
 
 /// Unknowns above which Auto chooses the iterative solver.
 pub const AUTO_THRESHOLD: usize = 300_000;
-/// Unknowns up to which a system the iterative solver could not solve is solved directly instead
-/// (above it the direct factors would likely not fit in memory).
+/// Unknowns up to which a system the iterative solver could not solve is solved directly instead,
+/// when the direct factors' estimated memory also fits (`direct_fits`).
 pub const DIRECT_MAX: usize = 600_000;
+/// The share of the memory available that the direct solver may be expected to take.
+pub const DIRECT_SHARE: f64 = 0.6;
+
+/// The direct solver's estimated peak memory (bytes) for a matrix with `nnz` nonzeros (0.2.10):
+/// 2.16 GB at 3.53 million nonzeros, growing as nnz^1.3, the fit to the lid-driven cavity at
+/// Re 100 measured at 3.5 and 7.4 million nonzeros (123 380 and 258 821 unknowns: 2.16 and
+/// 5.70 GB peak). The factors' fill grows faster than the matrix (George 1973 for the regular
+/// grid), so no fixed number of bytes per unknown holds.
+pub fn direct_bytes(nnz: usize) -> f64 {
+    2.16e9 * (nnz as f64 / 3.53e6).powf(1.3)
+}
+
+/// The memory this process may still take (bytes): the operating system's available memory, and
+/// on Linux the control group's limit when it is lower; None when it cannot be read.
+pub fn available_bytes() -> Option<f64> {
+    #[cfg(target_os = "linux")]
+    {
+        let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let kb = meminfo.lines().find(|l| l.starts_with("MemAvailable:"))?.split_whitespace().nth(1)?.parse::<f64>().ok()?;
+        let mut avail = kb * 1024.0;
+        let read = |p: &str| std::fs::read_to_string(p).ok().and_then(|s| s.trim().parse::<f64>().ok());
+        if let (Some(max), Some(cur)) = (read("/sys/fs/cgroup/memory.max"), read("/sys/fs/cgroup/memory.current")) {
+            avail = avail.min((max - cur).max(0.0));
+        }
+        Some(avail)
+    }
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct MemoryStatusEx { length: u32, load: u32, total_phys: u64, avail_phys: u64, total_page: u64, avail_page: u64, total_virtual: u64, avail_virtual: u64, avail_extended: u64 }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+        }
+        let mut st = MemoryStatusEx { length: std::mem::size_of::<MemoryStatusEx>() as u32, load: 0, total_phys: 0, avail_phys: 0, total_page: 0, avail_page: 0, total_virtual: 0, avail_virtual: 0, avail_extended: 0 };
+        // SAFETY: the structure is the documented MEMORYSTATUSEX with its length set, as the call requires.
+        let ok = unsafe { GlobalMemoryStatusEx(&mut st) } != 0;
+        ok.then_some(st.avail_phys as f64)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        None
+    }
+}
+
+/// Whether the direct solver's factors of a matrix with `nnz` nonzeros should fit: their
+/// estimate within `DIRECT_SHARE` of the memory available (true when that cannot be read).
+pub fn direct_fits(nnz: usize) -> bool {
+    fits(nnz, available_bytes())
+}
+fn fits(nnz: usize, available: Option<f64>) -> bool {
+    available.map(|a| direct_bytes(nnz) <= DIRECT_SHARE * a).unwrap_or(true)
+}
 
 /// The approximation of the Schur complement's inverse.
 enum Schur {
     /// Pressure convection–diffusion: S⁻¹ ≈ M_p⁻¹ F_p A_p⁻¹ (+ γ M_p⁻¹ with grad-div).
-    Pcd { ap: SparseLu, fp: Csc, mp: Vec<f64>, gamma: f64 },
+    Pcd { ap: SparseLu, fp: Csr, mp: Vec<f64>, gamma: f64 },
     /// Least-squares commutator: S⁻¹ ≈ Ap⁻¹ (B M⁻¹ F M⁻¹ Bᵀ) Ap⁻¹, Ap = B M⁻¹ Bᵀ.
     Lsc { ap: SparseLu, minv: Vec<f64> },
 }
@@ -89,21 +142,61 @@ enum Pre {
 
 /// The CSR copy of `a` restricted to rows in block `rb` and columns in block `cb`.
 fn block_of(a: &Csc, group: &[u8], local: &[usize], sizes: [usize; 3], rb: u8, cb: u8) -> Csr {
-    let mut e = vec![];
+    let keep = |r: usize, c: usize, v: f64| group[r] == rb && group[c] == cb && v != 0.0;
+    let rows = sizes[rb as usize];
+    let mut ptr = vec![0usize; rows + 1];
     for c in 0..a.n {
-        if group[c] != cb {
-            continue;
-        }
         for k in a.col_ptr[c]..a.col_ptr[c + 1] {
-            let r = a.row_idx[k];
-            if group[r] == rb && a.val[k] != 0.0 {
-                e.push((local[r], local[c], a.val[k]));
+            if keep(a.row_idx[k], c, a.val[k]) {
+                ptr[local[a.row_idx[k]] + 1] += 1;
             }
         }
     }
-    // Column order gives entries sorted by column within each row once sorted by row (stable).
-    e.sort_by_key(|x| x.0);
-    Csr::from_sorted(sizes[rb as usize], sizes[cb as usize], &e)
+    for i in 0..rows {
+        ptr[i + 1] += ptr[i];
+    }
+    // Taken column by column, then each row sorted (the local order may differ from the global).
+    let mut next = ptr.clone();
+    let mut col = vec![0usize; ptr[rows]];
+    let mut val = vec![0.0; ptr[rows]];
+    for c in 0..a.n {
+        for k in a.col_ptr[c]..a.col_ptr[c + 1] {
+            let r = a.row_idx[k];
+            if keep(r, c, a.val[k]) {
+                let at = &mut next[local[r]];
+                col[*at] = local[c];
+                val[*at] = a.val[k];
+                *at += 1;
+            }
+        }
+    }
+    let mut pairs: Vec<(usize, f64)> = vec![];
+    for i in 0..rows {
+        let (s, e) = (ptr[i], ptr[i + 1]);
+        if col[s..e].windows(2).any(|w| w[0] > w[1]) {
+            pairs.clear();
+            pairs.extend(col[s..e].iter().copied().zip(val[s..e].iter().copied()));
+            pairs.sort_unstable_by_key(|p| p.0);
+            for (k, (c, v)) in pairs.iter().enumerate() {
+                col[s + k] = *c;
+                val[s + k] = *v;
+            }
+        }
+    }
+    Csr { rows, cols: sizes[cb as usize], ptr, col, val }
+}
+
+/// The matrix without its stored zeros.
+fn drop_zeros(a: Csr) -> Csr {
+    let mut e = Vec::with_capacity(a.nnz());
+    for i in 0..a.rows {
+        for k in a.ptr[i]..a.ptr[i + 1] {
+            if a.val[k] != 0.0 {
+                e.push((i, a.col[k], a.val[k]));
+            }
+        }
+    }
+    Csr::from_sorted(a.rows, a.cols, &e)
 }
 
 /// B W Bᵀ (W diagonal), factorised.
@@ -154,6 +247,18 @@ impl Saddle {
             sizes[*g as usize] += 1;
             idx[*g as usize].push(i);
         }
+        // The velocity and temperature rows in reverse Cuthill–McKee order (0.2.10): neighbours
+        // near each other, so the parts of the multigrid's smoother are compact and its work
+        // stays in the cache. The pressure rows keep their order (that of the pressure operators).
+        for b in [0u8, 2] {
+            if sizes[b as usize] > 0 {
+                let order = rcm(&block_of(a, group, &local, sizes, b, b));
+                idx[b as usize] = order.iter().map(|o| idx[b as usize][*o]).collect();
+                for (j, i) in idx[b as usize].iter().enumerate() {
+                    local[*i] = j;
+                }
+            }
+        }
         let blk = |r: u8, c: u8| block_of(a, group, &local, sizes, r, c);
         let (f, g, b, c, k) = (blk(0, 0), blk(0, 1), blk(1, 0), blk(0, 2), blk(2, 2));
         let f_amg = Amg::new(&f)?;
@@ -162,7 +267,7 @@ impl Saddle {
             Some(o) if o.mp.len() == sizes[1] && o.ap.n == sizes[1] && o.mp.iter().all(|m| *m > 0.0) => {
                 let mut ap = SparseLu::default();
                 ap.factor(&o.ap)?;
-                Schur::Pcd { ap, fp: o.fp.clone(), mp: o.mp.clone(), gamma: o.gamma }
+                Schur::Pcd { ap, fp: Csr::from_csc(&o.fp), mp: o.mp.clone(), gamma: o.gamma }
             }
             _ => {
                 // M: the velocity mass diagonal when known, else the diagonal of F.
@@ -195,7 +300,8 @@ impl Saddle {
             _ if np == 0 => vec![],
             Schur::Pcd { ap, fp, mp, gamma } => {
                 let y = ap.with_factors(&vp).unwrap_or_else(|| vec![0.0; np]);
-                let mut z = fp.mul(&y);
+                let mut z = vec![0.0; np];
+                fp.mul_into(&y, &mut z);
                 for i in 0..np {
                     z[i] = (z[i] + gamma * vp[i]) / mp[i];
                 }
@@ -244,8 +350,8 @@ pub struct Iterative {
     mass: Vec<f64>,
     /// The pressure operators for the next matrix.
     ops: Option<PressureOps>,
-    /// The last matrix (equilibrated), its row scales, and its preconditioner.
-    mat: Option<(Csc, Vec<f64>, Pre)>,
+    /// The last matrix (equilibrated, by rows), its row scales, and its preconditioner.
+    mat: Option<(Csr, Vec<f64>, Pre)>,
     report: LinearReport,
     direct: Option<SparseLu>,
     /// How the last solve ended.
@@ -260,6 +366,8 @@ impl Iterative {
         if !a.val.iter().all(|v| v.is_finite()) {
             return Err("The equations contain values that are not numbers; the last step went too far.".into());
         }
+        // The last matrix and preconditioner go first: at a million unknowns they are gigabytes.
+        self.mat = None;
         // Row equilibration: D = 1 / (largest entry of each row).
         let mut big = vec![0.0f64; a.n];
         for c in 0..a.n {
@@ -268,10 +376,10 @@ impl Iterative {
             }
         }
         let d: Vec<f64> = big.iter().map(|m| if *m > 0.0 { 1.0 / m } else { 1.0 }).collect();
-        let mut m = a.clone();
-        for c in 0..m.n {
-            for k in m.col_ptr[c]..m.col_ptr[c + 1] {
-                m.val[k] *= d[m.row_idx[k]];
+        let mut m = Csr::from_csc(a);
+        for i in 0..m.rows {
+            for k in m.ptr[i]..m.ptr[i + 1] {
+                m.val[k] *= d[i];
             }
         }
         // Without block information, every unknown is in one block.
@@ -280,10 +388,7 @@ impl Iterative {
             // Built from the matrix as assembled; applied to D⁻¹ v (the preconditioner of D A is P⁻¹ D⁻¹).
             Pre::Saddle(Box::new(Saddle::new(a, &group, &self.mass, self.ops.as_ref())?))
         } else {
-            let all = vec![0u8; a.n];
-            let local: Vec<usize> = (0..a.n).collect();
-            let whole = block_of(&m, &all, &local, [a.n, 0, 0], 0, 0);
-            Pre::Whole(Box::new(Amg::new(&whole)?))
+            Pre::Whole(Box::new(Amg::new(&drop_zeros(m.clone()))?))
         };
         self.mat = Some((m, d, pre));
         Ok(())
@@ -291,23 +396,13 @@ impl Iterative {
     /// GMRES with the stored matrix and preconditioner.
     fn krylov(&mut self, b: &[f64]) -> Option<(Vec<f64>, Krylov)> {
         let (m, d, pre) = self.mat.as_ref()?;
-        if m.n != b.len() {
+        if m.rows != b.len() {
             return None;
         }
         let db: Vec<f64> = b.iter().zip(d).map(|(x, s)| x * s).collect();
-        let mut x = vec![0.0; m.n];
-        let mut op = |v: &[f64], o: &mut [f64]| {
-            o.iter_mut().for_each(|x| *x = 0.0);
-            for c in 0..m.n {
-                let vc = v[c];
-                if vc != 0.0 {
-                    for k in m.col_ptr[c]..m.col_ptr[c + 1] {
-                        o[m.row_idx[k]] += m.val[k] * vc;
-                    }
-                }
-            }
-        };
-        let mut tmp = vec![0.0; m.n];
+        let mut x = vec![0.0; m.rows];
+        let mut op = |v: &[f64], o: &mut [f64]| m.mul_into(v, o);
+        let mut tmp = vec![0.0; m.rows];
         let mut pc = |v: &[f64], o: &mut [f64]| match pre {
             Pre::Saddle(sp) => {
                 for ((t, x), sc) in tmp.iter_mut().zip(v).zip(d) {
@@ -317,7 +412,8 @@ impl Iterative {
             }
             Pre::Whole(amg) => o.copy_from_slice(&amg.apply(v)),
         };
-        let k = fgmres(&mut op, &mut pc, &db, &mut x, self.opt.restart, self.opt.rtol, self.opt.max_iter);
+        // The preconditioner is a fixed linear operator: GMRES need not keep its vectors.
+        let k = gmres(&mut op, &mut pc, &db, &mut x, self.opt.restart, self.opt.rtol, self.opt.max_iter);
         self.last = k;
         self.report.iterations += k.iterations as u64;
         self.report.solves += 1;
@@ -365,7 +461,7 @@ impl LinearSolver for Iterative {
         // the system is small enough for the direct factors to fit.
         self.report.failed += 1;
         let why = match built { Err(e) => e, Ok(()) => format!("GMRES reached {:.1e} of the right-hand side in {} iterations", self.last.relative, self.last.iterations) };
-        if a.n <= self.opt.fallback_max {
+        if a.n <= self.opt.fallback_max && direct_fits(a.nnz()) {
             self.report.fallbacks += 1;
             let lu = self.direct.get_or_insert_with(SparseLu::default);
             let x = lu.solve(a, b)?;
@@ -373,7 +469,7 @@ impl LinearSolver for Iterative {
             self.mat = None;
             return Ok(x);
         }
-        Err(format!("the iterative linear solver did not converge ({why}), and with {} unknowns the model is too large to solve directly instead", a.n))
+        Err(format!("the iterative linear solver did not converge ({why}), and with {} unknowns the model is too large to solve directly instead (its factors would need about {:.1} GB)", a.n, direct_bytes(a.nnz()) / 1e9))
     }
     fn again(&mut self, b: &[f64]) -> Option<Vec<f64>> {
         if self.mat.is_none() {
@@ -388,7 +484,8 @@ impl LinearSolver for Iterative {
 }
 
 /// The linear solver a model asks for (`SolverSettings::linear`): direct, iterative, or, by
-/// default, direct below `threshold` unknowns and iterative above.
+/// default, direct up to `threshold` unknowns when its factors should fit in memory
+/// (`direct_fits`), and iterative otherwise (0.2.10; 0.2.9 went by the count alone).
 pub struct Auto {
     pub choice: Choice,
     pub threshold: usize,
@@ -396,17 +493,35 @@ pub struct Auto {
     iterative: Iterative,
     /// The iterative solver was used for the last system.
     using: bool,
+    /// The choice for the systems of this run, made from the first (n, nnz).
+    chosen: Option<(usize, usize, bool)>,
+    /// The memory available (bytes), when not the system's (tests).
+    pub available: Option<f64>,
 }
 
 impl Auto {
     pub fn new(choice: Choice) -> Auto {
-        Auto { choice, threshold: AUTO_THRESHOLD, direct: SparseLu::default(), iterative: Iterative::default(), using: false }
+        Auto { choice, threshold: AUTO_THRESHOLD, direct: SparseLu::default(), iterative: Iterative::default(), using: false, chosen: None, available: None }
     }
-    fn wants_iterative(&self, n: usize) -> bool {
+    /// Whether a system of `n` unknowns and `nnz` nonzeros goes to the iterative solver.
+    pub fn wants_iterative(&mut self, n: usize, nnz: usize) -> bool {
         match self.choice {
             Choice::Direct => false,
             Choice::Iterative => true,
-            Choice::Auto => n > self.threshold,
+            Choice::Auto => {
+                if let Some((m, z, it)) = self.chosen {
+                    if m == n && z == nnz {
+                        return it;
+                    }
+                }
+                // nnz = 0: not known yet (told only the rows); about 29 nonzeros per unknown.
+                let nz = if nnz > 0 { nnz } else { 29 * n };
+                let it = n > self.threshold || !fits(nz, self.available.or_else(available_bytes));
+                if nnz > 0 {
+                    self.chosen = Some((n, nnz, it));
+                }
+                it
+            }
         }
     }
 }
@@ -416,7 +531,7 @@ impl LinearSolver for Auto {
         if self.using { self.iterative.name() } else { self.direct.name() }
     }
     fn structure(&mut self, b: &Blocks) {
-        self.using = self.wants_iterative(b.block.len());
+        self.using = self.wants_iterative(b.block.len(), b.nnz);
         self.iterative.structure(b);
     }
     fn wants_pressure(&self) -> bool {
@@ -426,7 +541,7 @@ impl LinearSolver for Auto {
         self.iterative.pressure(ops);
     }
     fn solve(&mut self, a: &Csc, b: &[f64]) -> Result<Vec<f64>, String> {
-        self.using = self.wants_iterative(a.n);
+        self.using = self.wants_iterative(a.n, a.nnz());
         if self.using { self.iterative.solve(a, b) } else { self.direct.solve(a, b) }
     }
     fn again(&mut self, b: &[f64]) -> Option<Vec<f64>> {
@@ -510,7 +625,7 @@ mod tests {
             let want = SparseLu::default().solve(&sys.a, &sys.b).unwrap();
             for pcd in [true, false] {
                 let mut it = Iterative::new(Options { rtol: 1e-12, ..Default::default() });
-                it.structure(&Blocks { block: &sys.block, mass: &sys.mass });
+                it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
                 if pcd {
                     it.pressure(sys.ops.clone());
                 }
@@ -533,7 +648,7 @@ mod tests {
             let sys = system_on(24, true, newton, false, false, false);
             let want = SparseLu::default().solve(&sys.a, &sys.b).unwrap();
             let mut it = Iterative::new(Options { rtol: 1e-12, ..Default::default() });
-            it.structure(&Blocks { block: &sys.block, mass: &sys.mass });
+            it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
             it.pressure(sys.ops.clone());
             let x = it.solve(&sys.a, &sys.b).unwrap();
             let Some((_, _, Pre::Saddle(sp))) = &it.mat else { panic!() };
@@ -549,7 +664,7 @@ mod tests {
         // pressure part must be −S̃⁻¹ v_p with S̃ positive: v_p · z_p < 0.
         let sys = system(true, false, false, false, false);
         let mut it = Iterative::new(Options::default());
-        it.structure(&Blocks { block: &sys.block, mass: &sys.mass });
+        it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
         it.pressure(sys.ops.clone());
         it.build(&sys.a).unwrap();
         let Some((_, _, Pre::Saddle(sp))) = &it.mat else { panic!("a saddle-point preconditioner") };
@@ -558,7 +673,8 @@ mod tests {
         let v: Vec<f64> = (0..n).map(|i| ((i * 37 % 23) as f64 / 23.0) - 0.4).collect();
         let mut z = vec![0.0; n];
         sp.apply(&v, &mut z);
-        let pick = |b: u8, w: &[f64]| -> Vec<f64> { (0..n).filter(|i| sys.block[*i] == b).map(|i| w[i]).collect() };
+        // In the preconditioner's own order of each block.
+        let pick = |b: u8, w: &[f64]| -> Vec<f64> { sp.idx[b as usize].iter().map(|i| w[*i]).collect() };
         let (zu, zp, zt, vu, vp, vt) = (pick(0, &z), pick(1, &z), pick(2, &z), pick(0, &v), pick(1, &v), pick(2, &v));
         // F z_u + G z_p + C z_T = v_u.
         let mut lhs = vec![0.0; zu.len()];
@@ -571,7 +687,13 @@ mod tests {
         assert!(e < 1e-10 * vu.iter().fold(0.0f64, |m, x| m.max(x.abs())), "{e:e}");
         assert!(vp.iter().zip(&zp).map(|(a, b)| a * b).sum::<f64>() < 0.0);
         // K z_T = v_T.
-        let k = super::block_of(&sys.a, &sys.block, &{ let mut c = [0usize; 3]; sys.block.iter().map(|g| { c[*g as usize] += 1; c[*g as usize] - 1 }).collect::<Vec<_>>() }, [zu.len(), zp.len(), zt.len()], 2, 2);
+        let mut local = vec![0usize; n];
+        for part in &sp.idx {
+            for (j, i) in part.iter().enumerate() {
+                local[*i] = j;
+            }
+        }
+        let k = super::block_of(&sys.a, &sys.block, &local, [zu.len(), zp.len(), zt.len()], 2, 2);
         let mut kz = vec![0.0; zt.len()];
         k.mul_into(&zt, &mut kz);
         assert!(kz.iter().zip(&vt).all(|(a, b)| (a - b).abs() < 1e-10));
@@ -581,19 +703,39 @@ mod tests {
     fn auto_stays_direct_for_small_models_and_falls_back_when_gmres_fails() {
         let sys = system(false, true, false, false, false);
         let mut auto = Auto::new(Choice::Auto);
-        auto.structure(&Blocks { block: &sys.block, mass: &sys.mass });
+        auto.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
         assert!(!auto.wants_pressure() && auto.name() == "sparse direct LU");
         let want = auto.solve(&sys.a, &sys.b).unwrap();
         assert_eq!(auto.report(), LinearReport::default());
         // Iterative, with too few iterations allowed: the direct solver steps in, and says so.
         let mut it = Iterative::new(Options { max_iter: 2, ..Default::default() });
-        it.structure(&Blocks { block: &sys.block, mass: &sys.mass });
+        it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
         let x = it.solve(&sys.a, &sys.b).unwrap();
         assert!(agree(&x, &want) < 1e-12 && it.report().fallbacks == 1 && it.report().failed == 1);
         // Too large to fall back: an error in words.
         let mut it = Iterative::new(Options { max_iter: 2, fallback_max: 10, ..Default::default() });
-        it.structure(&Blocks { block: &sys.block, mass: &sys.mass });
+        it.structure(&Blocks { block: &sys.block, mass: &sys.mass, nnz: sys.a.nnz() });
         let e = it.solve(&sys.a, &sys.b).unwrap_err();
         assert!(e.contains("did not converge") && e.contains("too large"), "{e}");
+    }
+
+    #[test]
+    fn auto_goes_by_the_direct_solvers_memory_as_well_as_the_count() {
+        // The estimate: the measured cavity points, rising faster than the nonzeros.
+        assert!((direct_bytes(3_530_000) - 2.16e9).abs() < 1e7);
+        assert!((direct_bytes(7_430_000) / 5.7e9 - 1.0).abs() < 0.03);
+        let mut auto = Auto::new(Choice::Auto);
+        auto.available = Some(16e9);
+        assert!(!auto.wants_iterative(120_000, 3_500_000) && auto.wants_iterative(300_001, 8_700_000));
+        // On a computer with 2 GB free, a model of 120 000 unknowns goes iterative; a small one stays direct.
+        let mut auto = Auto::new(Choice::Auto);
+        auto.available = Some(2e9);
+        assert!(auto.wants_iterative(120_000, 3_500_000));
+        let mut auto = Auto::new(Choice::Auto);
+        auto.available = Some(2e9);
+        assert!(!auto.wants_iterative(9_000, 250_000));
+        // Asked for, either one whatever the size.
+        assert!(!Auto::new(Choice::Direct).wants_iterative(5_000_000, 1));
+        assert!(Auto::new(Choice::Iterative).wants_iterative(10, 1));
     }
 }

@@ -619,10 +619,15 @@ pub struct SolverSettings {
     /// The linear solver (0.2.9); left out of the file while Auto, so earlier files read as they were.
     #[serde(skip_serializing_if = "Linear::is_auto")]
     pub linear: Linear,
+    /// Threads for assembly and the linear solves (0.2.10); 0 = every core. Left out of the file
+    /// while 0. The answer does not depend on it.
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub threads: u32,
 }
+fn is_zero_u32(v: &u32) -> bool { *v == 0 }
 impl Default for SolverSettings {
     fn default() -> Self {
-        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false, time: TimeSettings::default(), supg: false, linear: Linear::Auto }
+        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false, time: TimeSettings::default(), supg: false, linear: Linear::Auto, threads: 0 }
     }
 }
 
@@ -1003,6 +1008,10 @@ impl Model {
             notes.push("The iteration limit was reset.".into());
         }
         s.picard = s.picard.min(1000);
+        if s.threads > 1024 {
+            s.threads = 0;
+            notes.push("The number of threads was out of range; every core is used.".into());
+        }
         fix(&mut s.tol, 1e-14, 1e-1, 1e-8, "The convergence tolerance", &mut notes);
         fix(&mut s.grad_div, 0.0, 1e9, 0.0, "The grad-div weight", &mut notes);
         if s.time.problem().is_some() {

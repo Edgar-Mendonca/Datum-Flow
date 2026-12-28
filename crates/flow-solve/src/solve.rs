@@ -2,8 +2,9 @@
 //! (fast near the answer). If that fails, or when asked, the driving is raised in steps from a
 //! gentle flow (continuation in the Reynolds or Rayleigh number), each step starting from the last.
 
-use crate::assemble::{assemble, free, mass_diagonal, pattern, pressure_operators, Dofs, Free, Load};
+use crate::assemble::{assemble_with, free, mass_diagonal, pattern, pressure_operators, Dofs, Free, Load};
 use crate::setup::Setup;
+use crate::par::{with_threads, Plan};
 use crate::sparse::{Blocks, Csc, LinearSolver};
 use flow_core::model::{Continuation, SolverSettings};
 use flow_mesh::Mesh;
@@ -81,6 +82,8 @@ pub struct Stats {
     /// (both 0 with the direct solver) (0.2.9).
     pub linear_iterations: u64,
     pub linear_solves: u32,
+    /// Threads the assembly and the linear solves used (0.2.10).
+    pub threads: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -113,6 +116,8 @@ pub(crate) struct Run<'a> {
     pub(crate) d: Dofs,
     pub(crate) fr: Free,
     pub(crate) jac: Csc,
+    /// How the assembly is shared over the threads (0.2.10).
+    pub(crate) plan: Plan,
     /// Largest norm of each block of the residual seen so far: the scale of "converged".
     pub(crate) scale: [f64; 3],
     /// ‖lumped corner areas‖ / L: times a speed, the continuity residual of a flow whose
@@ -181,7 +186,7 @@ impl Run<'_> {
         let s0 = self.s.clone();
         let s = &*s0;
         self.fix(x, lam);
-        *r = assemble(mesh, s, d, x, Load(lam), false, None);
+        *r = assemble_with(Some(&self.plan), mesh, s, d, x, Load(lam), false, None);
         let mut force_picard = 0u32;
         let mut stalls = 0u32;
         let mut first = f64::NAN;
@@ -205,7 +210,7 @@ impl Run<'_> {
                 break;
             }
             self.iter += 1;
-            assemble(mesh, s, d, x, Load(lam), newton, Some((&mut self.jac, &self.fr)));
+            assemble_with(Some(&self.plan), mesh, s, d, x, Load(lam), newton, Some((&mut self.jac, &self.fr)));
             let b: Vec<f64> = self.fr.fold(r, s).into_iter().map(|v| -v).collect();
             if solver.wants_pressure() {
                 solver.pressure(pressure_operators(mesh, s, d, x, &self.fr));
@@ -219,7 +224,7 @@ impl Run<'_> {
             if !newton {
                 force_picard = force_picard.saturating_sub(1);
                 *x = step(x, 1.0, &self.fr);
-                *r = assemble(mesh, s, d, x, Load(lam), false, None);
+                *r = assemble_with(Some(&self.plan), mesh, s, d, x, Load(lam), false, None);
                 continue;
             }
             // Newton with a backtracking line search on the scaled residual.
@@ -227,7 +232,7 @@ impl Run<'_> {
             let mut a = 1.0;
             for _ in 0..6 {
                 let xt = step(x, a, &self.fr);
-                let rt = assemble(mesh, s, d, &xt, Load(lam), false, None);
+                let rt = assemble_with(Some(&self.plan), mesh, s, d, &xt, Load(lam), false, None);
                 let st = self.scaled(&rt, &xt, false);
                 let mt = (st[0] * st[0] + st[1] * st[1] + st[2] * st[2]).sqrt();
                 // Near round-off the residual cannot fall further: a full step is as good as it gets.
@@ -267,6 +272,7 @@ pub(crate) fn prepare_with<'a>(mesh: &'a Mesh, s: &Setup, idle: bool) -> Result<
     }
     let fr = free(d, s);
     let jac = pattern(mesh, d, &fr);
+    let plan = Plan::new(mesh, d, &fr, &jac);
     let mut lumped = vec![0.0f64; d.nv];
     for t in &mesh.tris {
         let p = [mesh.nodes[t[0] as usize], mesh.nodes[t[1] as usize], mesh.nodes[t[2] as usize]];
@@ -275,7 +281,7 @@ pub(crate) fn prepare_with<'a>(mesh: &'a Mesh, s: &Setup, idle: bool) -> Result<
     }
     let len = lumped.iter().sum::<f64>().sqrt().max(1e-300);
     let weight = lumped.iter().map(|a| a * a).sum::<f64>().sqrt() / len;
-    let mut run = Run { mesh, s: std::sync::Arc::new(s.clone()), d, fr, jac, scale: [0.0; 3], weight, len, umax: 0.0, history: vec![], iter: 0, freeze: false };
+    let mut run = Run { mesh, s: std::sync::Arc::new(s.clone()), d, fr, jac, plan, scale: [0.0; 3], weight, len, umax: 0.0, history: vec![], iter: 0, freeze: false };
     // The cold start: fluid at rest at the reference temperature. Its residual at full driving
     // sets the scale every later residual is measured against.
     let mut cold = vec![0.0; d.n()];
@@ -283,7 +289,7 @@ pub(crate) fn prepare_with<'a>(mesh: &'a Mesh, s: &Setup, idle: bool) -> Result<
         for i in 0..d.nn { cold[d.t(i)] = s.t_ref; }
     }
     run.fix(&mut cold, 1.0);
-    let r_cold = assemble(mesh, s, d, &cold, Load(1.0), false, None);
+    let r_cold = assemble_with(Some(&run.plan), mesh, s, d, &cold, Load(1.0), false, None);
     run.scaled(&r_cold, &cold, true);
     if !idle && run.scale.iter().all(|v| *v == 0.0) {
         return Err("Nothing drives the flow: the fluid at rest already satisfies every equation.".into());
@@ -294,12 +300,14 @@ pub(crate) fn prepare_with<'a>(mesh: &'a Mesh, s: &Setup, idle: bool) -> Result<
 /// Tell the linear solver which unknown each row of the run's systems is.
 pub(crate) fn describe(run: &Run, solver: &mut dyn LinearSolver) {
     let mass = mass_diagonal(run.mesh, &run.s, run.d, &run.fr);
-    solver.structure(&Blocks { block: &run.fr.block, mass: &mass });
+    solver.structure(&Blocks { block: &run.fr.block, mass: &mass, nnz: run.jac.nnz() });
 }
 
 /// Say in the stats and the message which linear solver was used and what it took.
 pub(crate) fn linear_note(out: &mut Solved, solver: &dyn LinearSolver) {
     let r = solver.report();
+    let threads = rayon::current_num_threads();
+    out.stats.threads = threads as u32;
     out.stats.linear_solver = solver.name();
     out.stats.linear_iterations = r.iterations;
     out.stats.linear_solves = r.solves;
@@ -310,14 +318,18 @@ pub(crate) fn linear_note(out: &mut Solved, solver: &dyn LinearSolver) {
     if r.fallbacks > 0 {
         out.message.push_str(&format!(" GMRES did not converge for {} system{}; the direct solver solved {} instead.", r.fallbacks, if r.fallbacks == 1 { "" } else { "s" }, if r.fallbacks == 1 { "it" } else { "them" }));
     }
+    out.message.push_str(&format!(" Solved on {threads} thread{}.", if threads == 1 { "" } else { "s" }));
 }
 
 /// Solve the problem on the mesh. `start` continues from an earlier answer (resume, or a nearby
 /// case). `on` is called after every iteration and stops the solve by returning false.
+/// It runs on `opt.threads` threads (every core when 0), and says how many in its message.
 pub fn solve(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
-    let mut out = solve_levels(mesh, s, opt, start, solver, on)?;
-    linear_note(&mut out, solver);
-    Ok(out)
+    with_threads(opt.threads, || {
+        let mut out = solve_levels(mesh, s, opt, start, solver, on)?;
+        linear_note(&mut out, solver);
+        Ok(out)
+    })
 }
 
 fn solve_levels(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
@@ -382,7 +394,7 @@ fn solve_levels(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&Sta
     // Leave the best answer found (a gentler flow) so the user can see where it struggles.
     let mut x = good;
     run.fix(&mut x, lam_good.max(0.0));
-    let r = assemble(mesh, s, d, &x, Load(lam_good), false, None);
+    let r = assemble_with(Some(&run.plan), mesh, s, d, &x, Load(lam_good), false, None);
     let reached = if lam_good > 0.0 { format!(" The view shows the flow at {:.0}% of the speed or heating asked for.", lam_good * 100.0) } else { String::new() };
     Ok(finish(run, x, r, false, false, format!("Did not converge: {why}.{reached}"), stats))
 }

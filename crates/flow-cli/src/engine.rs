@@ -479,7 +479,7 @@ impl Engine {
         let stats = Stats {
             unknowns: num("unknowns") as usize, nonzeros: num("nonzeros") as usize, seconds: num("seconds"), steps: num("steps") as u32,
             linear_solver: if solves > 0 { flow_solve::Iterative::default().name_static() } else { "sparse direct LU" },
-            linear_iterations: num("linear_iterations") as u64, linear_solves: solves,
+            linear_iterations: num("linear_iterations") as u64, linear_solves: solves, threads: 0,
         };
         let summary = Summary {
             converged: sv["converged"].as_bool().unwrap_or(false), stopped: sv["stopped"].as_bool().unwrap_or(false),

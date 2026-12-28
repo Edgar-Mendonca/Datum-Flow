@@ -9,11 +9,14 @@ use std::fmt::Write;
 pub const USAGE: &str = "Datum Flow command line
 
   flow-cli solve <model.dflow> [--save <file.dflow>] [--vtu <file>] [--probes <file.csv>] [--lines <prefix>] [--json]
+                [--threads <n>] [--linear auto|direct|iterative]
         Mesh, check and solve a model; print the residuals (in time: one line per step) and the values. A file that keeps
         results starts from them. --save writes the model with its results, to open solved.
         --vtu writes the fields for a viewer such as ParaView, --probes the probes as CSV,
         --lines one CSV per plot line (<prefix>-1.csv, …), --json prints the values as JSON.
-  flow-cli sweep <model.dflow> [--param <name> --values <a,b,…>] [--csv <file>]
+        --threads sets how many threads solve (default: the model's setting, normally every core);
+        --linear overrides the model's linear solver.
+  flow-cli sweep <model.dflow> [--param <name> --values <a,b,…>] [--csv <file>] [--threads <n>]
         Solve the model at each value of one parameter (SI units) and print the monitors'
         values as a table; without --param, the sweep set up in the model is run.
   flow-cli check <model.dflow>      Mesh the model and list what the setup check finds.
@@ -33,6 +36,22 @@ fn load(path: &str) -> Result<(flow_core::Model, String, Option<serde_json::Valu
     let text = std::fs::read_to_string(path).map_err(|e| format!("Could not open {path}: {e}"))?;
     let (m, notes, results) = file::read_all(&text)?;
     Ok((m, notes.iter().map(|n| format!("note: {n}\n")).collect(), results))
+}
+
+/// --threads and --linear (0.2.10): how this run solves, whatever the model says.
+fn solver_options(m: &mut flow_core::Model, opt: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    if let Some(t) = opt("--threads") {
+        m.solver.threads = t.parse::<u32>().ok().filter(|n| *n <= 1024).ok_or_else(|| format!("--threads takes a whole number from 0 (every core) to 1024, not \"{t}\"."))?;
+    }
+    if let Some(l) = opt("--linear") {
+        m.solver.linear = match l.as_str() {
+            "auto" => flow_core::model::Linear::Auto,
+            "direct" => flow_core::model::Linear::Direct,
+            "iterative" => flow_core::model::Linear::Iterative,
+            _ => return Err(format!("--linear takes auto, direct or iterative, not \"{l}\".")),
+        };
+    }
+    Ok(())
 }
 
 fn write(path: &str, text: &str) -> Result<(), String> {
@@ -79,8 +98,9 @@ fn go(args: &[String]) -> Result<(i32, String), String> {
             Ok((if r.failed() == 0 && !r.checks.is_empty() { 0 } else { 1 }, o))
         }
         "mesh" | "check" | "solve" => {
-            let (m, notes, results) = load(&need_file()?)?;
+            let (mut m, notes, results) = load(&need_file()?)?;
             o.push_str(&notes);
+            solver_options(&mut m, &opt)?;
             let mut e = Engine::default();
             // Results kept in the file: the solve starts from them.
             if let Some(r) = results.filter(|_| cmd == "solve") {
@@ -139,8 +159,10 @@ fn go(args: &[String]) -> Result<(i32, String), String> {
                 let _ = writeln!(o, "Wrote {path}");
             }
             if let Some(path) = opt("--save") {
-                write(&path, &file::write_with(&m, e.to_file(&m, 1).as_ref()))?;
-                let _ = writeln!(o, "Wrote {path} (the model with its results)");
+                let t = std::time::Instant::now();
+                let text = file::write_with(&m, e.to_file(&m, 1).as_ref());
+                write(&path, &text)?;
+                let _ = writeln!(o, "Wrote {path} (the model with its results, {:.1} MB in {:.1} s)", text.len() as f64 / 1e6, t.elapsed().as_secs_f64());
             }
             if let Some(path) = opt("--probes") {
                 write(&path, &e.probes_csv(&m)?)?;
@@ -158,6 +180,7 @@ fn go(args: &[String]) -> Result<(i32, String), String> {
         "sweep" => {
             let (mut m, notes, _) = load(&need_file()?)?;
             o.push_str(&notes);
+            solver_options(&mut m, &opt)?;
             if let Some(p) = opt("--param") {
                 m.sweep.param = p;
             }

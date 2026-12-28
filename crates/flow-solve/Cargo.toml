@@ -14,3 +14,5 @@ flow-core.workspace = true
 flow-mesh.workspace = true
 # Sparse LU (MIT), https://codeberg.org/sarah-quinones/faer
 faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg", "rayon"] }
+# Threads for assembly and the iterative kernels (MIT OR Apache-2.0), https://github.com/rayon-rs/rayon
+rayon = "1"

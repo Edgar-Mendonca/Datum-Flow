@@ -12,6 +12,7 @@ pub mod assemble;
 pub mod fe;
 pub mod iterative;
 pub mod krylov;
+pub mod par;
 pub mod setup;
 pub mod solve;
 pub mod sparse;

@@ -67,6 +67,8 @@ pub struct Blocks<'a> {
     pub block: &'a [u8],
     /// The diagonal of the mass matrix on each velocity row (0 elsewhere).
     pub mass: &'a [f64],
+    /// Nonzeros of the systems' matrices (0.2.10; 0 when not known).
+    pub nnz: usize,
 }
 
 /// The pressure convection–diffusion operators for the Schur complement of the iterative solver's

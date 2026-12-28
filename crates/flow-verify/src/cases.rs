@@ -429,6 +429,7 @@ pub fn quick() -> Vec<Check> {
     c.extend(cylinder());
     c.extend(crate::linear::cavity_iterative(0.1));
     c.extend(crate::linear::heated_iterative());
+    c.extend(crate::parallel::quick());
     c
 }
 
@@ -458,6 +459,8 @@ pub fn full() -> Vec<Check> {
     c.extend(crate::linear::cavity_iterative(0.04));
     c.extend(crate::linear::cylinder_iterative());
     c.extend(crate::linear::iteration_table());
+    c.extend(crate::parallel::scaling());
+    c.extend(crate::parallel::million());
     c.sort_by_key(|x| x.tier);
     c
 }

@@ -22,6 +22,7 @@
 
 use crate::krylov::{Csr, Ilu0};
 use crate::sparse::{Csc, SparseLu};
+use rayon::prelude::*;
 
 /// Unknowns at or below which the coarsest level is solved directly.
 const COARSEST: usize = 2000;
@@ -47,35 +48,50 @@ pub struct Amg {
     pub complexity: f64,
 }
 
-/// Gustavson's row-by-row product A B.
+/// Gustavson's row-by-row product A B, rows shared over the threads in fixed blocks.
 pub fn spgemm(a: &Csr, b: &Csr) -> Csr {
-    let mut ptr = Vec::with_capacity(a.rows + 1);
-    let mut col = vec![];
-    let mut val = vec![];
-    let mut acc = vec![0.0; b.cols];
-    let mut seen = vec![usize::MAX; b.cols];
-    let mut list = vec![];
-    ptr.push(0);
-    for i in 0..a.rows {
-        list.clear();
-        for k in a.ptr[i]..a.ptr[i + 1] {
-            let (j, aij) = (a.col[k], a.val[k]);
-            for q in b.ptr[j]..b.ptr[j + 1] {
-                let c = b.col[q];
-                if seen[c] != i {
-                    seen[c] = i;
-                    acc[c] = 0.0;
-                    list.push(c);
+    const BLOCK: usize = 1024;
+    let blocks: Vec<(Vec<usize>, Vec<usize>, Vec<f64>)> = (0..a.rows.div_ceil(BLOCK))
+        .into_par_iter()
+        .map_init(
+            || (vec![0.0; b.cols], vec![usize::MAX; b.cols], vec![]),
+            |(acc, seen, list), blk| {
+            let (r0, r1) = (blk * BLOCK, ((blk + 1) * BLOCK).min(a.rows));
+            let (mut len, mut col, mut val) = (Vec::with_capacity(r1 - r0), vec![], vec![]);
+            for i in r0..r1 {
+                list.clear();
+                for k in a.ptr[i]..a.ptr[i + 1] {
+                    let (j, aij) = (a.col[k], a.val[k]);
+                    for q in b.ptr[j]..b.ptr[j + 1] {
+                        let c = b.col[q];
+                        if seen[c] != i {
+                            seen[c] = i;
+                            acc[c] = 0.0;
+                            list.push(c);
+                        }
+                        acc[c] += aij * b.val[q];
+                    }
                 }
-                acc[c] += aij * b.val[q];
+                list.sort_unstable();
+                for &c in list.iter() {
+                    col.push(c);
+                    val.push(acc[c]);
+                }
+                len.push(list.len());
             }
+            (len, col, val)
+        })
+        .collect();
+    let nnz = blocks.iter().map(|b| b.1.len()).sum();
+    let mut ptr = Vec::with_capacity(a.rows + 1);
+    let (mut col, mut val) = (Vec::with_capacity(nnz), Vec::with_capacity(nnz));
+    ptr.push(0);
+    for (len, c, v) in blocks {
+        for l in len {
+            ptr.push(ptr.last().unwrap() + l);
         }
-        list.sort_unstable();
-        for &c in &list {
-            col.push(c);
-            val.push(acc[c]);
-        }
-        ptr.push(col.len());
+        col.extend(c);
+        val.extend(v);
     }
     Csr { rows: a.rows, cols: b.cols, ptr, col, val }
 }
@@ -195,6 +211,11 @@ fn spectral_radius(a: &Csr, diag: &[usize]) -> f64 {
     rho.max(1e-12)
 }
 
+/// x += e, on every core.
+fn add(x: &mut [f64], e: &[f64]) {
+    x.par_iter_mut().zip(e.par_iter()).with_min_len(4096).for_each(|(x, e)| *x += e);
+}
+
 fn to_csc(a: &Csr) -> Csc {
     let t = transpose(a);
     let cols: Vec<Vec<usize>> = (0..t.rows).map(|i| t.col[t.ptr[i]..t.ptr[i + 1]].to_vec()).collect();
@@ -237,7 +258,7 @@ impl Amg {
             let r = transpose(&p);
             let coarse = spgemm(&r, &spgemm(&cur, &p));
             total += coarse.nnz() as f64;
-            let ilu = Ilu0::new(&cur);
+            let ilu = Ilu0::parted(&cur);
             levels.push(Level { a: std::mem::replace(&mut cur, coarse), p, r, ilu });
         }
         let mut lu = SparseLu::default();
@@ -254,14 +275,10 @@ impl Amg {
         if let Some(a) = self.levels.first().map(|l| &l.a) {
             let mut r = vec![0.0; b.len()];
             for _ in 1..CYCLES {
-                a.mul_into(&x, &mut r);
-                for i in 0..r.len() {
-                    r[i] = b[i] - r[i];
-                }
+                r.copy_from_slice(b);
+                a.mul_sub(&x, &mut r);
                 let e = self.cycle(0, &r);
-                for i in 0..x.len() {
-                    x[i] += e[i];
-                }
+                add(&mut x, &e);
             }
         }
         x
@@ -278,27 +295,18 @@ impl Amg {
         let f = &lv.ilu;
         let mut x = b.to_vec();
         f.apply(&mut x);
-        let mut r = vec![0.0; n];
-        a.mul_into(&x, &mut r);
-        for i in 0..n {
-            r[i] = b[i] - r[i];
-        }
+        let mut r = b.to_vec();
+        a.mul_sub(&x, &mut r);
         let mut rc = vec![0.0; lv.r.rows];
         lv.r.mul_into(&r, &mut rc);
         let ec = self.cycle(l + 1, &rc);
         let mut e = vec![0.0; n];
         lv.p.mul_into(&ec, &mut e);
-        for i in 0..n {
-            x[i] += e[i];
-        }
-        a.mul_into(&x, &mut r);
-        for i in 0..n {
-            r[i] = b[i] - r[i];
-        }
+        add(&mut x, &e);
+        r.copy_from_slice(b);
+        a.mul_sub(&x, &mut r);
         f.apply(&mut r);
-        for i in 0..n {
-            x[i] += r[i];
-        }
+        add(&mut x, &r);
         x
     }
 }

@@ -221,3 +221,20 @@ fn fins_meet_the_one_dimensional_fin_solutions() {
     assert_pass(&rows);
 }
 
+
+#[test]
+fn the_parallel_assembly_and_solves_on_several_threads_give_the_serial_answers() {
+    let rows = crate::parallel::quick();
+    assert_pass(&rows);
+    assert!(rows.len() == 4 && rows.iter().all(|c| c.tier == 1));
+}
+
+#[test]
+#[ignore = "minutes in release mode: a million unknowns (in the full suite too)"]
+fn a_million_unknowns_solve_to_the_benchmark_values() {
+    let rows = crate::parallel::million();
+    for r in &rows {
+        eprintln!("{} | {} | {} | error {:.2e} (tolerance {:.0e}) | {}", r.case, r.quantity, r.result, r.error, r.tolerance, r.note);
+    }
+    assert_pass(&rows);
+}

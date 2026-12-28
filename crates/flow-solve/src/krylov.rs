@@ -5,6 +5,14 @@
 //! - flexible GMRES with restarts, right-preconditioned, so the preconditioner may change from one
 //!   iteration to the next (Saad 1993, "A flexible inner-outer preconditioned GMRES algorithm";
 //!   Saad & Schultz 1986 for GMRES itself), with modified Gram–Schmidt and Givens rotations.
+//!
+//! From 0.2.10 the products, dot products and both triangular solves of ILU(0) run on every core
+//! (`par`): products by rows, ILU(0) in parts of consecutive rows (block Jacobi), dot products
+//! in fixed chunks. The answers do not depend on the number of threads.
+
+use crate::par::{axpy, csr_mul, dot, norm};
+use crate::sparse::Csc;
+use rayon::prelude::*;
 
 /// A sparse matrix compressed by rows, columns sorted within each row. Not necessarily square.
 #[derive(Clone, Debug, Default)]
@@ -31,25 +39,36 @@ impl Csr {
     pub fn nnz(&self) -> usize {
         self.col.len()
     }
-    /// y = A x.
+    /// y = A x (by rows, on every core).
     pub fn mul_into(&self, x: &[f64], y: &mut [f64]) {
-        for i in 0..self.rows {
-            let mut s = 0.0;
-            for k in self.ptr[i]..self.ptr[i + 1] {
-                s += self.val[k] * x[self.col[k]];
-            }
-            y[i] = s;
-        }
+        csr_mul(self, x, y, false)
     }
     /// y −= A x.
     pub fn mul_sub(&self, x: &[f64], y: &mut [f64]) {
-        for i in 0..self.rows {
-            let mut s = 0.0;
-            for k in self.ptr[i]..self.ptr[i + 1] {
-                s += self.val[k] * x[self.col[k]];
-            }
-            y[i] -= s;
+        csr_mul(self, x, y, true)
+    }
+    /// The same matrix compressed by columns (as the direct solver takes it).
+    pub fn from_csc(a: &Csc) -> Csr {
+        let n = a.n;
+        let mut ptr = vec![0usize; n + 1];
+        for &r in &a.row_idx {
+            ptr[r + 1] += 1;
         }
+        for i in 0..n {
+            ptr[i + 1] += ptr[i];
+        }
+        let mut next = ptr.clone();
+        let mut col = vec![0usize; a.nnz()];
+        let mut val = vec![0.0; a.nnz()];
+        for c in 0..n {
+            for k in a.col_ptr[c]..a.col_ptr[c + 1] {
+                let r = a.row_idx[k];
+                col[next[r]] = c;
+                val[next[r]] = a.val[k];
+                next[r] += 1;
+            }
+        }
+        Csr { rows: n, cols: n, ptr, col, val }
     }
     /// y = Aᵀ x.
     pub fn mul_t_into(&self, x: &[f64], y: &mut [f64]) {
@@ -72,82 +91,215 @@ impl Csr {
 /// An incomplete LU factorisation with no fill (ILU(0)): L (unit diagonal) and U share the
 /// pattern of the matrix. A pivot that comes out zero or tiny is replaced by a small multiple of
 /// its row's size, so the factors always exist (they are only a preconditioner).
+///
+/// From 0.2.10 a large matrix is cut into parts of consecutive rows (`PART_ROWS` each, so the cut
+/// depends on the size alone, never on the threads) and each part factorised on its own, the
+/// entries that couple it to other parts left out: block-Jacobi ILU(0), every part on its own
+/// thread, the same answer on any number of threads. One part is the plain ILU(0).
 #[derive(Clone, Debug, Default)]
 pub struct Ilu0 {
     lu: Csr,
     diag: Vec<usize>,
+    /// Per row, the range of its entries inside its own part.
+    lo: Vec<usize>,
+    hi: Vec<usize>,
+    /// The first row of each part, and the end.
+    cut: Vec<usize>,
     /// Pivots that had to be replaced.
     pub replaced: usize,
 }
 
+/// Rows per part of the block-Jacobi ILU(0).
+pub const PART_ROWS: usize = 8192;
+
 impl Ilu0 {
+    /// ILU(0) of the whole matrix.
     pub fn new(a: &Csr) -> Ilu0 {
+        Ilu0::in_parts(a, 1)
+    }
+    /// Block-Jacobi ILU(0) in parts of about `PART_ROWS` rows.
+    pub fn parted(a: &Csr) -> Ilu0 {
+        Ilu0::in_parts(a, a.rows.div_ceil(PART_ROWS).max(1))
+    }
+    fn in_parts(a: &Csr, parts: usize) -> Ilu0 {
         assert_eq!(a.rows, a.cols, "ILU needs a square matrix");
         let n = a.rows;
         let mut lu = a.clone();
         let diag = lu.diagonal();
+        let cut: Vec<usize> = (0..=parts).map(|p| p * n / parts).collect();
         if diag.contains(&usize::MAX) {
             // A pattern without its diagonal (not one this is used on): the identity keeps it defined.
             let id: Vec<(usize, usize, f64)> = (0..n).map(|i| (i, i, 1.0)).collect();
             let lu = Csr::from_sorted(n, n, &id);
             let diag = lu.diagonal();
-            return Ilu0 { lu, diag, replaced: n };
+            let (lo, hi) = ((0..n).collect(), (1..=n).collect());
+            return Ilu0 { lu, diag, lo, hi, cut: vec![0, n], replaced: n };
         }
-        let mut replaced = 0;
-        // The marker: where column j sits in the current row.
-        let mut at = vec![usize::MAX; n];
-        for i in 0..n {
-            let (s, e) = (lu.ptr[i], lu.ptr[i + 1]);
-            for k in s..e {
-                at[lu.col[k]] = k;
+        let (mut lo, mut hi) = (vec![0usize; n], vec![0usize; n]);
+        for p in 0..parts {
+            let (r0, r1) = (cut[p], cut[p + 1]);
+            for i in r0..r1 {
+                let row = &lu.col[lu.ptr[i]..lu.ptr[i + 1]];
+                lo[i] = lu.ptr[i] + row.partition_point(|c| *c < r0);
+                hi[i] = lu.ptr[i] + row.partition_point(|c| *c < r1);
             }
-            let size = lu.val[s..e].iter().fold(0.0f64, |m, v| m.max(v.abs()));
-            for k in s..e {
-                let c = lu.col[k];
-                if c >= i {
-                    break;
-                }
-                // l_ic = a_ic / u_cc, then row i −= l_ic × (row c of U).
-                let l = lu.val[k] / lu.val[diag[c]];
-                lu.val[k] = l;
-                for p in diag[c] + 1..lu.ptr[c + 1] {
-                    let j = lu.col[p];
-                    let q = at[j];
-                    if q != usize::MAX {
-                        lu.val[q] -= l * lu.val[p];
+        }
+        // The parts' values are consecutive in the matrix: each part factorises its own slice.
+        let mut slices = vec![];
+        let mut rest = &mut lu.val[..];
+        for p in 0..parts {
+            let len = a.ptr[cut[p + 1]] - a.ptr[cut[p]];
+            let (head, tail) = rest.split_at_mut(len);
+            slices.push((p, head));
+            rest = tail;
+        }
+        let (ptr, col, diag_r, lo_r, hi_r, cut_r) = (&a.ptr, &a.col, &diag, &lo, &hi, &cut);
+        let replaced: usize = slices
+            .into_par_iter()
+            .map(|(p, val)| {
+                let base = ptr[cut_r[p]];
+                let mut replaced = 0;
+                for i in cut_r[p]..cut_r[p + 1] {
+                    let (s, e) = (lo_r[i], hi_r[i]);
+                    let size = (s..e).fold(0.0f64, |m, k| m.max(val[k - base].abs()));
+                    for k in s..e {
+                        let c = col[k];
+                        if c >= i {
+                            break;
+                        }
+                        // l_ic = a_ic / u_cc, then row i −= l_ic × (row c of U), entries that exist.
+                        let l = val[k - base] / val[diag_r[c] - base];
+                        val[k - base] = l;
+                        let mut q = k + 1;
+                        for t in diag_r[c] + 1..hi_r[c] {
+                            let j = col[t];
+                            while q < e && col[q] < j {
+                                q += 1;
+                            }
+                            if q < e && col[q] == j {
+                                val[q - base] -= l * val[t - base];
+                            }
+                        }
+                    }
+                    let small = 1e-12 * size.max(1e-300);
+                    let d = val[diag_r[i] - base];
+                    if d.abs() < small || !d.is_finite() {
+                        val[diag_r[i] - base] = if d < 0.0 { -small } else { small };
+                        replaced += 1;
                     }
                 }
-            }
-            let small = 1e-12 * size.max(1e-300);
-            let d = diag[i];
-            if lu.val[d].abs() < small || !lu.val[d].is_finite() {
-                lu.val[d] = if lu.val[d] < 0.0 { -small } else { small };
-                replaced += 1;
-            }
-            for k in s..e {
-                at[lu.col[k]] = usize::MAX;
-            }
-        }
-        Ilu0 { lu, diag, replaced }
+                replaced
+            })
+            .sum();
+        let _ = ptr;
+        Ilu0 { lu, diag, lo, hi, cut, replaced }
     }
-    /// x = (LU)⁻¹ b, in place.
+    /// x = (LU)⁻¹ b, in place, each part on its own.
     pub fn apply(&self, x: &mut [f64]) {
         let a = &self.lu;
-        for i in 0..a.rows {
-            let mut s = x[i];
-            for k in a.ptr[i]..self.diag[i] {
-                s -= a.val[k] * x[a.col[k]];
+        let solve = |r0: usize, x: &mut [f64]| {
+            let r1 = r0 + x.len();
+            for i in r0..r1 {
+                let mut s = x[i - r0];
+                for k in self.lo[i]..self.diag[i] {
+                    s -= a.val[k] * x[a.col[k] - r0];
+                }
+                x[i - r0] = s;
             }
-            x[i] = s;
+            for i in (r0..r1).rev() {
+                let mut s = x[i - r0];
+                for k in self.diag[i] + 1..self.hi[i] {
+                    s -= a.val[k] * x[a.col[k] - r0];
+                }
+                x[i - r0] = s / a.val[self.diag[i]];
+            }
+        };
+        if self.cut.len() <= 2 {
+            return solve(0, x);
         }
-        for i in (0..a.rows).rev() {
-            let mut s = x[i];
-            for k in self.diag[i] + 1..a.ptr[i + 1] {
-                s -= a.val[k] * x[a.col[k]];
+        let mut slices = vec![];
+        let mut rest = &mut x[..];
+        for p in 0..self.cut.len() - 1 {
+            let (head, tail) = rest.split_at_mut(self.cut[p + 1] - self.cut[p]);
+            slices.push((self.cut[p], head));
+            rest = tail;
+        }
+        slices.into_par_iter().for_each(|(r0, x)| solve(r0, x));
+    }
+    /// The parts it was cut into.
+    pub fn parts(&self) -> usize {
+        self.cut.len() - 1
+    }
+}
+
+/// The reverse Cuthill–McKee order of a matrix's graph (Cuthill & McKee 1969; George 1971):
+/// `order[new] = old`. Each connected part starts from a pseudo-peripheral row (a few sweeps of
+/// breadth-first search from a row of least degree) and visits neighbours by increasing degree.
+pub fn rcm(a: &Csr) -> Vec<usize> {
+    let n = a.rows;
+    let deg: Vec<usize> = (0..n).map(|i| a.ptr[i + 1] - a.ptr[i]).collect();
+    let mut seen = vec![false; n];
+    let mut order = Vec::with_capacity(n);
+    let mut mark = vec![usize::MAX; n];
+    // The rows of a breadth-first search from `s` (within unvisited rows), as levels.
+    let bfs = |s: usize, mark: &mut Vec<usize>, tag: usize, seen: &[bool]| -> Vec<usize> {
+        let mut out = vec![s];
+        mark[s] = tag;
+        let mut head = 0;
+        while head < out.len() {
+            let i = out[head];
+            head += 1;
+            for k in a.ptr[i]..a.ptr[i + 1] {
+                let j = a.col[k];
+                if j < n && !seen[j] && mark[j] != tag {
+                    mark[j] = tag;
+                    out.push(j);
+                }
             }
-            x[i] = s / a.val[self.diag[i]];
+        }
+        out
+    };
+    let mut by_degree: Vec<usize> = (0..n).collect();
+    by_degree.sort_by_key(|i| (deg[*i], *i));
+    let mut tag = 0;
+    let mut nb = vec![];
+    for &start in &by_degree {
+        if seen[start] {
+            continue;
+        }
+        // A pseudo-peripheral row: the last row reached, of least degree among the last level's.
+        let mut root = start;
+        for _ in 0..3 {
+            tag += 1;
+            let reach = bfs(root, &mut mark, tag, &seen);
+            let far = *reach.last().expect("the root itself");
+            if far == root {
+                break;
+            }
+            root = far;
+        }
+        // Cuthill–McKee from the root.
+        let from = order.len();
+        order.push(root);
+        seen[root] = true;
+        let mut head = from;
+        while head < order.len() {
+            let i = order[head];
+            head += 1;
+            nb.clear();
+            for k in a.ptr[i]..a.ptr[i + 1] {
+                let j = a.col[k];
+                if j < n && !seen[j] {
+                    seen[j] = true;
+                    nb.push(j);
+                }
+            }
+            nb.sort_by_key(|j| (deg[*j], *j));
+            order.extend_from_slice(&nb);
         }
     }
+    order.reverse();
+    order
 }
 
 /// How a Krylov solve ended.
@@ -159,17 +311,25 @@ pub struct Krylov {
     pub converged: bool,
 }
 
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
-fn norm(a: &[f64]) -> f64 {
-    dot(a, a).sqrt()
-}
-
 /// Flexible GMRES(m) with restarts for A x = b, right-preconditioned: `a(v, out)` is out = A v,
 /// `m(v, out)` is out ≈ A⁻¹ v and may differ between calls. `x` holds the starting guess and
 /// comes back with the answer. Stops when ‖b − A x‖ ≤ rtol ‖b‖ or after `max_iter` iterations.
 pub fn fgmres(a: &mut dyn FnMut(&[f64], &mut [f64]), m: &mut dyn FnMut(&[f64], &mut [f64]), b: &[f64], x: &mut [f64], restart: usize, rtol: f64, max_iter: usize) -> Krylov {
+    gmres_with(a, m, b, x, restart, rtol, max_iter, true)
+}
+
+/// GMRES(m) right-preconditioned by a fixed linear `m` (0.2.10): as `fgmres`, but the
+/// preconditioned vectors are not kept; the correction of each cycle is M⁻¹ (V y), one more
+/// application per cycle for half the memory of the bases (Saad 2003, Algorithm 9.5 against 9.6).
+pub fn gmres(a: &mut dyn FnMut(&[f64], &mut [f64]), m: &mut dyn FnMut(&[f64], &mut [f64]), b: &[f64], x: &mut [f64], restart: usize, rtol: f64, max_iter: usize) -> Krylov {
+    gmres_with(a, m, b, x, restart, rtol, max_iter, false)
+}
+
+/// Elementwise work shared over the threads in pieces of at least this many entries.
+const PIECE: usize = 4096;
+
+#[allow(clippy::too_many_arguments)]
+fn gmres_with(a: &mut dyn FnMut(&[f64], &mut [f64]), m: &mut dyn FnMut(&[f64], &mut [f64]), b: &[f64], x: &mut [f64], restart: usize, rtol: f64, max_iter: usize, flexible: bool) -> Krylov {
     let n = b.len();
     let bn = norm(b);
     if bn == 0.0 {
@@ -180,18 +340,18 @@ pub fn fgmres(a: &mut dyn FnMut(&[f64], &mut [f64]), m: &mut dyn FnMut(&[f64], &
     let target = rtol * bn;
     let mut r = vec![0.0; n];
     let mut w = vec![0.0; n];
+    let mut zk = vec![0.0; n];
     let mut v: Vec<Vec<f64>> = Vec::with_capacity(restart + 1);
-    let mut z: Vec<Vec<f64>> = Vec::with_capacity(restart);
+    let mut z: Vec<Vec<f64>> = Vec::with_capacity(if flexible { restart } else { 0 });
     let mut h = vec![0.0; (restart + 1) * restart];
     let (mut cs, mut sn, mut g) = (vec![0.0; restart], vec![0.0; restart], vec![0.0; restart + 1]);
     let mut total = 0;
     let residual = |a: &mut dyn FnMut(&[f64], &mut [f64]), x: &[f64], r: &mut [f64]| {
         a(x, r);
-        for i in 0..n {
-            r[i] = b[i] - r[i];
-        }
+        r.par_iter_mut().zip(b.par_iter()).with_min_len(PIECE).for_each(|(r, b)| *r = b - *r);
         norm(r)
     };
+    let scaled = |u: &[f64], s: f64| -> Vec<f64> { u.par_iter().with_min_len(PIECE).map(|x| x / s).collect() };
     let mut rn = residual(a, x, &mut r);
     loop {
         if rn <= target {
@@ -202,22 +362,21 @@ pub fn fgmres(a: &mut dyn FnMut(&[f64], &mut [f64]), m: &mut dyn FnMut(&[f64], &
         }
         v.clear();
         z.clear();
-        v.push(r.iter().map(|x| x / rn).collect());
+        v.push(scaled(&r, rn));
         g.iter_mut().for_each(|x| *x = 0.0);
         g[0] = rn;
         let mut k = 0;
         while k < restart && total < max_iter {
-            let mut zk = vec![0.0; n];
             m(&v[k], &mut zk);
             a(&zk, &mut w);
-            z.push(zk);
+            if flexible {
+                z.push(zk.clone());
+            }
             // Modified Gram–Schmidt against the basis so far.
             for i in 0..=k {
                 let hik = dot(&w, &v[i]);
                 h[i * restart + k] = hik;
-                for (wj, vj) in w.iter_mut().zip(&v[i]) {
-                    *wj -= hik * vj;
-                }
+                axpy(-hik, &v[i], &mut w);
             }
             let hn = norm(&w);
             h[(k + 1) * restart + k] = hn;
@@ -244,9 +403,9 @@ pub fn fgmres(a: &mut dyn FnMut(&[f64], &mut [f64]), m: &mut dyn FnMut(&[f64], &
             if hn == 0.0 || est <= target {
                 break;
             }
-            v.push(w.iter().map(|x| x / hn).collect());
+            v.push(scaled(&w, hn));
         }
-        // x += Z y, with H y = g solved by back substitution.
+        // x += Z y (flexible) or M⁻¹ V y, with H y = g solved by back substitution.
         let mut y = vec![0.0; k];
         for i in (0..k).rev() {
             let mut s = g[i];
@@ -255,12 +414,24 @@ pub fn fgmres(a: &mut dyn FnMut(&[f64], &mut [f64]), m: &mut dyn FnMut(&[f64], &
             }
             y[i] = s / h[i * restart + i];
         }
-        for (j, yj) in y.iter().enumerate() {
-            if yj.is_finite() {
-                for (xi, zi) in x.iter_mut().zip(&z[j]) {
-                    *xi += yj * zi;
+        let y: Vec<(usize, f64)> = y.into_iter().enumerate().filter(|(_, yj)| yj.is_finite()).collect();
+        let basis = if flexible { &z } else { &v };
+        // Σ y_j b_j entry by entry, the terms in order j = 0, 1, ….
+        let combine = |out: &mut [f64], add: bool| {
+            out.par_iter_mut().enumerate().with_min_len(PIECE).for_each(|(i, o)| {
+                let mut s = if add { *o } else { 0.0 };
+                for &(j, yj) in &y {
+                    s += yj * basis[j][i];
                 }
-            }
+                *o = s;
+            })
+        };
+        if flexible {
+            combine(x, true);
+        } else if !y.is_empty() {
+            combine(&mut w, false);
+            m(&w, &mut zk);
+            axpy(1.0, &zk, x);
         }
         let before = rn;
         rn = residual(a, x, &mut r);
@@ -350,3 +521,4 @@ mod tests {
         assert!(k.converged && k.iterations == 0 && x.iter().all(|v| *v == 0.0));
     }
 }
+
