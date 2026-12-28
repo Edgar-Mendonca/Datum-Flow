@@ -54,17 +54,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.2.9",
-      "title": "Iterative solvers",
-      "when": "Next",
-      "items": [
-        "Iterative linear solvers with preconditioners, for models too big for the direct one"
-      ]
-    },
-    {
       "v": "0.2.10",
       "title": "Bigger models",
-      "when": "Soon",
+      "when": "Next",
       "items": [
         "Assembly on every core; meshes of a million unknowns"
       ]
@@ -72,7 +64,7 @@
     {
       "v": "0.2.11",
       "title": "3D meshing, from Datum Mesh",
-      "when": "Later",
+      "when": "Soon",
       "items": [
         "3D shapes from the 2D drawing, extruded or revolved",
         "Mapped and swept bricks and quadratic tetrahedra, as in Datum Mesh",

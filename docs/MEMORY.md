@@ -231,6 +231,8 @@ Bump the version in the root `Cargo.toml`, add the CHANGELOG section, regenerate
 | 0.2.7 | **Wall heat flows at corners use the conductivity of the element they are integrated in** (solid or fluid) | A solid's corner shared with a convective edge was integrated with the fluid's k: the fin's base heat was 2.5 % low |
 | 0.2.7 | **Interfaces include a fluid shape's edge covered by a solid (inside or along it) and solids side by side** | A fin standing on a plate, inside the channel |
 | 0.2.7 | **No per-part "heat into the fluid" value yet** (done in 0.2.8) | Needs the interface flux from the residual split by part; the fin checks use a fin on its own |
+| 0.2.9 | **The 2D-1 ten-digit values are cited as Nabh (1998) quoted by John & Matthies (2001)** (corrected from "the benchmark authors' results pages"); John & Matthies' own lift 0.010618937712 noted | The user's research read John & Matthies in the original |
+| 0.2.9 | **The exchanger's fixed-wall-end rows (Table 2 panel II, κ_w = 2) counted within 1 %** | The paper's own 12-term and numerical values differ from its 22-term ones by up to 0.86 % there |
 | 0.2.8 | **3D comes from Datum Mesh** (the user, 2026-12-28): its mapped and swept brick mesher, 10-node tetrahedra, quality report and Gmsh service are copied into Flow's own crates; the "3D decision" release is dropped (finite elements, as there); 3D meshing is 0.2.11, 3D flow 0.2.12, the rest one earlier | Meshing is done there; the time goes into the 3D solver |
 | 0.2.8 | **Gmsh may be used, as in Datum Mesh: a separate program, never linked**, only for shapes our mesher cannot map or sweep (and to read STEP until the CAD tools come) | The user's choice to follow Datum Mesh |
 | 0.2.8 | **Code copied from Datum Mesh is credited as "from Datum Mesh" only; where a copied folder carries its own licence file, that file is kept word for word beside it** (MIT/Apache ask for it), nothing added. The user will correct names in Datum Mesh later | The user's wish, within the licence |
@@ -281,7 +283,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.2.6 | **Heat through solids:** solid parts beside the fluid, heat passing through both | ✅ |
 | 0.2.7 | **Heat-sink cases:** fins with their own conduction, and their benchmarks | ✅ |
 | 0.2.8 | **Heat-sink finishing:** the heat each solid part gives the fluid and its surface efficiency in Values; a heat sink with five fins | ✅ |
-| 0.2.9 | **Iterative solvers:** iterative linear solvers with preconditioners, for models too big for the direct one | 🔶 built, not released |
+| 0.2.9 | **Iterative solvers:** iterative linear solvers with preconditioners, for models too big for the direct one | ✅ |
 | 0.2.10 | **Bigger models:** assembly on every core; meshes of a million unknowns | ⬜ |
 | 0.2.11 | **3D meshing, from Datum Mesh:** 3D shapes from the 2D drawing (extruded, revolved), Datum Mesh's mapped and swept bricks (27-node for Taylor–Hood) and 10-node tetrahedra, its mesh quality report, Gmsh as a separate program for other shapes, mesh import | ⬜ |
 | 0.2.12 | **3D flow and the first 3D cases:** Taylor–Hood in 3D; the 3D cavity and the 3D cylinder benchmarks | ⬜ |
@@ -499,6 +501,10 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Research brief (section B) received mid-session and applied: sign convention checked (unit test), consistent-mass diagonal for LSC, true-residual stopping, restart evaluated (20/50/100), AMG with |a_ij| strength and operator complexity recorded, AL deferred.
 - Verification rows (`flow-verify/src/linear.rs`): quick: cavity Re 100 (coarse) and heated cavity Ra 10⁴ iterative against direct; full: cavity Re 100 (example mesh), cylinder 2D-1, iterations against mesh size at Re 100 and 400. `the_full_suite_passes` will fail until the report is regenerated (new rows).
 - **TODO for the user:** Elman, Silvester & Wathen (2014), *Finite Elements and Fast Iterative Solvers*, 2nd ed.: its tables were not read by the research; if obtained, the boundary-adjusted LSC and PCD boundary conditions could be checked against it. Published iteration counts (Elman et al. 2006 Tables 5.1–5.4; Elman & Tuminaro 2009 Table 7.1) are context only, not rows: other elements (Q2–Q1), unrestarted GMRES, 10⁻⁶, exact block solves.
+
+### 2026-12-28: Session 4, continued (0.2.9: iterative solvers)
+- A sub-agent built the iterative path (krylov.rs, amg.rs, iterative.rs, linear.rs rows; commits 4bd29e5, a454681, a5d0d98); reviewed here. The user's research (0.2.9–0.2.12) keyed into REFERENCES; 2D-1 citations corrected; exchanger panel II rows added (0.47005 vs 0.4679, 0.85891 vs 0.8597); the κ_w = 50 gap remains (our values sit near the Δ_w = 10⁻³ row).
+- For 3D (0.2.11–0.2.12) from the research: 27-node bricks (not Datum Mesh's 20-node) and the interior-vertex check on tetrahedra; 3D-1Z values from John (2002); the 3D cavity data are a 1 × 1 × 2 box (Guermond & Minev 2012).
 
 ## 5. Known limits
 

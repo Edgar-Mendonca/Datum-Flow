@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.9 — (unreleased)
+## 0.2.9 — 2026-12-28
 
 Iterative solvers, for models too big for the direct solver.
 
@@ -17,6 +17,8 @@ Iterative solvers, for models too big for the direct solver.
 - **Checked.** New rows in the verification report:
   - The cavity, the heated cavity and the cylinder benchmark (2D-1), solved iteratively, give the direct solver's values to 10⁻¹³ or better.
   - A table of iterations against mesh size for the cavity at Re 100 and 400.
+  - Two more exchanger rows, with the wall's ends held at the inlet temperatures (Quintero & Vera 2017, Table 2), within 1%.
+- **A citation corrected.** The cylinder benchmark's ten-digit reference values (2D-1) are Nabh's (1998), as quoted by John & Matthies (2001). The report used to say they came from the benchmark authors' results pages. The numbers are unchanged.
 - **Known limits.** Where the direct solver fits in memory, it is faster. The iterative solver's iterations stay nearly level as the mesh is refined, but they rise with the Reynolds number. At Re 1000 its Newton steps did not converge here: the direct solver took them.
 
 ## 0.2.8 — 2026-12-27

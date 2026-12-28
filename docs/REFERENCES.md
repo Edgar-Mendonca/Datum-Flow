@@ -73,3 +73,28 @@ Still missing: Barozzi & Pagliarini (1985) tables; a published 2D heat sink with
 - John (2004), *Int. J. Numer. Meth. Fluids* 44, 777–788: tighter reference values for the time-dependent cylinder (2D-3).
 - Salari & Knupp (2000), SAND2000-1444: the method of manufactured solutions (optional; the method is used and cited from secondary descriptions).
 - For large eddy simulation (0.7.3): Smagorinsky (1963), Germano et al. (1991), Lilly (1992), Moser, Kim & Mansour (1999).
+
+## Keyed in 2026-12-28 from the user's research for 0.2.9–0.2.12
+
+The research says it read each item below in the original where marked **original**; Datum Flow has not re-read these papers itself, so the report still lists them as secondary sources until it does.
+
+**Quintero & Vera (2017), Table 2 (original, manuscript p. 17).** m = 2, k = 1; θₘ₁,out, the cold stream's bulk outlet temperature, 22-term series (22TS):
+
+| Wall ends | Δ_w | (ξ_L, κ_w) = (1/2, 2) | (1/2, 50) | (2, 2) | (2, 50) |
+|---|---|---:|---:|---:|---:|
+| Insulated | 10⁻³ | 0.4614 | 0.5915 | 0.8561 | 0.9327 |
+| Insulated | 10⁻² | 0.4611 | 0.5853 | 0.8560 | 0.9307 |
+| Fixed temperatures | 10⁻³ | 0.4537 | 0.5944 | 0.8605 | 0.9333 |
+| Fixed temperatures | 10⁻² | 0.4679 | 0.6048 | 0.8597 | 0.9355 |
+
+Definitions confirmed: Pe = 2aV/α (full width), ξ = X/(Pe₁a₁), Δ_w = δ_w/(a₁Pe₁), κ_w = a₁k_w/(δ_wk₁), m = a₂Pe₂/(a₁Pe₁), k = a₁k₂/(a₂k₁); fluid axial conduction left out, wall axial and transverse conduction kept; mixing-cup temperature Eq. (16).
+
+**Iteration counts (original; for comparison only: Q₂–Q₁ quadrilaterals, not Datum Flow's triangles).** Elman, Howle, Shadid, Shuttleworth & Tuminaro (2006), Tables 5.1–5.4: unrestarted GMRES, tolerance 10⁻⁶ relative, last Picard step, exact inner solves, Re = 2/ν. Cavity 64 × 64, Re 100: PCD (Fp) 27, scaled LSC 21; Re 1000: 70 and 55. Cavity 128 × 128, Re 100: 27 and 27; Re 1000: 56 and 45. Step 128 × 384, Re 100: 58 and 29. Elman & Tuminaro (2009), Table 7.1 (step, Re 200) and Elman, Loghin & Wathen (2003), Tables 3.1–3.2 (Newton) also transcribed in the research. Elman, Silvester & Wathen (2014) tables: **not read**.
+
+**Cylinder 2D-1 (original John & Matthies 2001, §5.1, p. 896).** c_D 5.57953523384 and Δp 0.11752016697 are Nabh (1998, p. 74) as quoted there (secondary; the thesis not read); c_L 0.010618948146 is Nabh's, 0.010618937712 John & Matthies' own extrapolation. Bayraktar, Mierka & Turek (2012) is a 3D study and gives no 2D-1 values.
+
+**3D stability (original Boffi, Brezzi & Fortin 2008, Theorem 8.2 and Remark 8.3).** P₂–P₁ on tetrahedra is stable if every tetrahedron has a vertex inside the region (or, weaker, three edges off the boundary whose directions are not coplanar). Bricks: 20-node serendipity with Q₁ pressure leaves the pressure undetermined at closed corners (Šístek et al. 2011, §5.2): use 27-node Q₂ with 8-node Q₁.
+
+**Cylinder 3D (original Schäfer & Turek 1996, Tables 7 and 9).** 3D-1Z (Re 20): c_D 6.05–6.25, c_L 0.008–0.010, ΔP 0.165–0.175. 3D-2Z (Re 100): c_D,max 3.29–3.31, c_L,max −0.011 to −0.008, St 0.29–0.35; no ΔP given. John (2002), Table III (original): extrapolated c_D 6.1853329 (the text uses 6.1853267), c_L 9.4009839e−3, Δp_ref 1.70826996e−1 (at least three digits asserted). Bayraktar et al. (2012) transient values are case 3D-3Z, not 3D-2Z.
+
+**3D lid-driven cavity (original Guermond & Minev 2012, Table II, p. 863).** A 1 × 1 × 2 box (not a cube), Re 1000: centre-line profiles, their own computation and Albensoeder & Kuhlmann (2005) as quoted (secondary). The original cube tables (Ku, Hirsh & Taylor 1987; Albensoeder & Kuhlmann 2005) were not obtained.

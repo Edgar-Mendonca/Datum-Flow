@@ -259,7 +259,7 @@ pub fn cylinder() -> Vec<Check> {
     let runs = match three(&examples::cylinder(), [0.525, 0.7875, 1.18125]) { Ok(r) => r, Err(e) => return failed(3, case, e) };
     let h = [runs[0].h(), runs[1].h(), runs[2].h()];
     let get = |f: &dyn Fn(&Run) -> f64| [f(&runs[0]), f(&runs[1]), f(&runs[2])];
-    let src = "Schäfer & Turek (1996), case 2D-1; reference value from the benchmark's results pages";
+    let src = "Nabh (1998), p. 74, as quoted by John & Matthies (2001), §5.1 (case 2D-1 of Schäfer & Turek 1996); the lift is Nabh's, John & Matthies' own extrapolation being 0.010618937712";
     let (net, inflow) = runs[0].values().balance();
     // The end of the recirculation behind the cylinder: where the flow on the centre line turns forward again.
     let la = |r: &Run| {
@@ -881,7 +881,7 @@ pub fn adaptive_cylinder() -> Vec<Check> {
     }
     let r = last.expect("four cycles ran");
     let cd = r.values().drag_lift(6)[0] * 500.0;
-    vec![row(3, case, "Drag coefficient after four cycles", 5.57953523384, cd, 1e-5, false, "Schäfer & Turek, the authors' later reference computation (ten digits)", SECONDARY,
+    vec![row(3, case, "Drag coefficient after four cycles", 5.57953523384, cd, 1e-5, false, "Nabh (1998), p. 74, as quoted by John & Matthies (2001), §5.1", SECONDARY,
         &format!("Started from a mesh three times coarser than the example's ({} elements after the fourth cycle). Uniform refinement of the example's mesh stays near 1e-5 up to 24 000 elements; adaptive refinement goes well below.", r.mesh.tris.len()))]
 }
 

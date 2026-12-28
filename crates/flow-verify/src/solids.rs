@@ -112,6 +112,12 @@ pub fn kaminski_prakash() -> Vec<Check> {
 /// k = 1); a wall of thickness δ and conductivity k_w lies between, its ends insulated. Returns
 /// the bulk outlet temperature of channel 1. Pe₁ = 2 a V₁ / α.
 pub(crate) fn counterflow(pe1: f64, xi: f64, kappa: f64, dw: f64, size: f64) -> Result<f64, String> {
+    counterflow_ends(pe1, xi, kappa, dw, size, false)
+}
+
+/// The same, with the wall's ends held at the inlet temperatures (θ = 0 at the cold stream's
+/// inlet end, 1 at the other) when `fixed` (the paper's Eqs. (12′)–(13′)).
+pub(crate) fn counterflow_ends(pe1: f64, xi: f64, kappa: f64, dw: f64, size: f64, fixed: bool) -> Result<f64, String> {
     let a = 1.0;
     let delta = dw * a * pe1;
     let len = xi * a * pe1;
@@ -142,8 +148,13 @@ pub(crate) fn counterflow(pe1: f64, xi: f64, kappa: f64, dw: f64, size: f64) -> 
         inlet(7, "In 2", 3, 1, format!("1.5*{}*(1-(({top}-y)/{a})^2)", 2.0 * v1), 1.0),
         open(8, "Out 2", 3, 3),
         sym(9, "Centre 2", 3, 2),
-        bnd(10, "Wall ends", &[(2, 1), (2, 3)], HeatBc::Insulated),
     ];
+    if fixed {
+        m.boundaries.push(bnd(10, "Wall start", &[(2, 3)], HeatBc::Temperature { t: 0.0 }));
+        m.boundaries.push(bnd(11, "Wall end", &[(2, 1)], HeatBc::Temperature { t: 1.0 }));
+    } else {
+        m.boundaries.push(bnd(10, "Wall ends", &[(2, 1), (2, 3)], HeatBc::Insulated));
+    }
     m.mesh.size = size;
     let r = solve_model(&m)?;
     Ok(r.values().mean_temperature(5))
@@ -156,7 +167,15 @@ pub fn counterflow_exchanger() -> Vec<Check> {
     for (xi, want) in [(0.5, 0.4611), (2.0, 0.8560)] {
         match counterflow(100.0, xi, 2.0, 1e-2, 0.2) {
             Ok(v) => rows.push(row(2, case, &format!("Bulk outlet temperature of the cold stream, ξ_L = {xi}, κ_w = 2"), want, v, 5e-3, false, src, SECONDARY,
-                if rows.is_empty() { "Fluid entering at θ = 0 and 1 from opposite ends, the second stream twice as fast, through channels whose centre lines are symmetry lines, a solid wall between them, Pe₁ = 100. Within 0.5 %: the exact solution leaves out heat conduction along the flow in the fluid, which Datum Flow keeps (doubling Pe moved the result by 0.05 %). Keyed in from a research summary of the paper; not yet checked against it here." } else { "" })),
+                if rows.is_empty() { "Fluid entering at θ = 0 and 1 from opposite ends, the second stream twice as fast, through channels whose centre lines are symmetry lines, a solid wall between them, Pe₁ = 100. Within 0.5 %: the exact solution leaves out heat conduction along the flow in the fluid (the paper's Eqs. (1)–(2)), which Datum Flow keeps (doubling Pe moved the result by 0.05 %). Table 2 and the definitions were read in the original by the user's research (2026-12-28), not here." } else { "" })),
+            Err(e) => rows.extend(failed(2, case, e)),
+        }
+    }
+    let src2 = "Quintero & Vera (2017), Table 2, panel II (22-term series; wall ends at the inlet temperatures, Eqs. (12′)–(13′))";
+    for (xi, want) in [(0.5, 0.4679), (2.0, 0.8597)] {
+        match counterflow_ends(100.0, xi, 2.0, 1e-2, 0.2, true) {
+            Ok(v) => rows.push(row(2, case, &format!("Bulk outlet temperature, wall ends held at the inlet temperatures, ξ_L = {xi}, κ_w = 2"), want, v, 1e-2, false, src2, SECONDARY,
+                if xi == 0.5 { "Within 1 %: with the wall's ends held, the paper's own 12-term series and its numerical solution differ from the 22-term values by up to 0.86 % (its Table 2)." } else { "" })),
             Err(e) => rows.extend(failed(2, case, e)),
         }
     }
