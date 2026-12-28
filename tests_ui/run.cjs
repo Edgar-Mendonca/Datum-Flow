@@ -1031,6 +1031,10 @@ const shots = path.join(__dirname, "shots");
   check("the longest step is typed in", (await state()).m.solver.time.max_step === 0.02);
   await p.click(".insp .ifield:has(label:has-text('Stabilisation')) input[type=checkbox]"); await p.waitForTimeout(150);
   check("streamline stabilisation is switched on in the solver settings", (await state()).m.solver.supg === true);
+  // 0.2.9: the linear solver.
+  check("the solver settings offer the linear solver, automatic by default", (await p.locator(".insp .ifield:has(label:has-text('Linear solver')) select").inputValue()) === "auto" && (await state()).m.solver.linear === undefined);
+  await p.selectOption(".insp .ifield:has(label:has-text('Linear solver')) select", "iterative"); await p.waitForTimeout(150);
+  check("the linear solver is set to iterative (GMRES)", (await state()).m.solver.linear === "iterative", JSON.stringify((await state()).m.solver.linear));
   await endIn.fill("-1"); await endIn.press("Enter"); await p.waitForTimeout(200);
   check("an end time below zero is refused", (await state()).m.solver.time.end === 0.5 && (await toastText()).includes("too small"), await toastText());
   const frIn = p.locator(".insp .ifield:has(label:has-text('Frames')) input"); await frIn.fill("5"); await frIn.press("Enter"); await p.waitForTimeout(150);
@@ -1038,6 +1042,7 @@ const shots = path.join(__dirname, "shots");
   await run("Solve"); await solved(300000);
   const tim = await state();
   check("the march reaches the end time: the badge and the run line say so", tim.has_results && (await text('[data-badge="solve"]')).includes("t = 0.5") && (await text(".srun")).includes("Reached t = 0.5"), (await text('[data-badge="solve"]')) + " | " + (await text(".srun")));
+  check("the run line names the iterative solver and its iterations", (await text(".srun")).includes("Linear solver: GMRES") && /GMRES, block preconditioner, [\d,]+ iterations over \d+ systems/.test(await text(".srun")), await text(".srun"));
   await p.click('.bottom header button:has-text("Monitors")'); await p.waitForTimeout(400);
   const monPts = await p.evaluate(() => [...document.querySelectorAll(".smon canvas")].map(c => window.__chartData?.(c)));
   check("Monitors plots each monitor against time, one point per step", monPts.length === 2 && monPts[0] && monPts[0][0] > 5, JSON.stringify(monPts));

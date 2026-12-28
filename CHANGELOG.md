@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.9 — (unreleased)
+
+Iterative solvers, for models too big for the direct solver.
+
+- **A new linear solver: iterative (GMRES).** Each Picard or Newton step solves one large set of linear equations. Until now that was always the direct solver, whose memory grows faster than the mesh (about 2 GB at 120 000 unknowns). The iterative solver needs about a third of that memory. It is Datum Flow's own code, written from the published methods:
+  - flexible GMRES with restarts;
+  - a block preconditioner for the coupled flow equations, with temperature as its own block;
+  - multigrid for velocity and temperature;
+  - pressure convection–diffusion for the pressure.
+- **Solver settings › Linear solver:** Automatic, Direct or Iterative.
+  - Automatic (the default) keeps the direct solver up to 300 000 unknowns, so every model you have solves exactly as before.
+  - Above that, Automatic uses the iterative solver.
+- **If the iterative solver does not converge on a step,** the direct solver takes that step when the model is small enough, and the solve message says so.
+- **The Solve panel and the report name the linear solver used.** With the iterative one, they also give its iterations.
+- **Checked.** New rows in the verification report:
+  - The cavity, the heated cavity and the cylinder benchmark (2D-1), solved iteratively, give the direct solver's values to 10⁻¹³ or better.
+  - A table of iterations against mesh size for the cavity at Re 100 and 400.
+- **Known limits.** Where the direct solver fits in memory, it is faster. The iterative solver's iterations stay nearly level as the mesh is refined, but they rise with the Reynolds number. At Re 1000 its Newton steps did not converge here: the direct solver took them.
+
 ## 0.2.8 — 2026-12-27
 
 Finishing the heat-sink work.

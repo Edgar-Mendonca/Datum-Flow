@@ -14,7 +14,7 @@ export interface NodalField { id: string; name: string; kind: string; values: (n
 export interface ResRow { iter: number; kind: string; load: number; momentum: number; continuity: number; energy: number }
 /** One accepted time step (crates/flow-solve/src/time.rs): the time reached (s), the step, its Newton iterations, its estimated error over the accuracy asked for, and the tries thrown away. */
 export interface TimeRow { step: number; t: number; dt: number; iters: number; error: number; rejected: number }
-export interface Summary { converged: boolean; stopped: boolean; message: string; advice: string[]; stats: { unknowns: number; nonzeros: number; seconds: number; linear_solver: string; steps: number }; history: ResRow[]; monitor_names: string[]; monitor_kinds: string[]; monitors: number[][]; times?: TimeRow[]; t?: number | null; frames?: number[] }
+export interface Summary { converged: boolean; stopped: boolean; message: string; advice: string[]; stats: { unknowns: number; nonzeros: number; seconds: number; linear_solver: string; steps: number; linear_iterations?: number; linear_solves?: number }; history: ResRow[]; monitor_names: string[]; monitor_kinds: string[]; monitors: number[][]; times?: TimeRow[]; t?: number | null; frames?: number[] }
 export interface Issue { level: "error" | "warning" | "ok"; text: string; fix: string; boundary: number }
 export interface Sample { x: number; y: number; u: number; v: number; speed: number; pressure: number; temperature: number | null; vorticity: number; inside: boolean }
 export interface ValueRow { group: string; name: string; value: number; kind: string; note: string }

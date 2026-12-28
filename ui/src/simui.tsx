@@ -22,6 +22,9 @@ Chart.register(LineController, LineElement, PointElement, LinearScale, Logarithm
 // For the UI tests: how many points each series of a chart holds.
 (window as unknown as { __chartData: (el: HTMLCanvasElement) => number[] | null }).__chartData = el => Chart.getChart(el)?.data.datasets.map(d => d.data.length) ?? null;
 /** The family's series colours (Okabe and Ito: safe for colour-blind readers). */
+/** The linear solver used, with its iterations when it was the iterative one (0.2.9). */
+const linearText = (st: Summary["stats"]) => st.linear_solves ? `${st.linear_solver}, ${(st.linear_iterations ?? 0).toLocaleString()} iterations over ${st.linear_solves} systems` : st.linear_solver;
+
 export const SERIES = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#000000"];
 const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || "#888";
 
@@ -83,7 +86,7 @@ const timeLine = () => {
 const RunLine = () => {
   const last = () => rows()[rows().length - 1];
   return <div class="srun" classList={{ on: running() }}>
-    <Show when={running()} fallback={<Show when={summary()}>{s => <><b classList={{ ok: s().converged, bad: !s().converged && !s().stopped }}>{s().t != null ? (s().converged ? "Done" : s().stopped ? "Stopped" : "Ended early") : s().converged ? "Converged" : s().stopped ? "Stopped" : "Not converged"}</b><span>{s().message}</span><span class="muted">{s().stats.unknowns.toLocaleString()} unknowns · {num(s().stats.seconds, 3)} s · {s().stats.linear_solver}</span></>}</Show>}>
+    <Show when={running()} fallback={<Show when={summary()}>{s => <><b classList={{ ok: s().converged, bad: !s().converged && !s().stopped }}>{s().t != null ? (s().converged ? "Done" : s().stopped ? "Stopped" : "Ended early") : s().converged ? "Converged" : s().stopped ? "Stopped" : "Not converged"}</b><span>{s().message}</span><span class="muted">{s().stats.unknowns.toLocaleString()} unknowns · {num(s().stats.seconds, 3)} s · {linearText(s().stats)}</span></>}</Show>}>
       <i class="spin" /><b>Solving</b>
       <Show when={!inTime()} fallback={<span data-timeline>{timeLine()}</span>}><Show when={last()} fallback={<span>Getting the mesh and the equations ready…</span>}>{l => <span>Iteration {rows().length - 1} · {l().kind}{l().load < 1 ? ` · at ${Math.round(l().load * 100)}% of the full flow (continuation)` : ""} · residual {num(Math.max(l().momentum, l().continuity, l().energy), 2)}</span>}</Show></Show>
       <button class="btn sm" onClick={stop}>Stop</button>
@@ -413,8 +416,8 @@ const report = async () => {
     [{ el: () => <><h2>3 · Convergence</h2>
       <Show when={s} fallback={<p>The model has not been solved.</p>}>
         <table class="rtab"><tbody><tr><th>Outcome</th><td><b>{s!.t != null ? (s!.converged ? "Reached the end time" : "Stopped before the end time") : s!.converged ? "Converged" : s!.stopped ? "Stopped before it converged" : "Did not converge"}</b>. {s!.message}</td></tr>
-          <Show when={s!.t != null} fallback={<tr><th>Solve</th><td>{s!.history.length - 1} iterations{s!.stats.steps ? ` in ${s!.stats.steps} continuation steps` : ""}; {s!.stats.unknowns.toLocaleString()} unknowns; {num(s!.stats.seconds, 3)} s; {s!.stats.linear_solver}; tolerance {num(m.solver.tol, 2)}</td></tr>}>
-            <tr><th>In time</th><td>From rest to t = {fmt("time", s!.t!, 4)} in {(s!.times ?? []).length} steps of BDF2, {m.solver.time?.adaptive ? `each chosen for an accuracy of ${num(m.solver.time.accuracy, 2)}` : `fixed at ${fmt("time", (s!.times ?? [])[0]?.dt ?? 0, 3)}`}{m.solver.time?.ramp ? `; driving raised over ${fmt("time", m.solver.time.ramp, 3)}` : ""}; {s!.stats.unknowns.toLocaleString()} unknowns; {num(s!.stats.seconds, 3)} s; {s!.stats.linear_solver}; Newton tolerance {num(m.solver.tol, 2)} each step</td></tr>
+          <Show when={s!.t != null} fallback={<tr><th>Solve</th><td>{s!.history.length - 1} iterations{s!.stats.steps ? ` in ${s!.stats.steps} continuation steps` : ""}; {s!.stats.unknowns.toLocaleString()} unknowns; {num(s!.stats.seconds, 3)} s; {linearText(s!.stats)}; tolerance {num(m.solver.tol, 2)}</td></tr>}>
+            <tr><th>In time</th><td>From rest to t = {fmt("time", s!.t!, 4)} in {(s!.times ?? []).length} steps of BDF2, {m.solver.time?.adaptive ? `each chosen for an accuracy of ${num(m.solver.time.accuracy, 2)}` : `fixed at ${fmt("time", (s!.times ?? [])[0]?.dt ?? 0, 3)}`}{m.solver.time?.ramp ? `; driving raised over ${fmt("time", m.solver.time.ramp, 3)}` : ""}; {s!.stats.unknowns.toLocaleString()} unknowns; {num(s!.stats.seconds, 3)} s; {linearText(s!.stats)}; Newton tolerance {num(m.solver.tol, 2)} each step</td></tr>
           </Show>
           <tr><th>{s!.t != null ? "Last step's residuals" : "Last residuals"}</th><td>momentum {num(s!.history[s!.history.length - 1].momentum, 2)}, continuity {num(s!.history[s!.history.length - 1].continuity, 2)}{m.physics.heat ? `, energy ${num(s!.history[s!.history.length - 1].energy, 2)}` : ""} (scaled by their largest value)</td></tr></tbody></table>
         <div class="ppic"><img src={resPng!} alt="" /></div>
