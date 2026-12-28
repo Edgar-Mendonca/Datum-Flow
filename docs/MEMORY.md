@@ -301,7 +301,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.2.7 | **Heat-sink cases:** fins with their own conduction, and their benchmarks | ✅ |
 | 0.2.8 | **Heat-sink finishing:** the heat each solid part gives the fluid and its surface efficiency in Values; a heat sink with five fins | ✅ |
 | 0.2.9 | **Iterative solvers:** iterative linear solvers with preconditioners, for models too big for the direct one | ✅ |
-| 0.2.10 | **Bigger models:** assembly on every core; meshes of a million unknowns | ⬜ |
+| 0.2.10 | **Bigger models:** assembly on every core; meshes of a million unknowns | ✅ |
 | 0.2.11 | **3D meshing, from Datum Mesh:** 3D shapes from the 2D drawing (extruded, revolved), Datum Mesh's mapped and swept bricks (27-node for Taylor–Hood) and 10-node tetrahedra, its mesh quality report, Gmsh as a separate program for other shapes, mesh import | ⬜ |
 | 0.2.12 | **3D flow and the first 3D cases:** Taylor–Hood in 3D; the 3D cavity and the 3D cylinder benchmarks | ⬜ |
 | 0.2.13 | **External solver: SU2:** write SU2 cases, run SU2 as a separate program you install, read the results back | ⬜ |
@@ -529,7 +529,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Verification rows (`flow-verify/src/parallel.rs`): quick: assembly bit for bit on the cylinder and the heated cavity, the cavity on 1 and 4 threads (iterative bit for bit, direct to 10⁻¹²); full: 2D-1 at about a million unknowns (974 544 unknowns, 248 s, 108 GMRES iterations per system; errors drag 2.7e-7, lift 3.2e-5, Δp 7.1e-5 against tolerances 1e-5, 1e-4, 2e-4, set after runs at 0.67 M and 0.97 M; the lift's 3e-5 does not fall with the mesh, cause unknown), the 1/2/4-thread table (bit for bit; 44 / 29 / 23 s). `the_full_suite_passes` fails until the report is regenerated (new rows).
 - The real app (debug shell, Xvfb) opened the million-unknown cavity solved and stayed responsive (Decisions).
 - Not done: AMG-preconditioned CG for the pressure Laplacian (not the bottleneck), an iterative stream function (10 s at a million unknowns), level-scheduled ILU (measured slower).
-- Roadmap row 0.2.10 stays ⬜ until the release.
+- Released as 0.2.10 (report regenerated, full release suite, UI checks, deny).
 
 ## 5. Known limits
 

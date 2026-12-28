@@ -1,11 +1,11 @@
 # Changelog
 
-## 0.2.10 — (unreleased)
+## 0.2.10 — 2026-12-28
 
 Bigger models: assembly on every core, and meshes of a million unknowns.
 
 - **The equations are built on every core.** Building the equations of each Newton step (the assembly) is shared over the computer's cores. On 4 cores it is about 20 times faster than in 0.2.9 at a million unknowns (4.1 s down to 0.19 s): partly the cores, partly a map, kept for the whole solve, of where each element's numbers go.
-- **The same answer on any number of cores.** Each number is still added up by one core, in the same order as before. So the equations come out the same to the last digit on 1, 2 or 16 cores, and the same as in 0.2.9.
+- **The same answer on any number of cores.** Each number is still added up by one core, in the same order as before. So the equations come out the same to the last digit on any number of cores, and the same as in 0.2.9.
 - **The iterative solver is faster and uses less memory.**
   - Its multigrid now smooths in parts, one part per core.
   - Its products and sums run on every core.
