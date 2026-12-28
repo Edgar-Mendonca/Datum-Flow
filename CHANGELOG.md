@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.10 — (unreleased)
+
+Bigger models: assembly on every core, and meshes of a million unknowns.
+
+- **The equations are built on every core.** Building the equations of each Newton step (the assembly) is shared over the computer's cores. On 4 cores it is about 20 times faster than in 0.2.9 at a million unknowns (4.1 s down to 0.19 s): partly the cores, partly a map, kept for the whole solve, of where each element's numbers go.
+- **The same answer on any number of cores.** Each number is still added up by one core, in the same order as before. So the equations come out the same to the last digit on 1, 2 or 16 cores, and the same as in 0.2.9.
+- **The iterative solver is faster and uses less memory.**
+  - Its multigrid now smooths in parts, one part per core.
+  - Its products and sums run on every core.
+  - The unknowns are numbered so that neighbours sit together in memory.
+  - It no longer keeps a second set of vectors, and it frees the last step's work before starting the next.
+  - It needs fewer iterations: the cavity at Re 400 on a fine mesh takes about half as many.
+  - The cavity at 120 000 unknowns: 26 s and 0.47 GB on 4 cores (0.2.9: 50 s and 0.75 GB).
+  - Its answer, too, is the same to the last digit on any number of cores.
+- **A million unknowns.** The lid-driven cavity at a million unknowns solves in under 4 minutes and 3.8 GB on 4 cores. Meshes may now have 500 000 triangles (up from 200 000), and files with their results up to 256 MB. At a million unknowns the file is 38 MB, and it saves and opens in under a second.
+- **Automatic choice by memory too.** Automatic still keeps the direct solver up to 300 000 unknowns, but only if its memory estimate fits in the memory free on this computer; otherwise it uses the iterative solver. The same goes when the direct solver steps in for a step the iterative solver could not solve. The direct solver's memory grows faster than the model (2.2 GB at 120 000 unknowns, 5.7 GB at 260 000), and running out of memory would have closed the app.
+- **Solver settings › Threads:** how many cores to use; 0, the default, uses them all. The command line has `--threads` (and `--linear auto|direct|iterative`). The solve message says how many threads were used.
+- **Checked.** New rows in the verification report:
+  - The equations built on 4 cores equal the one-core equations in every digit: on the cylinder benchmark's mesh, and on the heated cavity.
+  - The cavity solved on 1 and on 4 cores: the same answer to the last digit with the iterative solver, and to 10⁻¹² with the direct one.
+  - The cylinder benchmark (2D-1) on a mesh of about a million unknowns, with the iterative solver: drag, lift and pressure difference against the high-precision values.
+  - The times on 1, 2 and 4 cores are recorded, not judged.
+- **Known limits.** More cores help the iterative solver less than the assembly: memory speed limits it (120 000 unknowns: 51 s on 1 core, 26 s on 4). The direct solver gains nothing from more cores. Streamlines at a million unknowns take about 10 s to work out.
+
 ## 0.2.9 — 2026-12-28
 
 Iterative solvers, for models too big for the direct solver.

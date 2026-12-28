@@ -238,3 +238,13 @@ fn a_million_unknowns_solve_to_the_benchmark_values() {
     }
     assert_pass(&rows);
 }
+
+#[test]
+#[ignore = "a few minutes in release mode: the cavity on 1, 2 and 4 threads (in the full suite too)"]
+fn the_thread_table_gives_the_same_answer_on_every_count() {
+    let rows = crate::parallel::scaling();
+    for r in &rows {
+        eprintln!("{} | {} | {:e} | {}", r.case, r.quantity, r.result, r.note);
+    }
+    assert_pass(&rows);
+}

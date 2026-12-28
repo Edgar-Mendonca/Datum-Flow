@@ -81,7 +81,7 @@ pub fn million() -> Vec<Check> {
     let r = match solve_with(&m, Linear::Iterative) { Ok(r) => r, Err(e) => return failed(3, case, e) };
     let secs = t.elapsed().as_secs_f64();
     let st = &r.solved.stats;
-    let note = format!("{} unknowns, {} elements; {} Newton and Picard steps, GMRES {} iterations over {} systems; {:.0} s on {} threads (peak memory of the test process so far {:.1} GB). Tolerance set after the first run on this mesh: the error of each value is well inside it, and far below the example mesh's.",
+    let note = format!("{} unknowns, {} elements; {} Newton and Picard steps, GMRES {} iterations over {} systems; {:.0} s on {} threads (peak memory of the test process so far {:.1} GB). Tolerances set after the runs at 0.67 and 0.97 million unknowns (a judgement, not a convergence band: one mesh): drag error 5.1e-7 then 2.7e-7; lift 3.1e-5 then 3.2e-5, not falling with the mesh (the cause is not known; John & Matthies' own lift differs from Nabh's by 1e-6); pressure difference 4.1e-5 then 7.1e-5 (point values of the linear pressure on the cylinder's surface).",
         st.unknowns, r.mesh.tris.len(), r.solved.history.len().saturating_sub(1), st.linear_iterations, st.linear_solves, secs, st.threads, peak_gb());
     let src = "Nabh (1998), p. 74, as quoted by John & Matthies (2001), §5.1 (case 2D-1 of Schäfer & Turek 1996)";
     let dp = |r: &Run| { let l = r.locator(); sample(&r.mesh, &r.solved.state, &l, [0.15, 0.2]).pressure - sample(&r.mesh, &r.solved.state, &l, [0.25, 0.2]).pressure };
@@ -90,7 +90,7 @@ pub fn million() -> Vec<Check> {
     let mut rows = vec![
         row(3, case, "Drag coefficient", 5.57953523384, v.drag_lift(6)[0] * 500.0, 1e-5, false, src, SECONDARY, &note),
         row(3, case, "Lift coefficient", 0.010618948146, v.drag_lift(6)[1] * 500.0, 1e-4, false, src, SECONDARY, ""),
-        row(3, case, "Pressure difference, front to back of the cylinder (Pa)", 0.11752016697, dp(&r), 1e-4, false, src, SECONDARY, ""),
+        row(3, case, "Pressure difference, front to back of the cylinder (Pa)", 0.11752016697, dp(&r), 2e-4, false, src, SECONDARY, ""),
         row(3, case, "Net flow through all boundaries, over the flow in", 0.0, (net / inflow).abs(), 1e-10, true, "exact (mass is conserved)", "exact", ""),
     ];
     let fell = r.solved.message.contains("direct solver solved");

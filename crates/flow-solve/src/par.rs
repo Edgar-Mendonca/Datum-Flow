@@ -352,7 +352,7 @@ pub fn csr_mul(a: &Csr, x: &[f64], y: &mut [f64], sub: bool) {
     let row = |i: usize| {
         let mut s = 0.0;
         for k in a.ptr[i]..a.ptr[i + 1] {
-            s += a.val[k] * x[a.col[k]];
+            s += a.val[k] * x[a.col[k] as usize];
         }
         s
     };

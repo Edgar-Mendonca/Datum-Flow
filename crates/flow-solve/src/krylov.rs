@@ -20,7 +20,8 @@ pub struct Csr {
     pub rows: usize,
     pub cols: usize,
     pub ptr: Vec<usize>,
-    pub col: Vec<usize>,
+    /// Column of each entry (u32: a quarter less memory traffic than usize, 0.2.10).
+    pub col: Vec<u32>,
     pub val: Vec<f64>,
 }
 
@@ -34,7 +35,7 @@ impl Csr {
         for i in 0..rows {
             ptr[i + 1] += ptr[i];
         }
-        Csr { rows, cols, ptr, col: entries.iter().map(|e| e.1).collect(), val: entries.iter().map(|e| e.2).collect() }
+        Csr { rows, cols, ptr, col: entries.iter().map(|e| e.1 as u32).collect(), val: entries.iter().map(|e| e.2).collect() }
     }
     pub fn nnz(&self) -> usize {
         self.col.len()
@@ -58,12 +59,12 @@ impl Csr {
             ptr[i + 1] += ptr[i];
         }
         let mut next = ptr.clone();
-        let mut col = vec![0usize; a.nnz()];
+        let mut col = vec![0u32; a.nnz()];
         let mut val = vec![0.0; a.nnz()];
         for c in 0..n {
             for k in a.col_ptr[c]..a.col_ptr[c + 1] {
                 let r = a.row_idx[k];
-                col[next[r]] = c;
+                col[next[r]] = c as u32;
                 val[next[r]] = a.val[k];
                 next[r] += 1;
             }
@@ -77,14 +78,14 @@ impl Csr {
             let xi = x[i];
             if xi != 0.0 {
                 for k in self.ptr[i]..self.ptr[i + 1] {
-                    y[self.col[k]] += self.val[k] * xi;
+                    y[self.col[k] as usize] += self.val[k] * xi;
                 }
             }
         }
     }
     /// The position of the diagonal entry of each row (usize::MAX when absent).
     fn diagonal(&self) -> Vec<usize> {
-        (0..self.rows).map(|i| self.col[self.ptr[i]..self.ptr[i + 1]].binary_search(&i).map(|k| self.ptr[i] + k).unwrap_or(usize::MAX)).collect()
+        (0..self.rows).map(|i| self.col[self.ptr[i]..self.ptr[i + 1]].binary_search(&(i as u32)).map(|k| self.ptr[i] + k).unwrap_or(usize::MAX)).collect()
     }
 }
 
@@ -140,8 +141,8 @@ impl Ilu0 {
             let (r0, r1) = (cut[p], cut[p + 1]);
             for i in r0..r1 {
                 let row = &lu.col[lu.ptr[i]..lu.ptr[i + 1]];
-                lo[i] = lu.ptr[i] + row.partition_point(|c| *c < r0);
-                hi[i] = lu.ptr[i] + row.partition_point(|c| *c < r1);
+                lo[i] = lu.ptr[i] + row.partition_point(|c| (*c as usize) < r0);
+                hi[i] = lu.ptr[i] + row.partition_point(|c| (*c as usize) < r1);
             }
         }
         // The parts' values are consecutive in the matrix: each part factorises its own slice.
@@ -163,7 +164,7 @@ impl Ilu0 {
                     let (s, e) = (lo_r[i], hi_r[i]);
                     let size = (s..e).fold(0.0f64, |m, k| m.max(val[k - base].abs()));
                     for k in s..e {
-                        let c = col[k];
+                        let c = col[k] as usize;
                         if c >= i {
                             break;
                         }
@@ -202,14 +203,14 @@ impl Ilu0 {
             for i in r0..r1 {
                 let mut s = x[i - r0];
                 for k in self.lo[i]..self.diag[i] {
-                    s -= a.val[k] * x[a.col[k] - r0];
+                    s -= a.val[k] * x[a.col[k] as usize - r0];
                 }
                 x[i - r0] = s;
             }
             for i in (r0..r1).rev() {
                 let mut s = x[i - r0];
                 for k in self.diag[i] + 1..self.hi[i] {
-                    s -= a.val[k] * x[a.col[k] - r0];
+                    s -= a.val[k] * x[a.col[k] as usize - r0];
                 }
                 x[i - r0] = s / a.val[self.diag[i]];
             }
@@ -250,7 +251,7 @@ pub fn rcm(a: &Csr) -> Vec<usize> {
             let i = out[head];
             head += 1;
             for k in a.ptr[i]..a.ptr[i + 1] {
-                let j = a.col[k];
+                let j = a.col[k] as usize;
                 if j < n && !seen[j] && mark[j] != tag {
                     mark[j] = tag;
                     out.push(j);
@@ -288,7 +289,7 @@ pub fn rcm(a: &Csr) -> Vec<usize> {
             head += 1;
             nb.clear();
             for k in a.ptr[i]..a.ptr[i + 1] {
-                let j = a.col[k];
+                let j = a.col[k] as usize;
                 if j < n && !seen[j] {
                     seen[j] = true;
                     nb.push(j);

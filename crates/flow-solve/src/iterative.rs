@@ -26,6 +26,10 @@
 //! - Fixed (Dirichlet) unknowns are not in the system: they are eliminated before assembly. A
 //!   closed region's pressure is pinned at one corner by the setup, which fixes its constant.
 //!
+//! - From 0.2.10 the velocity and temperature blocks are put in reverse Cuthill–McKee order
+//!   before they are taken apart (`krylov::rcm`), so the multigrid's smoother works on compact
+//!   parts; GMRES keeps no preconditioned vectors (the preconditioner is fixed and linear).
+//!
 //! The rows are equilibrated (each divided by its largest entry) before GMRES; its stopping test
 //! is on the true equilibrated residual, ‖D (b − A x)‖ ≤ rtol ‖D b‖, recomputed at every restart
 //! and at the end, so momentum, continuity and energy (in different units) weigh alike.
@@ -157,20 +161,20 @@ fn block_of(a: &Csc, group: &[u8], local: &[usize], sizes: [usize; 3], rb: u8, c
     }
     // Taken column by column, then each row sorted (the local order may differ from the global).
     let mut next = ptr.clone();
-    let mut col = vec![0usize; ptr[rows]];
+    let mut col = vec![0u32; ptr[rows]];
     let mut val = vec![0.0; ptr[rows]];
     for c in 0..a.n {
         for k in a.col_ptr[c]..a.col_ptr[c + 1] {
             let r = a.row_idx[k];
             if keep(r, c, a.val[k]) {
                 let at = &mut next[local[r]];
-                col[*at] = local[c];
+                col[*at] = local[c] as u32;
                 val[*at] = a.val[k];
                 *at += 1;
             }
         }
     }
-    let mut pairs: Vec<(usize, f64)> = vec![];
+    let mut pairs: Vec<(u32, f64)> = vec![];
     for i in 0..rows {
         let (s, e) = (ptr[i], ptr[i + 1]);
         if col[s..e].windows(2).any(|w| w[0] > w[1]) {
@@ -192,7 +196,7 @@ fn drop_zeros(a: Csr) -> Csr {
     for i in 0..a.rows {
         for k in a.ptr[i]..a.ptr[i + 1] {
             if a.val[k] != 0.0 {
-                e.push((i, a.col[k], a.val[k]));
+                e.push((i, a.col[k] as usize, a.val[k]));
             }
         }
     }
@@ -210,9 +214,9 @@ fn pressure_matrix(b: &Csr, bt: &Csr, w: &[f64]) -> Result<SparseLu, String> {
     for i in 0..np {
         list.clear();
         for q in b.ptr[i]..b.ptr[i + 1] {
-            let (kk, bik) = (b.col[q], b.val[q]);
+            let (kk, bik) = (b.col[q] as usize, b.val[q]);
             for r in bt.ptr[kk]..bt.ptr[kk + 1] {
-                let j = bt.col[r];
+                let j = bt.col[r] as usize;
                 if !seen[j] {
                     seen[j] = true;
                     list.push(j);
@@ -274,7 +278,7 @@ impl Saddle {
                 let have_mass = mass.len() == a.n && idx[0].iter().all(|i| mass[*i] > 0.0);
                 let minv: Vec<f64> = (0..sizes[0])
                     .map(|i| {
-                        let m = if have_mass { mass[idx[0][i]] } else { (f.ptr[i]..f.ptr[i + 1]).find(|q| f.col[*q] == i).map(|q| f.val[q].abs()).unwrap_or(0.0) };
+                        let m = if have_mass { mass[idx[0][i]] } else { (f.ptr[i]..f.ptr[i + 1]).find(|q| f.col[*q] as usize == i).map(|q| f.val[q].abs()).unwrap_or(0.0) };
                         if m > 0.0 { 1.0 / m } else { 0.0 }
                     })
                     .collect();

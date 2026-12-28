@@ -11,7 +11,9 @@
 //! - Galerkin coarse matrices A_c = Pᵀ A P down to a few thousand unknowns, solved there by the
 //!   sparse direct LU;
 //! - V-cycles smoothed by ILU(0) of each level (one application before the coarse correction and
-//!   one after), applied `CYCLES` times as a fixed linear operator.
+//!   one after), applied `CYCLES` times as a fixed linear operator. From 0.2.10 the ILU(0) of a
+//!   large level is block Jacobi, in parts of consecutive rows, one part per task (`krylov::Ilu0`),
+//!   and the products run on every core; the answer does not depend on the number of threads.
 //!
 //! The matrices here (convection–diffusion with inertia, from Picard or Newton) are not symmetric
 //! and the quadratic elements' matrices are not M-matrices, so strength uses |a_ij|. Pᵀ as the
@@ -51,7 +53,7 @@ pub struct Amg {
 /// Gustavson's row-by-row product A B, rows shared over the threads in fixed blocks.
 pub fn spgemm(a: &Csr, b: &Csr) -> Csr {
     const BLOCK: usize = 1024;
-    let blocks: Vec<(Vec<usize>, Vec<usize>, Vec<f64>)> = (0..a.rows.div_ceil(BLOCK))
+    let blocks: Vec<(Vec<usize>, Vec<u32>, Vec<f64>)> = (0..a.rows.div_ceil(BLOCK))
         .into_par_iter()
         .map_init(
             || (vec![0.0; b.cols], vec![usize::MAX; b.cols], vec![]),
@@ -61,9 +63,9 @@ pub fn spgemm(a: &Csr, b: &Csr) -> Csr {
             for i in r0..r1 {
                 list.clear();
                 for k in a.ptr[i]..a.ptr[i + 1] {
-                    let (j, aij) = (a.col[k], a.val[k]);
+                    let (j, aij) = (a.col[k] as usize, a.val[k]);
                     for q in b.ptr[j]..b.ptr[j + 1] {
-                        let c = b.col[q];
+                        let c = b.col[q] as usize;
                         if seen[c] != i {
                             seen[c] = i;
                             acc[c] = 0.0;
@@ -74,7 +76,7 @@ pub fn spgemm(a: &Csr, b: &Csr) -> Csr {
                 }
                 list.sort_unstable();
                 for &c in list.iter() {
-                    col.push(c);
+                    col.push(c as u32);
                     val.push(acc[c]);
                 }
                 len.push(list.len());
@@ -100,7 +102,7 @@ pub fn spgemm(a: &Csr, b: &Csr) -> Csr {
 pub fn transpose(a: &Csr) -> Csr {
     let mut cnt = vec![0usize; a.cols + 1];
     for &c in &a.col {
-        cnt[c + 1] += 1;
+        cnt[c as usize + 1] += 1;
     }
     for i in 0..a.cols {
         cnt[i + 1] += cnt[i];
@@ -110,8 +112,8 @@ pub fn transpose(a: &Csr) -> Csr {
     let mut val = vec![0.0; a.nnz()];
     for i in 0..a.rows {
         for k in a.ptr[i]..a.ptr[i + 1] {
-            let c = a.col[k];
-            col[next[c]] = i;
+            let c = a.col[k] as usize;
+            col[next[c]] = i as u32;
             val[next[c]] = a.val[k];
             next[c] += 1;
         }
@@ -120,7 +122,7 @@ pub fn transpose(a: &Csr) -> Csr {
 }
 
 fn diagonal(a: &Csr) -> Vec<usize> {
-    (0..a.rows).map(|i| a.col[a.ptr[i]..a.ptr[i + 1]].binary_search(&i).map(|k| a.ptr[i] + k).unwrap_or(usize::MAX)).collect()
+    (0..a.rows).map(|i| a.col[a.ptr[i]..a.ptr[i + 1]].binary_search(&(i as u32)).map(|k| a.ptr[i] + k).unwrap_or(usize::MAX)).collect()
 }
 
 /// The aggregate of each unknown, and how many aggregates.
@@ -133,7 +135,7 @@ fn aggregate(a: &Csr, diag: &[usize]) -> (Vec<usize>, usize) {
     for i in 0..n {
         for (m, k0, k1) in [(a, a.ptr[i], a.ptr[i + 1]), (&at, at.ptr[i], at.ptr[i + 1])] {
             for k in k0..k1 {
-                let j = m.col[k];
+                let j = m.col[k] as usize;
                 if j != i && m.val[k].abs() >= THETA * (d[i] * d[j]).sqrt() {
                     strong[i].push(j);
                 }
@@ -164,7 +166,7 @@ fn aggregate(a: &Csr, diag: &[usize]) -> (Vec<usize>, usize) {
         }
         let mut best = (0.0, none);
         for k in a.ptr[i]..a.ptr[i + 1] {
-            let j = a.col[k];
+            let j = a.col[k] as usize;
             if j != i && first[j] != none && strong[i].binary_search(&j).is_ok() && a.val[k].abs() > best.0 {
                 best = (a.val[k].abs(), first[j]);
             }
@@ -218,7 +220,7 @@ fn add(x: &mut [f64], e: &[f64]) {
 
 fn to_csc(a: &Csr) -> Csc {
     let t = transpose(a);
-    let cols: Vec<Vec<usize>> = (0..t.rows).map(|i| t.col[t.ptr[i]..t.ptr[i + 1]].to_vec()).collect();
+    let cols: Vec<Vec<usize>> = (0..t.rows).map(|i| t.col[t.ptr[i]..t.ptr[i + 1]].iter().map(|c| *c as usize).collect()).collect();
     let mut c = Csc::from_columns(cols);
     c.val = t.val;
     c
@@ -251,7 +253,7 @@ impl Amg {
             for i in 0..sa.rows {
                 let d = cur.val[diag[i]];
                 for k in sa.ptr[i]..sa.ptr[i + 1] {
-                    sa.val[k] = -omega * sa.val[k] / d + if sa.col[k] == i { 1.0 } else { 0.0 };
+                    sa.val[k] = -omega * sa.val[k] / d + if sa.col[k] as usize == i { 1.0 } else { 0.0 };
                 }
             }
             let p = spgemm(&sa, &p0);

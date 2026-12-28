@@ -54,7 +54,7 @@ All 36 checks, their tolerances and what is not verified are in [docs/VERIFICATI
 
 ## How it works
 
-Datum Flow has its own solver, written in Rust inside the app: Taylor–Hood finite elements (quadratic velocity and temperature, linear pressure) on six-node triangles, one coupled system solved by Picard then Newton iterations with a sparse direct factorisation. The mesher is built on [spade](https://github.com/Stoeoef/spade) and the linear algebra on [faer](https://codeberg.org/sarah-quinones/faer).
+Datum Flow has its own solver, written in Rust inside the app: Taylor–Hood finite elements (quadratic velocity and temperature, linear pressure) on six-node triangles, one coupled system solved by Picard then Newton iterations with a sparse direct factorisation, or for large models (up to millions of unknowns) by GMRES with a block preconditioner and multigrid. The equations are built on every core, with the same answer on any number of them. The mesher is built on [spade](https://github.com/Stoeoef/spade), the direct factorisation on [faer](https://codeberg.org/sarah-quinones/faer), the threads on [rayon](https://github.com/rayon-rs/rayon).
 
 ## Build from source
 

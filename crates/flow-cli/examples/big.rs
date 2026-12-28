@@ -1,6 +1,6 @@
 //! Exploration (0.2.10): a model of about a million unknowns through the whole engine, as the
 //! window uses it: mesh, solve, values, the file (size, write and read times), and what the window
-//! would be sent (the mesh and one field, as JSON). `cargo run --release -p flow-cli --example big -- [size] [threads]`
+//! would be sent (the mesh and one field, as JSON). `cargo run --release -p flow-cli --example big -- [size] [threads] [file.dflow]`
 use flow_cli::Engine;
 use flow_core::examples;
 use flow_core::file;
@@ -39,6 +39,9 @@ fn main() {
     let t = Instant::now();
     let text = file::write_with(&m, e.to_file(&m, 1).as_ref());
     println!("file: {:.1} MB written in {:.2} s", text.len() as f64 / 1e6, t.elapsed().as_secs_f64());
+    if let Some(path) = a.get(3) {
+        std::fs::write(path, &text).unwrap();
+    }
     let t = Instant::now();
     let (m2, _, r) = file::read_all(&text).unwrap();
     let mut e2 = Engine::default();

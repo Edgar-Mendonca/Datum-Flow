@@ -9,6 +9,8 @@ Engine (Rust crates)
   triangulation and refinement, under the 2D mesher.
 - faer (MIT, https://github.com/sarah-quinones/faer-rs): sparse LU factorisation for the
   linear systems.
+- rayon (MIT OR Apache-2.0, https://github.com/rayon-rs/rayon): the threads that share the
+  assembly and the iterative solver's work over the cores.
 - serde and serde_json (MIT OR Apache-2.0): reading and writing the .dflow file.
 
 Desktop shell (Rust crates)
