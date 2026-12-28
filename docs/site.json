@@ -54,18 +54,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.2.12",
-      "title": "3D flow and the first 3D cases",
-      "when": "Next",
-      "items": [
-        "Taylor–Hood elements in 3D",
-        "The 3D cavity and the 3D cylinder benchmarks in the verification report"
-      ]
-    },
-    {
       "v": "0.2.13",
       "title": "External solver: SU2",
-      "when": "Later",
+      "when": "Next",
       "items": [
         "Write SU2 cases, run SU2 as a separate program you install, read the results back"
       ]
