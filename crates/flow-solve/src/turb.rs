@@ -27,7 +27,11 @@
 //! residual), in one sparse LU. The model's rows carry pseudo-time steps (pseudo-transient
 //! continuation, Kelley & Keyes 1998) whose CFL number follows the residual (switched evolution
 //! relaxation, Mulder & van Leer 1985), and each node's change of ν̃ is limited to a share of its
-//! value. First the flow alone is solved with a guessed ν̃. (Solving the two in turn was tried
+//! value. Steps are accepted non-monotonely (below the largest of the last five residuals,
+//! Grippo, Lampariello & Lucidi 1986) along a backtracking line; when none is, the CFL number
+//! is cut and the velocity's rows get pseudo-time steps too, and the step is tried again; stuck
+//! after that, the flow alone is solved again with the ν̃ reached and the steps start afresh.
+//! First the flow alone is solved with a guessed ν̃ (raising the driving in steps if need be). (Solving the two in turn was tried
 //! first: even with Aitken's relaxation it settled slowly on the channel and not at all on a
 //! developing boundary layer.)
 
@@ -459,6 +463,21 @@ pub fn solve_rans(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: 
     })
 }
 
+/// The flow alone with the eddy viscosity of `s` held, from `x`, raising the driving in steps if
+/// need be; `x` takes its answer if it has one, and its rows join the run's history. True when
+/// it was stopped.
+fn flow_alone(mesh: &Mesh, s: &Setup, opt: &SolverSettings, x: &mut Vec<f64>, run: &mut crate::solve::Run, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<bool, String> {
+    let st = State::from_vec(run.d, x);
+    let alone = crate::solve::solve_levels(mesh, s, opt, Some(&st), solver, on)?;
+    if alone.x.iter().all(|v| v.is_finite()) {
+        *x = alone.x;
+    }
+    let base = run.iter;
+    run.history.extend(alone.history.iter().map(|h| Row { iter: h.iter + base, ..*h }));
+    run.iter += alone.history.last().map(|h| h.iter).unwrap_or(0);
+    Ok(alone.stopped)
+}
+
 fn coupled(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
     let t0 = std::time::Instant::now();
     let mut tr = SaRun::new(mesh, sa.clone());
@@ -488,9 +507,18 @@ fn coupled(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Option<
     let mut stats = Stats { unknowns: nm + ntf, linear_solver: "sparse direct LU", ..Default::default() };
     let mut r = vec![];
     let velocity = |x: &[f64]| -> Vec<[f64; 2]> { (0..d.nn).map(|i| [x[d.u(i, 0)], x[d.u(i, 1)]]).collect() };
-    // A flow to start from: momentum alone with the first eddy viscosity (Picard, then Newton).
-    if start.is_none() {
-        run.level(&mut x, &mut r, 1.0, opt.tol.max(1e-6), opt.max_iter.min(20), opt.picard, solver, on)?;
+    // The flow alone with ν̃ held: Picard, then Newton, raising the driving in steps if that
+    // fails (`solve::solve_levels`, as a laminar solve). Its answer, if it has one, is where the
+    // coupled iterations start; its rows join the history.
+    let first = SolverSettings { tol: opt.tol.max(1e-6), max_iter: opt.max_iter.min(30), ..opt.clone() };
+    if start.is_none() && flow_alone(mesh, &with_eddy(&nt), &first, &mut x, &mut run, solver, on)? {
+        let mut state = State::from_vec(d, &x);
+        state.nut = tr.sa.nut(&nt);
+        state.nt = nt;
+        state.wall = tr.sa.wall.clone();
+        stats.seconds = t0.elapsed().as_secs_f64();
+        let residual = assemble_with(Some(&run.plan), mesh, &with_eddy(&state.nt), d, &x, Load(1.0), false, None);
+        return Ok(Solved { state, x, residual, dofs: d, converged: false, stopped: true, history: run.history, message: "Stopped before it converged. Solve again to carry on from here.".into(), stats });
     }
     // The coupled system's pattern: the flow's, the model's, and both against each other.
     let fr = &run.fr;
@@ -529,6 +557,10 @@ fn coupled(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Option<
     run.s = s_eddy(&nt);
     r = assemble_with(Some(&run.plan), mesh, &run.s, d, &x, Load(1.0), false, None);
     let mut fails = 0;
+    // The velocity rows' CFL number: infinite (no pseudo-time steps there) until a step fails.
+    let mut mcfl = f64::INFINITY;
+    let mut recent: Vec<f64> = vec![];
+    let mut restarted = false;
     for it in 0..=most {
         let u = velocity(&x);
         let sc = run.scaled(&r, &x, true);
@@ -636,19 +668,44 @@ fn coupled(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Option<
         let mut b: Vec<f64> = run.fr.fold(&r, &run.s).into_iter().map(|v| -v).collect();
         b.extend(tr.map.fold(&rt).into_iter().map(|v| -v));
         let mut taken = false;
-        for _ in 0..4 {
+        // Non-monotone acceptance (Grippo, Lampariello & Lucidi 1986): a step must lower the
+        // residual below the largest of the last five, so it may rise for a while (ν̃ moving,
+        // the limited changes of ν̃ leaving Newton's direction) but cannot drift upwards.
+        recent.push(now);
+        if recent.len() > 5 {
+            recent.remove(0);
+        }
+        let reference = recent.iter().fold(0.0f64, |m, v| m.max(*v));
+        for attempt in 0..8 {
             // Pseudo-time steps on the model's rows (pseudo-transient continuation, Kelley &
             // Keyes 1998): each node's local step from the CFL number; as the CFL number grows
-            // they fade and the step becomes Newton's. (Steps on the velocity's rows too were
-            // tried: on the turbulent channel they took 3 to 5 times the iterations.)
+            // they fade and the step becomes Newton's. The velocity's rows get pseudo-time steps
+            // only while a step has failed (`mcfl` finite), and lose them again as the residual
+            // falls: kept on always they took 3 to 5 times the iterations on the channel.
             big.val.copy_from_slice(&base);
             for (i, row) in tr.map.row.iter().enumerate() {
                 if *row != usize::MAX {
                     big.add(nm + row, nm + row, tr.mass[i] * rate[i] / tr.cfl);
                 }
             }
-            let Ok(dx) = lu.solve(&big, &b) else { tr.cfl = (tr.cfl * 0.1).max(1e-3); continue };
-            for a in [1.0, 0.5, 0.25, 0.125] {
+            if mcfl.is_finite() {
+                for i in 0..d.nn {
+                    for c in 0..2 {
+                        let row = run.fr.map[d.u(i, c)];
+                        if row != usize::MAX {
+                            big.add(row, row, sa.rho * tr.mass[i] * rate[i] / mcfl);
+                        }
+                    }
+                }
+            }
+            let back_off = |tr: &mut SaRun, mcfl: &mut f64| {
+                tr.cfl = (tr.cfl * 0.1).max(1e-3);
+                if attempt >= 1 {
+                    *mcfl = if mcfl.is_finite() { (*mcfl * 0.1).max(1e-3) } else { 10.0 };
+                }
+            };
+            let Ok(dx) = lu.solve(&big, &b) else { back_off(&mut tr, &mut mcfl); continue };
+            for a in [1.0, 0.5, 0.25, 0.125, 0.0625] {
                 let mut xt: Vec<f64> = x.iter().enumerate().map(|(i, v)| if run.fr.map[i] != usize::MAX { v + a * dx[run.fr.map[i]] } else { *v }).collect();
                 run.fr.apply(&mut xt, &run.s, 1.0);
                 // Each node's change of ν̃ limited to a share of its value (at least a few times ν).
@@ -669,12 +726,19 @@ fn coupled(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Option<
                 // Far from the answer the residual may rise while ν̃ moves (a true transient, and
                 // the limited changes of ν̃ leave Newton's direction): a full step that does not
                 // blow up is kept, the CFL number cut; otherwise the step is shortened.
-                if m2.is_finite() && (m2 < now || (a == 1.0 && m2 < 3.0 * now)) {
+                if m2.is_finite() && m2 < (1.0 - 1e-4 * a) * reference {
                     let ratio = now / m2.max(1e-300);
                     // Switched evolution relaxation (Mulder & van Leer 1985): the CFL number follows
                     // the fall of the residual, at least half again when it fell, and down in
                     // proportion when it rose.
-                    tr.cfl = (tr.cfl * if ratio > 1.0 { ratio.clamp(1.5, 4.0) } else { ratio.max(0.5) }).clamp(1.0, 1e12);
+                    let grow = if ratio > 1.0 { ratio.clamp(1.5, 4.0) } else { ratio.max(0.5) };
+                    tr.cfl = (tr.cfl * grow).clamp(1.0, 1e12);
+                    if mcfl.is_finite() {
+                        mcfl = (mcfl * grow * grow).max(1.0);
+                        if mcfl > 1e6 {
+                            mcfl = f64::INFINITY;
+                        }
+                    }
                     x = xt;
                     nt = ntt;
                     run.s = st2;
@@ -686,13 +750,31 @@ fn coupled(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Option<
             if taken {
                 break;
             }
-            tr.cfl = (tr.cfl * 0.1).max(1e-3);
+            back_off(&mut tr, &mut mcfl);
         }
-        if !taken {
+        // Only steps that fail one after another end the solve; each failure has made the
+        // pseudo-time steps smaller, so the next try is a different, more cautious step.
+        if taken {
+            fails = 0;
+        } else {
             fails += 1;
-            if fails > 3 {
-                message = "Did not converge: Newton's steps stopped making progress.".into();
-                break;
+            if fails > 5 {
+                // Stuck: once, solve the flow alone again with the ν̃ reached, and start the
+                // coupled steps afresh from there.
+                if restarted {
+                    message = "Did not converge: Newton's steps stopped making progress.".into();
+                    break;
+                }
+                restarted = true;
+                if flow_alone(mesh, &with_eddy(&nt), &first, &mut x, &mut run, solver, on)? {
+                    stopped = true;
+                    message = "Stopped before it converged. Solve again to carry on from here.".into();
+                    break;
+                }
+                run.s = s_eddy(&nt);
+                r = assemble_with(Some(&run.plan), mesh, &run.s, d, &x, Load(1.0), false, None);
+                (tr.cfl, mcfl, fails) = (10.0, f64::INFINITY, 0);
+                recent.clear();
             }
         }
     }

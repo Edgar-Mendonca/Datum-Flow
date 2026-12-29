@@ -347,7 +347,7 @@ pub fn solve(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>
     })
 }
 
-fn solve_levels(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
+pub(crate) fn solve_levels(mesh: &Mesh, s: &Setup, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
     let t0 = std::time::Instant::now();
     let d = Dofs::of(mesh, s.heat);
     let (mut run, cold) = prepare(mesh, s)?;

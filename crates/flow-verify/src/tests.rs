@@ -86,6 +86,20 @@ fn the_turbulence_cases_pass() {
     assert_pass(&rows);
 }
 
+/// The channel solve under small changes: Reynolds numbers between the report's and other grids.
+#[test]
+#[ignore = "release mode: the turbulent channel under perturbations"]
+fn the_turbulent_channel_converges_under_small_changes() {
+    let mut bad = vec![];
+    for (re, first, g) in [(500.0, 1.0, 1.2), (600.0, 0.5, 1.1), (800.0, 1.0, 1.15), (1050.0, 1.0, 1.2), (1200.0, 0.8, 1.2), (1500.0, 1.0, 1.25), (3000.0, 0.5, 1.1), (4000.0, 1.0, 1.2), (6000.0, 0.5, 1.12), (10000.0, 1.0, 1.15)] {
+        let (m, mesh) = crate::turbulence::channel_case(re, first, g, 1);
+        let r = crate::turbulence::solve_sa(&m, mesh);
+        eprintln!("ROBUST channel Re_τ {re} first {first} growth {g}: {}", match &r { Ok(r) => format!("converged in {} rows", r.solved.history.len()), Err(e) => e.clone() });
+        if r.is_err() { bad.push(re); }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
 #[test]
 fn the_shipped_record_is_current_and_has_no_failures() {
     let r = shipped();

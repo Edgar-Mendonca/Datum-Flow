@@ -1782,3 +1782,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod robustness {
+    use super::*;
+    /// The turbulent example under small changes (threads, inlet ratio, Re, first layer, last-bit
+    /// changes of the speed): every one must converge. Release mode; minutes.
+    #[test]
+    #[ignore = "release mode, minutes: the turbulent solve under perturbations"]
+    fn the_turbulent_example_converges_under_small_changes() {
+        let base = flow_core::examples::channel_turbulent();
+        let mut cases: Vec<(String, Model)> = vec![("base".into(), base.clone())];
+        for t in [1u32, 2, 3, 8] { let mut m = base.clone(); m.solver.threads = t; cases.push((format!("threads {t}"), m)); }
+        { let mut m = base.clone(); m.physics.turbulence.inlet_ratio = 3.05; cases.push(("ratio 3.05".into(), m)); }
+        for (name, f) in [("Re +5%", 1.05), ("Re -5%", 0.95), ("speed (1+1e-15)", 1.0 + 1e-15), ("speed (1-2e-15)", 1.0 - 2e-15)] {
+            let mut m = base.clone();
+            if let BcKind::Inlet { speed, .. } = &mut m.boundaries[0].kind { let v: &mut f64 = speed; *v *= f; }
+            cases.push((name.into(), m));
+        }
+        for f in [0.98, 1.01, 1.02, 1.04] { let mut m = base.clone(); m.mesh.layers.first *= f; cases.push((format!("first layer x{f}"), m)); }
+        for k in [3.0, 5.0, -4.0, -7.0] {
+            let mut m = base.clone();
+            if let BcKind::Inlet { speed, .. } = &mut m.boundaries[0].kind { let v: &mut f64 = speed; *v *= 1.0 + k * 1e-15; }
+            cases.push((format!("speed (1{k:+}e-15)"), m));
+        }
+        { let mut m = base.clone(); m.mesh.size = 0.0041; cases.push(("size 4.1 mm".into(), m)); }
+        let only = std::env::var("CASE").ok();
+        let mut bad = vec![];
+        for (name, m) in cases {
+            if only.as_ref().is_some_and(|o| !name.contains(o.as_str())) { continue; }
+            let mut e = Engine::default();
+            let t = std::time::Instant::now();
+            let s = e.solve_now(&m, 1, &mut |_| true);
+            let (ok, iters, msg) = match &s { Ok(s) => (s.converged, s.history.len(), s.message.clone()), Err(err) => (false, 0, err.clone()) };
+            eprintln!("ROBUST {name:20} converged {ok} rows {iters} {:.1}s {}", t.elapsed().as_secs_f64(), msg);
+            if !ok { bad.push(name); }
+        }
+        assert!(bad.is_empty(), "did not converge: {bad:?}");
+    }
+}
