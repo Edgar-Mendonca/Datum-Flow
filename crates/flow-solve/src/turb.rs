@@ -461,8 +461,7 @@ pub fn solve_rans(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: 
 
 fn coupled(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
     let t0 = std::time::Instant::now();
-    let tr = SaRun::new(mesh, sa.clone());
-    let mut tr = tr;
+    let mut tr = SaRun::new(mesh, sa.clone());
     let mut nt = match start {
         Some(st) if st.nt.len() == mesh.nodes.len() => st.nt.clone(),
         _ => sa.guess(),
