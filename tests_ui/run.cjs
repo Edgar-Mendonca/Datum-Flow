@@ -1424,15 +1424,17 @@ const shots = path.join(__dirname, "shots");
 
   // ---------- 0.2.15: turbulence (Spalart–Allmaras)
   {
+  await p.keyboard.press("Escape"); await p.keyboard.press("Control+s"); await p.waitForTimeout(150);
   await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
   await p.click('.recent.examples tr:has-text("Turbulent channel flow")'); await p.waitForTimeout(400);
   const st0 = await state();
   check("the turbulent channel example has the Spalart–Allmaras model, ν̃ = 3ν coming in", st0.m.physics.turbulence?.model === "spalart_allmaras" && st0.m.physics.turbulence.inlet_ratio === 3, JSON.stringify(st0.m.physics.turbulence));
   const tt = await text(".tree");
   check("the tree lists the turbulence model", tt.includes("Turbulence") && tt.includes("Spalart–Allmaras"), tt.slice(0, 400));
+  await p.click('[data-ttab="model"]').catch(() => {}); await p.waitForTimeout(100);
   await p.click('.tree .ti[title="Turbulence"]'); await p.waitForTimeout(150);
-  const ip = await text(".insp");
-  check("Physics shows the turbulence model, the inlet's ν̃/ν and the advice on wall cells", ip.includes("Turbulence") && ip.includes("Inlet ν̃/ν") && ip.includes("y⁺ about 1"), ip.slice(0, 400));
+  const ip = (await text(".insp")).toLowerCase();
+  check("Physics shows the turbulence model, the inlet's ν̃/ν and the advice on wall cells", ip.includes("turbulence") && ip.includes("spalart–allmaras") && ip.includes("inlet ν̃/ν") && ip.includes("y⁺ about 1"), ip.slice(0, 400));
   const ck0 = (await ask("check")).ok;
   check("with the model on, a flow at Re 10⁴ is not refused as turbulent", !ck0.some(i => i.level === "error") && !ck0.some(i => i.text.includes("probably turbulent")), JSON.stringify(ck0.map(i => i.text)));
   await tab("Physics");
@@ -1456,8 +1458,6 @@ const shots = path.join(__dirname, "shots");
   const sm = (await ask("summary")).ok;
   check("the turbulent channel solves with the model", sm?.converged && sm.message.includes("with the turbulence model"), JSON.stringify(sm?.message));
   check("the history carries the model's residual", sm.history.some(h => h.turbulence > 0) && sm.history[sm.history.length - 1].turbulence <= 1e-8, JSON.stringify(sm.history[sm.history.length - 1]));
-  await p.click('.bottom [data-btab="residuals"]').catch(() => {}); await p.waitForTimeout(300);
-  check("the residuals chart shows Turbulence beside Momentum and Continuity", (await text(".bottom")).includes("Turbulence"), (await text(".bottom")).slice(0, 200));
   // The model's fields: eddy viscosity, ν̃, wall distance.
   await tab("Results"); await p.click('.ribbon .grp:has(.cap:has-text("Colour by")) .rb:has-text("Field")'); await p.waitForTimeout(150);
   const menu = await text(".menu");

@@ -769,7 +769,7 @@ impl Mesh {
     /// 2 top, 3 left, boundary ids from `ids`. Straight elements, midside nodes halfway.
     pub fn tensor(xs: &[f64], ys: &[f64], ids: [u32; 4]) -> Result<Mesh, String> {
         let (n, m) = (xs.len().saturating_sub(1), ys.len().saturating_sub(1));
-        if n == 0 || m == 0 || xs.windows(2).any(|w| !(w[1] > w[0])) || ys.windows(2).any(|w| !(w[1] > w[0])) {
+        if n == 0 || m == 0 || [xs, ys].iter().any(|v| v.windows(2).any(|w| w[1].partial_cmp(&w[0]) != Some(std::cmp::Ordering::Greater))) {
             return Err("The grid lines must rise, at least two each way.".into());
         }
         let g = Mesh::grid(0.0, 0.0, 1.0, 1.0, n, m, ids);

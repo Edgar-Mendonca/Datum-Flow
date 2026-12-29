@@ -711,84 +711,35 @@ fn coupled(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Option<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flow_core::model::*;
 
-    /// Cell edges from 0 to `top`, the first `first` thick at both ends, growing by `g` towards the middle.
-    pub(crate) fn two_sided(top: f64, first: f64, g: f64) -> Vec<f64> {
-        let half = top / 2.0;
-        let mut ys = vec![0.0];
-        let mut h = first;
-        while ys.last().unwrap() + h < half * 0.999 {
-            let y = ys.last().unwrap() + h;
-            ys.push(y);
-            h *= g;
-        }
-        // Stretch to end exactly at the middle.
-        let k = half / ys.last().unwrap();
-        let mut lower: Vec<f64> = ys.iter().map(|y| y * k).collect();
-        let upper: Vec<f64> = lower.iter().rev().skip(1).map(|y| top - y).collect();
-        lower.extend(upper);
-        lower
-    }
-
-    /// The periodic channel between walls 2h apart, at Re_τ = u_τ h / ν, in units where h = u_τ = ρ = 1.
-    pub(crate) fn channel(re_tau: f64, first_plus: f64, nx: usize) -> (Model, Mesh) {
-        let (l, h) = (0.5, 1.0);
-        let mut m = Model::default();
-        m.shapes = vec![Shape { id: 1, name: "Channel".into(), hole: false, geom: Geom::rect(0.0, 0.0, l, 2.0 * h), edges: vec!["Bottom".into(), "Right".into(), "Top".into(), "Left".into()], solid: None }];
-        m.fluid.rho = 1.0;
-        m.fluid.mu = 1.0 / re_tau;
-        m.fluid.viscosity = Viscosity::Newtonian;
-        m.physics.turbulence.model = TurbModel::SpalartAllmaras;
-        // τ_w 2L = Δp 2h.
-        let dp = l / h;
-        let b = |id: u32, name: &str, edges: &[u32], kind: BcKind| Boundary { id, name: name.into(), edges: edges.iter().map(|e| EdgeRef { shape: 1, edge: *e }).collect(), kind, heat: HeatBc::Insulated };
-        m.boundaries = vec![b(2, "In", &[3], BcKind::Periodic { partner: 3, pressure_drop: -dp }), b(3, "Out", &[1], BcKind::Periodic { partner: 2, pressure_drop: dp }), b(4, "Walls", &[0, 2], BcKind::Wall { u: [0.0; 2] })];
-        let xs: Vec<f64> = (0..=nx).map(|i| l * i as f64 / nx as f64).collect();
-        let ys = two_sided(2.0 * h, first_plus / re_tau, 1.12);
-        let mesh = Mesh::tensor(&xs, &ys, [4, 3, 4, 2]).unwrap();
-        (m, mesh)
-    }
-
+    /// In the log layer (ν̃ = κ u_τ y, Ω = u_τ/(κ y), far above the viscous layer) production,
+    /// destruction and diffusion balance exactly: c_w1 = c_b1/κ² + (1 + c_b2)/σ is built for it.
     #[test]
-    #[ignore]
-    fn explore_channel() {
-        let re_tau: f64 = std::env::var("RETAU").ok().and_then(|v| v.parse().ok()).unwrap_or(1000.0);
-        let nx: usize = std::env::var("NX").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
-        let (m, mesh) = channel(re_tau, 1.0, nx);
-        let s = Setup::from_model(&m, &mesh).unwrap();
-        let sa = Sa::from_model(&m, &mesh, &s).unwrap();
-        let t = std::time::Instant::now();
-        let out = solve_rans(&mesh, &s, &sa, &m.solver, None, &mut SparseLu::default(), &mut |st| { eprintln!("{} {} m {:.2e} c {:.2e} t {:.2e}", st.row.iter, st.row.kind, st.row.momentum, st.row.continuity, st.row.turbulence); true }).unwrap();
-        eprintln!("{} {:.2}s", out.message, t.elapsed().as_secs_f64());
-        // Bulk velocity and the profile in wall units.
-        let mut q = 0.0;
-        for t in &mesh.tris {
-            let xy = t.map(|n| mesh.nodes[n as usize]);
-            for qp in QP { let g = geo(&xy, qp.0, qp.1); q += g.det * qp.2 * (0..6).map(|a| g.n[a] * out.state.u[t[a] as usize][0]).sum::<f64>(); }
+    fn the_log_layer_balances_production_destruction_and_diffusion() {
+        let (ut, y, nu) = (0.05, 0.01, 1e-12);
+        let nt = KAPPA * ut * y;
+        let (p, d, kap) = sources(nt, ut / (KAPPA * y), y, nu);
+        // ∇·((ν + ν̃)∇ν̃)/σ + c_b2 |∇ν̃|²/σ with ∇ν̃ = κ u_τ (ν negligible).
+        let diffusion = (1.0 + CB2) / SIGMA * (KAPPA * ut).powi(2);
+        let scale = p.abs().max(d.abs());
+        assert!((p - d + diffusion).abs() < 1e-6 * scale, "{p} {d} {diffusion}");
+        assert!((kap - (nu + nt) / SIGMA).abs() < 1e-18);
+        // The eddy viscosity there is ν̃ itself (f_v1 → 1), and small near the wall (f_v1 ~ χ³).
+        assert!((eddy(nt, nu) / nt - 1.0).abs() < 1e-12 && eddy(1e-3, 1.0) < 1e-11 && eddy(-1.0, 1.0) == 0.0);
+    }
+
+    /// The negative branch (Allmaras, Johnson & Spalart 2012) drives ν̃ back up to zero: its
+    /// production and its (negative) destruction both add, and its diffusivity stays positive.
+    #[test]
+    fn negative_nu_tilde_is_driven_back_to_zero() {
+        let nu = 1e-5;
+        for nt in [-1e-7, -1e-5, -1e-3] {
+            let (p, d, kap) = sources(nt, 30.0, 1e-3, nu);
+            assert!(p > 0.0 && d < 0.0 && kap > 0.0, "{nt}: {p} {d} {kap}");
         }
-        let ub = q / (0.5 * 2.0);
-        // The force on the walls from the reactions (x), against Δp 2h.
-        let fx: f64 = mesh.edges.iter().filter(|e| e.boundary == 4).flat_map(|e| e.n).collect::<std::collections::BTreeSet<_>>().iter().map(|n| out.residual[2 * *n as usize]).sum();
-        eprintln!("wall force {fx:.6} against {:.6}", 0.5 * 2.0);
-        let yy = mesh.nodes.iter().map(|x| x[1]).filter(|y| *y > 0.002).fold(1.0, f64::min);
-        let mut row: Vec<(f64, f64, f64, f64)> = mesh.nodes.iter().enumerate().filter(|(_, x)| (x[1] - yy).abs() < 1e-12).map(|(i, x)| (x[0], out.state.u[i][0], out.state.u[i][1], out.state.nt[i])).collect();
-        row.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-        eprintln!("row at y {yy}: {row:?}");
-        for xc in [0.0, 0.125, 0.25] {
-            let mut c: Vec<(f64, f64, f64, f64)> = mesh.nodes.iter().enumerate().filter(|(_, x)| (x[0] - xc).abs() < 1e-12 && x[1] < 0.02).map(|(i, x)| (x[1], out.state.u[i][0], out.state.u[i][1], out.state.nut[i])).collect();
-            c.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-            eprintln!("x {xc}: {:?}", c.iter().take(6).map(|v| (v.0 * re_tau, v.1, v.3 * re_tau)).collect::<Vec<_>>());
-        }
-        let re_m = ub * 2.0 * re_tau;
-        let cf = 2.0 / (ub * ub);
-        eprintln!("Ub {ub:.4} Re_m {re_m:.0} cf {cf:.5} Dean {:.5}", 0.073 * re_m.powf(-0.25));
-        let mut col: Vec<(f64, f64, f64)> = mesh.nodes.iter().enumerate().filter(|(_, x)| x[0].abs() < 1e-12 && x[1] <= 1.0).map(|(i, x)| (x[1], out.state.u[i][0], out.state.nt[i])).collect();
-        col.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-        for (y, u, nut) in col.iter().step_by(4) {
-            let yp = y * re_tau;
-            let reich = (1.0 + KAPPA * yp).ln() / KAPPA + 7.8 * (1.0 - (-yp / 11.0).exp() - yp / 11.0 * (-yp / 3.0).exp());
-            eprintln!("y+ {yp:10.3} u+ {u:8.4} Reichardt {reich:8.4} nt/(k y) {:.4}", nut / (KAPPA * y.max(1e-30)));
-        }
+        // Continuous through zero.
+        let (a, b, _) = sources(-1e-14, 30.0, 1e-3, nu);
+        let (c, e, _) = sources(1e-14, 30.0, 1e-3, nu);
+        assert!((a - c).abs() < 1e-11 && (b - e).abs() < 1e-11);
     }
 }

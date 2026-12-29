@@ -45,7 +45,7 @@ const Status = () => {
       <span classList={{ late: !!out()?.geometry_problem && !!out()?.m.shapes.length }}>{out()?.geometry_problem && out()!.m.shapes.length ? "Check the drawing" : "Ready"}</span>
       <Show when={out()}>
         <button class="mode" title="Switch the units shown: SI or US" onClick={() => C.units(M().units === "SI" ? "US" : "SI")}>Units: {M().units}</button>
-        <button class="mode" title="The numbers that say what kind of flow this is" classList={{ late: !!out()!.turbulent }} onClick={() => { setSel({ kind: "model" }); setTab("check"); }}>
+        <button class="mode" title="The numbers that say what kind of flow this is" classList={{ late: !!out()!.turbulent && out()!.m.physics.turbulence?.model !== "spalart_allmaras" }} onClick={() => { setSel({ kind: "model" }); setTab("check"); }}>
           Re {n()!.speed > 0 ? num(n()!.re, 3) : "—"}{M().physics.buoyancy ? ` · Ra ${num(n()!.ra, 3)}` : ""} · Pr {num(n()!.pr, 3)}</button>
         <span class="muted">{M().fluid.name}{M().physics.heat ? (M().physics.buoyancy ? " · heat, buoyancy" : " · heat") : ""}</span>
         <Show when={tool() !== "select"}><span class="muted">Tool: {TOOL_NAME[tool()]}</span></Show>

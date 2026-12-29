@@ -1388,6 +1388,16 @@ mod tests {
             let f = e.field(&m, id, 0).unwrap();
             assert!(f.max > 0.0 && f.min >= -1e-12 * f.max.max(1.0) || id == "nutilde", "{id}: {} to {}", f.min, f.max);
         }
+        // The model's fields come back from the file exactly, and only for the same model.
+        let v = e.to_file(&m, 1).unwrap();
+        assert!(v["nt"].is_string() && v["summary"]["history"][0].as_array().unwrap().len() == 7);
+        let mut back = Engine::default();
+        back.from_file(&m, &v, 1).unwrap();
+        assert_eq!(back.field(&m, "nut", 0).unwrap().values, e.field(&m, "nut", 0).unwrap().values);
+        assert_eq!(back.summary().unwrap().history.last().unwrap().turbulence, s.history.last().unwrap().turbulence);
+        let mut laminar = m.clone();
+        laminar.physics.turbulence.model = TurbModel::Laminar;
+        assert!(Engine::default().from_file(&laminar, &v, 1).is_err());
         for r in &rows { eprintln!("{}: {} = {}", r.group, r.name, r.value); }
     }
 
@@ -1770,21 +1780,5 @@ mod tests {
         let files = e.su2_case(&m, 4).unwrap();
         assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["mesh.su2", "case.cfg", "inlet.dat"]);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-}
-#[cfg(test)]
-mod explore_turb {
-    use super::*;
-    #[test]
-    #[ignore]
-    fn explore_turbulent_channel() {
-        let mut m = flow_core::examples::channel_turbulent();
-        if std::env::var("SUPG").is_ok() { m.solver.supg = true; }
-        if let Ok(v) = std::env::var("SIZE") { m.mesh.size = v.parse().unwrap(); }
-        let mut e = Engine::default();
-        let t = std::time::Instant::now();
-        let s = e.solve_now(&m, 1, &mut |p| { eprintln!("{} m {:.2e} c {:.2e} t {:.2e}", p.row.iter, p.row.momentum, p.row.continuity, p.row.turbulence); true }).unwrap();
-        eprintln!("{} {:.1}s {} unknowns", s.message, t.elapsed().as_secs_f64(), s.stats.unknowns);
-        for r in e.values(&m).unwrap() { eprintln!("{}: {} = {}", r.group, r.name, r.value); }
     }
 }
