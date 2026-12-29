@@ -93,7 +93,7 @@ pub struct Answer {
 fn row(iter: u32, v: &[f64]) -> Row {
     // SU2 prints log10 of each residual relative to its largest; the window plots the values.
     let e = |i: usize| v.get(i).map(|x| 10f64.powf(*x)).unwrap_or(f64::NAN);
-    Row { iter, kind: "SU2", load: 1.0, momentum: e(1).max(e(2)), continuity: e(0), energy: 0.0 }
+    Row { iter, kind: "SU2", load: 1.0, momentum: e(1).max(e(2)), continuity: e(0), energy: 0.0, turbulence: 0.0 }
 }
 
 /// Solve a model with SU2 on Datum Flow's mesh: write the case into `folder` (or a temporary

@@ -31,6 +31,8 @@ pub enum Op {
     NameEdge { shape: u32, edge: u32, name: String },
     SetFluid { fluid: Fluid },
     SetPhysics { physics: Physics },
+    /// The turbulence model and the inlets' ν̃/ν (0.2.15).
+    SetTurbulence { turbulence: Turbulence },
     /// Add (id 0) or change a boundary. Its edges leave any other boundary.
     SetBoundary { boundary: Boundary },
     RemoveBoundary { id: u32 },
@@ -334,7 +336,12 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
             if physics.t_ref <= 0.0 { return Err("The reference temperature must be above absolute zero.".into()); }
             if physics.depth <= 0.0 { return Err("The depth must be above zero.".into()); }
             if physics.length < 0.0 { return Err("The reference length cannot be negative.".into()); }
+            if let Some(e) = physics.turbulence.problem() { return Err(e.into()); }
             m.physics = Physics { buoyancy: physics.buoyancy && physics.heat, ..physics };
+        }
+        Op::SetTurbulence { turbulence } => {
+            if let Some(e) = turbulence.problem() { return Err(e.into()); }
+            m.physics.turbulence = turbulence;
         }
         Op::SetBoundary { mut boundary } => {
             match &boundary.kind {

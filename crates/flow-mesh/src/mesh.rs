@@ -764,6 +764,29 @@ impl Mesh {
         let solid = vec![0; tris.len()];
         Mesh { nodes, nv, tris, edges, size: ((x1 - x0) / n as f64).abs(), angle, quality, solid }
     }
+    /// A mesh of the rectangle with corner lines at `xs` and `ys` (each rising; the cells may be
+    /// stretched towards walls, 0.2.15), tagged as `grid` does: shape 1, edge 0 bottom, 1 right,
+    /// 2 top, 3 left, boundary ids from `ids`. Straight elements, midside nodes halfway.
+    pub fn tensor(xs: &[f64], ys: &[f64], ids: [u32; 4]) -> Result<Mesh, String> {
+        let (n, m) = (xs.len().saturating_sub(1), ys.len().saturating_sub(1));
+        if n == 0 || m == 0 || xs.windows(2).any(|w| !(w[1] > w[0])) || ys.windows(2).any(|w| !(w[1] > w[0])) {
+            return Err("The grid lines must rise, at least two each way.".into());
+        }
+        let g = Mesh::grid(0.0, 0.0, 1.0, 1.0, n, m, ids);
+        let mut nodes = g.nodes.clone();
+        for j in 0..=m {
+            for i in 0..=n {
+                nodes[j * (n + 1) + i] = [xs[i], ys[j]];
+            }
+        }
+        for t in &g.tris {
+            for j in 0..3 {
+                let (a, b) = (nodes[t[j] as usize], nodes[t[(j + 1) % 3] as usize]);
+                nodes[t[3 + j] as usize] = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+            }
+        }
+        rebuild(nodes, g.nv, g.tris, g.edges, (xs[n] - xs[0]) / n as f64, vec![])
+    }
 }
 
 #[cfg(test)]

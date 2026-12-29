@@ -282,7 +282,7 @@ impl Job {
                         stored.push(Values::new(&self.model, &self.mesh, &st, s.residual, s.dofs).heat_stored());
                     }
                     history.push(monitors.clone());
-                    let mut row = last_row.get().unwrap_or(Row { iter: 0, kind: "Newton", load: 1.0, momentum: 0.0, continuity: 0.0, energy: 0.0 });
+                    let mut row = last_row.get().unwrap_or(Row { iter: 0, kind: "Newton", load: 1.0, momentum: 0.0, continuity: 0.0, energy: 0.0, turbulence: 0.0 });
                     row.iter = s.row.step;
                     rows.push(row);
                     (on.borrow_mut())(&Progress { row, monitors, time: Some(s.row), inner: false })
@@ -768,6 +768,13 @@ impl Engine {
                 "stored": s.stored,
             },
         });
+        // The turbulence model's fields and residuals (0.2.15); left out when laminar, so files read as before.
+        if !st.nt.is_empty() {
+            out["nt"] = json!(pack::f64s(&st.nt));
+            out["nut"] = json!(pack::f64s(&st.nut));
+            out["wall"] = json!(pack::f64s(&st.wall));
+            out["summary"]["history"] = json!(s.history.iter().map(|h| [h.iter as f64, (h.kind == "Newton") as u8 as f64, h.load, h.momentum, h.continuity, h.energy, h.turbulence]).collect::<Vec<_>>());
+        }
         // Solved by an outside program (0.2.13): said in the file, with its own wall forces
         // (under "su2_forces" for SU2, as 0.2.13 wrote them, and "openfoam_forces" for OpenFOAM);
         // left out otherwise.
@@ -816,7 +823,14 @@ impl Engine {
             || !u.iter().chain(&p).chain(&t).chain(&residual).all(|x| x.is_finite()) || g.edges.iter().any(|e| m.boundary(e.boundary).is_none()) {
             return Err(damaged());
         }
-        let state = State { u: u.chunks(2).map(|c| [c[0], c[1]]).collect(), p, t };
+        // The turbulence model's fields (0.2.15); absent in laminar files.
+        let opt = |k: &str| -> R<Vec<f64>> { match v[k].as_str() { Some(x) => pack::to_f64s(x).ok_or_else(damaged), None => Ok(vec![]) } };
+        let (nt, nut, wall) = (opt("nt")?, opt("nut")?, opt("wall")?);
+        let turbulent = m.physics.turbulence.on() && m.solver.external == External::Own;
+        if turbulent == nt.is_empty() || [&nt, &nut, &wall].iter().any(|f| !f.is_empty() && (f.len() != dofs.nn || !f.iter().all(|x| x.is_finite()))) || nut.len() != nt.len() || wall.len() != nt.len() {
+            return Err(damaged());
+        }
+        let state = State { u: u.chunks(2).map(|c| [c[0], c[1]]).collect(), p, t, nt, nut, wall };
         let sv = &v["summary"];
         let num = |k: &str| sv[k].as_f64().unwrap_or(0.0);
         let strs = |k: &str| sv[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
@@ -826,7 +840,7 @@ impl Engine {
         const KINDS: [&str; 9] = ["force", "flow", "pressure", "temp", "power", "ratio", "speed", "len", "energy"];
         let history: Vec<Row> = sv["history"].as_array().map(|a| a.iter().filter_map(|h| {
             let h: Vec<f64> = h.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
-            (h.len() == 6).then(|| Row { iter: h[0] as u32, kind: if let Some(k) = outside { k } else if h[1] == 1.0 { "Newton" } else { "Picard" }, load: h[2], momentum: h[3], continuity: h[4], energy: h[5] })
+            (h.len() == 6 || h.len() == 7).then(|| Row { iter: h[0] as u32, kind: if let Some(k) = outside { k } else if h[1] == 1.0 { "Newton" } else { "Picard" }, load: h[2], momentum: h[3], continuity: h[4], energy: h[5], turbulence: h.get(6).copied().unwrap_or(0.0) })
         }).collect()).unwrap_or_default();
         let solves = num("linear_solves") as u32;
         let stats = Stats {

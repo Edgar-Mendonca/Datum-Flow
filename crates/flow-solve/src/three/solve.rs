@@ -100,7 +100,7 @@ impl Run<'_> {
                 first = merit;
             }
             let newton = it >= picard && force_picard == 0;
-            let row = Row { iter: self.iter, kind: if it == 0 || !newton { "Picard" } else { "Newton" }, load: lam, momentum: sc[0], continuity: sc[1], energy: 0.0 };
+            let row = Row { iter: self.iter, kind: if it == 0 || !newton { "Picard" } else { "Newton" }, load: lam, momentum: sc[0], continuity: sc[1], energy: 0.0, turbulence: 0.0 };
             self.history.push(row);
             if !on(&Step3 { row, dofs: self.d, x, residual: r }) {
                 return Ok(End::Stopped);

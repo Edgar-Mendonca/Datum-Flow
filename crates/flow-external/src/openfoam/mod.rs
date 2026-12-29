@@ -224,7 +224,7 @@ pub struct Answer {
 }
 
 fn row(it: &read::Iteration) -> Row {
-    Row { iter: it.iter, kind: "OpenFOAM", load: 1.0, momentum: it.momentum, continuity: it.continuity, energy: 0.0 }
+    Row { iter: it.iter, kind: "OpenFOAM", load: 1.0, momentum: it.momentum, continuity: it.continuity, energy: 0.0, turbulence: 0.0 }
 }
 
 /// The time folders of a case (their names are numbers), as (time, name).

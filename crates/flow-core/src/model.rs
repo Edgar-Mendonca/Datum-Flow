@@ -396,10 +396,48 @@ pub struct Physics {
     /// x along its axis and y the radius; the x-axis is the axis. Flow rates, forces and heat
     /// flows are then for the whole round body, and `depth` is not used.
     pub axisymmetric: bool,
+    /// The turbulence model (0.2.15): laminar flow, or the Spalart–Allmaras model. Left out of
+    /// the file while laminar, so earlier files and their stored results read as they were.
+    #[serde(skip_serializing_if = "Turbulence::is_laminar")]
+    pub turbulence: Turbulence,
 }
 impl Default for Physics {
     fn default() -> Self {
-        Physics { heat: false, buoyancy: false, gravity: [0.0, -G0], t_ref: 293.15, length: 0.0, depth: 1.0, axisymmetric: false }
+        Physics { heat: false, buoyancy: false, gravity: [0.0, -G0], t_ref: 293.15, length: 0.0, depth: 1.0, axisymmetric: false, turbulence: Turbulence::default() }
+    }
+}
+
+/// Which turbulence model the solver uses (0.2.15).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurbModel {
+    /// No model: the flow is solved as laminar.
+    #[default]
+    Laminar,
+    /// The one-equation model of Spalart & Allmaras (1992, 1994), in its form without the trip
+    /// term (ft2 = 0) and with the negative-ν̃ branch of Allmaras, Johnson & Spalart (2012).
+    SpalartAllmaras,
+}
+
+/// The turbulence model and what comes in with the flow (0.2.15).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Turbulence {
+    pub model: TurbModel,
+    /// The Spalart–Allmaras variable ν̃ at inlets as a multiple of the fluid's kinematic viscosity
+    /// (3 to 5 is the published guidance for fully turbulent flow). Walls hold ν̃ = 0; outlets let it out.
+    pub inlet_ratio: f64,
+}
+impl Default for Turbulence {
+    fn default() -> Self { Turbulence { model: TurbModel::Laminar, inlet_ratio: 3.0 } }
+}
+impl Turbulence {
+    pub fn is_laminar(&self) -> bool { self.model == TurbModel::Laminar && self.inlet_ratio == 3.0 }
+    pub fn on(&self) -> bool { self.model != TurbModel::Laminar }
+    /// What is wrong with the values, in plain words.
+    pub fn problem(&self) -> Option<&'static str> {
+        if !self.inlet_ratio.is_finite() || !(0.0..=1e6).contains(&self.inlet_ratio) { return Some("The inlet's ν̃/ν must be a number from 0 to 1 000 000."); }
+        None
     }
 }
 
@@ -1195,6 +1233,10 @@ impl Model {
         fix(&mut p.depth, 1e-9, 1e6, 1.0, "The depth", &mut notes);
         if p.buoyancy && !p.heat {
             p.buoyancy = false;
+        }
+        if p.turbulence.problem().is_some() {
+            p.turbulence.inlet_ratio = 3.0;
+            notes.push("The turbulence's inlet ν̃/ν had an impossible value and was set back to 3.".into());
         }
         let m = &mut self.mesh;
         fix(&mut m.size, 0.0, 1e6, 0.0, "The element size", &mut notes);

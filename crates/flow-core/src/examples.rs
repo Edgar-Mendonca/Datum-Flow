@@ -144,7 +144,7 @@ pub fn conducting_wall() -> Model {
             Shape { id: 2, name: "Wall".into(), hole: false, geom: Geom::rect(1.0, 0.0, 1.2, 1.0), edges: vec!["Bottom".into(), "Outside".into(), "Top".into(), "Inner face".into()], solid: Some(Solid { material: "Custom".into(), k: 5.0, rho: 1.0, cp: 1.0 }) },
         ],
         fluid: Fluid { name: "Benchmark air (Pr 0.7, dimensionless)".into(), source: "Density, conductivity, specific heat and expansion 1, viscosity 0.7: the Rayleigh number is 0.7 × gravity.".into(), ..fluid::custom("", 1.0, 0.7, 1.0, 1.0, 1.0) },
-        physics: Physics { heat: true, buoyancy: true, gravity: [0.0, -0.7 * ra], t_ref: t0, length: 1.0, depth: 1.0, axisymmetric: false },
+        physics: Physics { heat: true, buoyancy: true, gravity: [0.0, -0.7 * ra], t_ref: t0, length: 1.0, depth: 1.0, axisymmetric: false, ..Default::default() },
         boundaries: vec![
             bc(3, "Cool wall", 1, &[3], wall(), HeatBc::Temperature { t: t0 - 0.5 }),
             bc(4, "Warm outside", 2, &[1], wall(), HeatBc::Temperature { t: t0 + 0.5 }),
@@ -321,7 +321,7 @@ pub fn heated_cavity(ra: f64) -> Model {
         grid: 0.05,
         shapes: vec![rect(1, "Cavity", 0.0, 0.0, 1.0, 1.0)],
         fluid: Fluid { name: "Benchmark fluid (Pr = 0.71)".into(), source: "Chosen so the Prandtl number is 0.71 and the Rayleigh number equals gravity ÷ 0.71: density 1, viscosity 0.71, conductivity 1, specific heat 1, expansion 1.".into(), ..fluid::custom("", 1.0, 0.71, 1.0, 1.0, 1.0) },
-        physics: Physics { heat: true, buoyancy: true, gravity: [0.0, -ra * 0.71], t_ref: t0, length: 1.0, depth: 1.0, axisymmetric: false },
+        physics: Physics { heat: true, buoyancy: true, gravity: [0.0, -ra * 0.71], t_ref: t0, length: 1.0, depth: 1.0, axisymmetric: false, ..Default::default() },
         boundaries: vec![
             bc(2, "Warm wall", 1, &[3], wall(), HeatBc::Temperature { t: t0 + 0.5 }),
             bc(3, "Cool wall", 1, &[1], wall(), HeatBc::Temperature { t: t0 - 0.5 }),

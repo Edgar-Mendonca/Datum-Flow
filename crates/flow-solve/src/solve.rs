@@ -17,6 +17,11 @@ pub struct State {
     pub u: Vec<[f64; 2]>,
     pub p: Vec<f64>,
     pub t: Vec<f64>,
+    /// With the Spalart–Allmaras model (0.2.15): its variable ν̃, the eddy viscosity ν_t (both
+    /// m²/s) and the distance to the nearest wall (m) at every node; empty when laminar.
+    pub nt: Vec<f64>,
+    pub nut: Vec<f64>,
+    pub wall: Vec<f64>,
 }
 
 impl State {
@@ -25,6 +30,7 @@ impl State {
             u: (0..d.nn).map(|i| [x[d.u(i, 0)], x[d.u(i, 1)]]).collect(),
             p: (0..d.nv).map(|i| x[d.p(i)]).collect(),
             t: if d.heat { (0..d.nn).map(|i| x[d.t(i)]).collect() } else { vec![] },
+            ..Default::default()
         }
     }
     pub fn to_vec(&self, d: Dofs) -> Vec<f64> {
@@ -56,6 +62,8 @@ pub struct Row {
     pub momentum: f64,
     pub continuity: f64,
     pub energy: f64,
+    /// The turbulence model's residual, scaled by its largest so far (0.2.15; 0 when laminar).
+    pub turbulence: f64,
 }
 impl Row {
     pub fn worst(&self) -> f64 { self.momentum.max(self.continuity).max(self.energy) }
@@ -131,6 +139,8 @@ pub(crate) struct Run<'a> {
     /// Keep the scale of "converged" as it is (time steps: their large early inertia must not
     /// loosen the tolerance of later steps).
     pub(crate) freeze: bool,
+    /// The turbulence model's last scaled residual, for the rows (0.2.15).
+    pub(crate) turb: f64,
 }
 
 impl Run<'_> {
@@ -198,7 +208,7 @@ impl Run<'_> {
             }
             if first.is_nan() { first = merit; }
             let newton = it >= picard && force_picard == 0;
-            let row = Row { iter: self.iter, kind: if it == 0 || !newton { "Picard" } else { "Newton" }, load: lam, momentum: sc[0], continuity: sc[1], energy: sc[2] };
+            let row = Row { iter: self.iter, kind: if it == 0 || !newton { "Picard" } else { "Newton" }, load: lam, momentum: sc[0], continuity: sc[1], energy: sc[2], turbulence: self.turb };
             self.history.push(row);
             if !on(&Step { row, dofs: d, x, residual: r }) {
                 return Ok(End::Stopped);
@@ -281,7 +291,7 @@ pub(crate) fn prepare_with<'a>(mesh: &'a Mesh, s: &Setup, idle: bool) -> Result<
     }
     let len = lumped.iter().sum::<f64>().sqrt().max(1e-300);
     let weight = lumped.iter().map(|a| a * a).sum::<f64>().sqrt() / len;
-    let mut run = Run { mesh, s: std::sync::Arc::new(s.clone()), d, fr, jac, plan, scale: [0.0; 3], weight, len, umax: 0.0, history: vec![], iter: 0, freeze: false };
+    let mut run = Run { mesh, s: std::sync::Arc::new(s.clone()), d, fr, jac, plan, scale: [0.0; 3], weight, len, umax: 0.0, history: vec![], iter: 0, freeze: false, turb: 0.0 };
     // The cold start: fluid at rest at the reference temperature. Its residual at full driving
     // sets the scale every later residual is measured against.
     let mut cold = vec![0.0; d.n()];

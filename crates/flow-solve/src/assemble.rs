@@ -18,6 +18,16 @@
 //! h the element's length along the flow, halved for the quadratic elements. The Laplacian in the
 //! strong residual is exact on straight elements and taken from the corners on curved ones; the
 //! Jacobian leaves out how τ changes with the velocity.
+//! With an eddy viscosity μ_t from a turbulence model (`Setup::eddy`, 0.2.15) the viscous term is
+//! ∇·((μ + μ_t)(∇u + ∇uᵀ)) (μ in the Laplacian form, as before, μ_t in the symmetric form, which
+//! keeps the discrete operator coercive), and at outlets the boundary term of μ_t ∇uᵀ is taken
+//! back, so the outlet stays the natural "do nothing" condition (μ + μ_t) ∂u/∂n − p n = 0 that
+//! fully developed flow meets:
+//!   R_u gains ∫ μ_t (∇u + ∇uᵀ):∇v − ∫_out μ_t (∇uᵀ n)·v.
+//! (Writing μ_t's part as the Laplacian plus (∇u)ᵀ∇μ_t as a volume term, using ∇·u = 0, was
+//! tried first: on the turbulent channel it let a spurious cellular flow grow.) μ_t is
+//! interpolated from its nodal values; the Jacobian holds it fixed (the turbulence model is solved
+//! in turn, see `turb`).
 
 use crate::fe::{edge_geo, geo, laplacians, G3, QP};
 use crate::par::Plan;
@@ -401,6 +411,7 @@ pub(crate) struct Ctx<'a> {
     rcp: f64,
     a0: f64,
     hist: Option<&'a Vec<f64>>,
+    eddy: Option<&'a Vec<f64>>,
 }
 
 impl<'a> Ctx<'a> {
@@ -418,6 +429,7 @@ impl<'a> Ctx<'a> {
             rcp: s.rho * s.cp,
             a0: s.inertia.as_ref().map(|i| i.a0).unwrap_or(0.0),
             hist: s.inertia.as_ref().map(|i| &i.hist),
+            eddy: s.eddy.as_deref(),
         }
     }
 }
@@ -426,13 +438,15 @@ impl<'a> Ctx<'a> {
 /// `idx` (velocities 0–11, pressures 12–14, temperatures 15–20). Returns the local rows in use
 /// (all of them, or the temperatures alone in a solid part), or None when it adds nothing.
 pub(crate) fn element(c: &Ctx, ei: usize, ke: &mut [f64; 441], re: &mut [f64; 21], idx: &mut [usize; 21]) -> Option<(usize, usize)> {
-    let Ctx { mesh, s, d, x, lam, newton, want, g, buoy, rcp, a0, hist } = *c;
+    let Ctx { mesh, s, d, x, lam, newton, want, g, buoy, rcp, a0, hist, eddy } = *c;
     let nl = if d.heat { 21 } else { 15 };
     let tri = &mesh.tris[ei];
     let mut xy = [[0.0; 2]; 6];
     let mut ue = [[0.0; 2]; 6];
     let mut pe = [0.0; 3];
     let mut te = [0.0; 6];
+    // The eddy viscosity at the nodes (zero when laminar).
+    let me: [f64; 6] = match eddy { Some(v) => tri.map(|n| v[n as usize]), None => [0.0; 6] };
     // The history part of the time derivative at the nodes.
     let (mut hu, mut ht) = ([[0.0; 2]; 6], [0.0; 6]);
     for a in 0..6 {
@@ -522,14 +536,25 @@ pub(crate) fn element(c: &Ctx, ei: usize, ke: &mut [f64; 441], re: &mut [f64; 21
         // The viscosity here: constant (the Laplacian form), or from the shear rate and the
         // temperature (the symmetric form, ∇·(μ (∇u + ∇uᵀ))).
         let sym = !s.visc.is_newtonian() || s.mu_t.is_some();
-        let (mut muq, mut dmu_g, mut dmu_t, mut ge) = (s.mu, 0.0, 0.0, 1.0);
+        // The eddy viscosity here and its gradient.
+        let (mut mte, mut gmt) = (0.0, [0.0; 2]);
+        if eddy.is_some() {
+            for a in 0..6 {
+                mte += e.n[a] * me[a];
+                gmt[0] += e.dn[a][0] * me[a];
+                gmt[1] += e.dn[a][1] * me[a];
+            }
+        }
+        let (mut muq, mut dmu_g, mut dmu_t, mut ge) = (s.mu + mte, 0.0, 0.0, 1.0);
         let sr = [[2.0 * gu[0][0], gu[0][1] + gu[1][0]], [gu[0][1] + gu[1][0], 2.0 * gu[1][1]]];
         if sym {
             let g2 = 0.5 * (sr[0][0] * sr[0][0] + 2.0 * sr[0][1] * sr[0][1] + sr[1][1] * sr[1][1]) + 2.0 * hoop * hoop;
             ge = (g2 + s.gamma0 * s.gamma0).sqrt().max(1e-300);
             let (base, dbase) = match &s.mu_t { Some(tab) if d.heat => tab.at(t), _ => (s.mu, 0.0) };
             let (v, dv) = s.visc.at(base, ge);
-            muq = v;
+            // The symmetric form takes the eddy viscosity whole.
+            muq = v + mte;
+            gmt = [0.0; 2];
             dmu_g = dv;
             dmu_t = if s.visc.is_newtonian() { dbase } else { 0.0 };
         }
@@ -545,6 +570,8 @@ pub(crate) fn element(c: &Ctx, ei: usize, ke: &mut [f64; 441], re: &mut [f64; 21
             }
         }
         let conv = [u[0] * gu[0][0] + u[1] * gu[0][1], u[0] * gu[1][0] + u[1] * gu[1][1]];
+        // (∇u)ᵀ∇μ_t, the part of the eddy viscosity's stress the Laplacian form leaves out.
+        let corr = [gmt[0] * gu[0][0] + gmt[1] * gu[1][0], gmt[0] * gu[0][1] + gmt[1] * gu[1][1]];
         let body = match &s.force { Some(f) => { let v = f(e.x); [v[0] * lam, v[1] * lam] } None => [0.0; 2] };
         let dt = t - s.t_ref;
         // u·∇N for every shape function.
@@ -556,7 +583,7 @@ pub(crate) fn element(c: &Ctx, ei: usize, ke: &mut [f64; 441], re: &mut [f64; 21
             for i in 0..2 {
                 // ∇·v of a round body has v_r / r too.
                 let dv = e.dn[a][i] + if s.axi && i == 1 { e.n[a] / rad } else { 0.0 };
-                let mut visc = if sym { muq * sa[a][i] } else { s.mu * (gu[i][0] * e.dn[a][0] + gu[i][1] * e.dn[a][1]) };
+                let mut visc = if sym { muq * sa[a][i] } else { muq * (gu[i][0] * e.dn[a][0] + gu[i][1] * e.dn[a][1]) + mte * (gu[0][i] * e.dn[a][0] + gu[1][i] * e.dn[a][1]) };
                 if s.axi && i == 1 && !sym { visc += s.mu * hoop * e.n[a] / rad; }
                 re[2 * a + i] += w * (s.rho * (conv[i] + ut[i]) * e.n[a] + visc - p * dv + s.grad_div * div * dv + (buoy * dt * g[i] - body[i]) * e.n[a]);
             }
@@ -593,7 +620,7 @@ pub(crate) fn element(c: &Ctx, ei: usize, ke: &mut [f64; 441], re: &mut [f64; 21
                 gp[0] += e.dl[b][0] * pe[b];
                 gp[1] += e.dl[b][1] * pe[b];
             }
-            let ru = [0, 1].map(|i| s.rho * (ut[i] + conv[i]) - muq * lapu[i] + gp[i] + buoy * dt * g[i] - body[i]);
+            let ru = [0, 1].map(|i| s.rho * (ut[i] + conv[i]) - muq * lapu[i] - (gmt[0] * gu[i][0] + gmt[1] * gu[i][1]) - corr[i] + gp[i] + buoy * dt * g[i] - body[i]);
             for a in 0..6 {
                 for i in 0..2 {
                     re[2 * a + i] += w * tau * adv[a] * ru[i];
@@ -612,10 +639,11 @@ pub(crate) fn element(c: &Ctx, ei: usize, ke: &mut [f64; 441], re: &mut [f64; 21
                 for a in 0..6 {
                     let wa = w * tau * adv[a];
                     for b in 0..6 {
-                        let lin = s.rho * (a0 * e.n[b] + adv[b]) - muq * lapn[b];
+                        let lin = s.rho * (a0 * e.n[b] + adv[b]) - muq * lapn[b] - (gmt[0] * e.dn[b][0] + gmt[1] * e.dn[b][1]);
                         for i in 0..2 {
                             for j in 0..2 {
                                 let mut v = if i == j { wa * lin } else { 0.0 };
+                                v -= wa * gmt[j] * e.dn[b][i];
                                 if newton {
                                     v += wa * s.rho * e.n[b] * gu[i][j];
                                     // The test function u·∇N_a changes with u too.
@@ -657,6 +685,9 @@ pub(crate) fn element(c: &Ctx, ei: usize, ke: &mut [f64; 441], re: &mut [f64; 21
                             // The hoop term of the radial component: μ u_r v_r / r² (2μ in the symmetric form).
                             if s.axi && i == 1 && j == 1 { v += w * muq * if sym { 2.0 } else { 1.0 } * e.n[a] * e.n[b] / (rad * rad); }
                             if newton { v += w * s.rho * e.n[b] * gu[i][j] * e.n[a]; }
+                            // The eddy viscosity's volume term, linear in u.
+                            // The eddy viscosity's μ_t ∇uᵀ:∇v.
+                            if !sym && eddy.is_some() { v += w * mte * e.dn[b][i] * e.dn[a][j]; }
                             if sym {
                                 v += w * muq * e.dn[b][i] * e.dn[a][j];
                                 // How the viscosity changes with the shear rate.
@@ -705,6 +736,59 @@ fn boundary(c: &Ctx, r: &mut [f64], mut jac: Option<(&mut Csc, &Free)>) {
             for k in 0..3 {
                 r[d.u(n[k] as usize, 0)] += pressure * lam * nds[0] * sh[k];
                 r[d.u(n[k] as usize, 1)] += pressure * lam * nds[1] * sh[k];
+            }
+        }
+    }
+    // The eddy viscosity at outlets: −∫ μ_t (∇uᵀ n)·v, so the natural condition there is
+    // (μ + μ_t) ∂u/∂n − p n = 0 (0.2.15).
+    if let Some(mt) = &s.eddy {
+        for &(i, ei) in &s.eddy_out {
+            let e = &mesh.edges[i];
+            let tri = &mesh.tris[ei];
+            let Some(j) = (0..3).find(|&j| { let (a, b) = (tri[j], tri[(j + 1) % 3]); (a == e.n[0] && b == e.n[2]) || (a == e.n[2] && b == e.n[0]) }) else { continue };
+            let forward = tri[j] == e.n[0];
+            let xy = tri.map(|n| mesh.nodes[n as usize]);
+            let (a, m, b) = (mesh.nodes[e.n[0] as usize], mesh.nodes[e.n[1] as usize], mesh.nodes[e.n[2] as usize]);
+            for (sp, wq) in G3 {
+                let (_, t, sh) = edge_geo(a, m, b, sp);
+                let nds = [t[1] * wq, -t[0] * wq];
+                let sg = if forward { sp } else { 1.0 - sp };
+                let (xi, eta) = match j { 0 => (sg, 0.0), 1 => (1.0 - sg, sg), _ => (0.0, 1.0 - sg) };
+                let g = geo(&xy, xi, eta);
+                let mut gu = [[0.0; 2]; 2];
+                let mut mq = 0.0;
+                for k in 0..6 {
+                    let n = tri[k] as usize;
+                    mq += g.n[k] * mt[n];
+                    for c in 0..2 {
+                        gu[c][0] += g.dn[k][0] * x[d.u(n, c)];
+                        gu[c][1] += g.dn[k][1] * x[d.u(n, c)];
+                    }
+                }
+                for k in 0..3 {
+                    for i in 0..2 {
+                        r[d.u(e.n[k] as usize, i)] -= mq * (gu[0][i] * nds[0] + gu[1][i] * nds[1]) * sh[k];
+                    }
+                }
+                if let Some((jm, f)) = jac.as_mut() {
+                    for k in 0..3 {
+                        for i in 0..2 {
+                            let (ra, na) = f.spread(d.u(e.n[k] as usize, i));
+                            for bb in 0..6 {
+                                for c in 0..2 {
+                                    let v = -mq * g.dn[bb][i] * nds[c] * sh[k];
+                                    if v == 0.0 { continue; }
+                                    let (cb, nb) = f.spread(d.u(tri[bb] as usize, c));
+                                    for &(row, wa) in &ra[..na] {
+                                        for &(col, wb) in &cb[..nb] {
+                                            jm.add(row, col, v * wa * wb);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

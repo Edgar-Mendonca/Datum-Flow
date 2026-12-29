@@ -112,7 +112,7 @@ fn taylor_green(n: usize, dt: f64, end: f64) -> Result<(f64, State), String> {
     let mut s = Setup::new(&mesh, rho, mu);
     s.enclose(&mesh, |x| u(x, 0.0));
     let bnodes: Vec<usize> = { let mut v: Vec<usize> = mesh.edges.iter().flat_map(|e| e.n.map(|k| k as usize)).collect(); v.sort_unstable(); v.dedup(); v };
-    let start = State { u: mesh.nodes.iter().map(|x| u(*x, 0.0)).collect(), p: mesh.nodes[..mesh.nv].iter().map(|x| p(*x, 0.0)).collect(), t: vec![] };
+    let start = State { u: mesh.nodes.iter().map(|x| u(*x, 0.0)).collect(), p: mesh.nodes[..mesh.nv].iter().map(|x| p(*x, 0.0)).collect(), t: vec![], ..Default::default() };
     let mut bc = |t: f64, s: &mut Setup| {
         for &k in &bnodes {
             let v = u(mesh.nodes[k], t);
@@ -309,7 +309,7 @@ pub fn heating_box() -> Vec<Check> {
     let mesh = match flow_mesh::mesh(&m) { Ok(g) => g, Err(e) => return failed(2, case, e) };
     let setup = match Setup::from_model(&m, &mesh) { Ok(s) => s, Err(e) => return failed(2, case, e) };
     let (mut t, mut q, mut e) = (vec![0.0], vec![], vec![]);
-    let start = { let st = State { u: vec![[0.0; 2]; mesh.nodes.len()], p: vec![0.0; mesh.nv], t: vec![293.15 - 0.5; mesh.nodes.len()] }; flow_post::Values::new(&m, &mesh, &st, &[], flow_solve::Dofs::of(&mesh, true)).heat_stored() };
+    let start = { let st = State { u: vec![[0.0; 2]; mesh.nodes.len()], p: vec![0.0; mesh.nv], t: vec![293.15 - 0.5; mesh.nodes.len()], ..Default::default() }; flow_post::Values::new(&m, &mesh, &st, &[], flow_solve::Dofs::of(&mesh, true)).heat_stored() };
     e.push(start);
     let marched = march(&mesh, &setup, &m.solver, None, &mut SparseLu::default(), Hooks {
         iter: &mut |_| true,

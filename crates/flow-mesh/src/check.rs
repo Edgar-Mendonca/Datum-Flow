@@ -185,11 +185,38 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
             }
         }
     }
-    if let Some(t) = n.turbulent() {
+    // 0.2.15: the Spalart–Allmaras model, for steady plane flow of a fluid of constant viscosity.
+    let sa = m.physics.turbulence.on();
+    if sa {
+        let not_yet = |what: &str, fix: &str| issue("error", format!("{what} with the turbulence model come in a later release."), fix, 0);
+        if m.physics.heat { out.push(not_yet("Heat and temperature", "Turn heat off (Physics › Heat), or choose Physics › Turbulence › Laminar.")); }
+        if m.solver.time.on { out.push(not_yet("Flows in time", "Turn time off (Solve › Time) to solve the steady turbulent flow, or choose Laminar.")); }
+        if m.physics.axisymmetric { out.push(not_yet("Axisymmetric (round) models", "Turn axisymmetric off (Physics), or choose Physics › Turbulence › Laminar.")); }
+        if m.three.is_some() { out.push(not_yet("3D models", "Choose Geometry › 2D Only, or Physics › Turbulence › Laminar.")); }
+        if !m.fluid.viscosity.is_newtonian() || m.fluid.mu_follows_t { out.push(not_yet("Fluids whose viscosity changes with the shear rate or the temperature", "Use a fluid of constant viscosity (Physics › Fluid), or choose Laminar.")); }
+        if m.shapes.iter().any(|s| s.solid.is_some()) { out.push(not_yet("Solid parts", "Make the solid parts holes, or choose Laminar.")); }
+        if m.solver.external != External::Own { out.push(issue("error", "The turbulence model is solved by Datum Flow's own solver only: the outside solvers are given laminar cases.", "Choose Solve › Solver › Datum Flow, or Physics › Turbulence › Laminar.", 0)); }
+        if !m.boundaries.iter().filter(used).any(|b| matches!(b.kind, BcKind::Wall { .. })) {
+            out.push(issue("error", "The turbulence model needs a wall: without one there is no turbulence for it to make.", "Make at least one edge a wall, or choose Physics › Turbulence › Laminar.", 0));
+        }
+        if n.turbulent().is_none() && n.speed > 0.0 {
+            out.push(issue("warning", format!("Re ≈ {}: this flow is probably laminar, but the Spalart–Allmaras model treats it as turbulent everywhere.", flow_core::units::num(n.re, 2).replace("e", " × 10^")), "Choose Physics › Turbulence › Laminar for a laminar flow; the model is meant for fully turbulent flow.", 0));
+        }
+        if let Some(g) = mesh {
+            if let Some((yplus, first)) = first_cell(m, g, &n) {
+                if yplus > 5.0 {
+                    out.push(issue("warning", format!("The cells at the walls are thick for the turbulence model: the first nodes sit at y⁺ ≈ {} (estimated from a flat plate's friction); it is meant for y⁺ about 1.", flow_core::units::num(yplus, 2)), &format!("Turn on boundary layers (Mesh › Boundary layers) with the first layer about {} m thick, or the walls' friction and the flow near them will be off.", flow_core::units::num(first, 2)), 0));
+                }
+            }
+        }
+    }
+    if sa {
+        // The turbulence model is on: a high Reynolds number is what it is for.
+    } else if let Some(t) = n.turbulent() {
         if m.solver.allow_turbulent {
             out.push(issue("warning", t, "\"Solve anyway\" is on: the laminar answer may not be what really happens.", 0));
         } else {
-            out.push(issue("error", t, "Lower the speed or the size, or tick Solve › Solve Anyway to see the laminar answer.", 0));
+            out.push(issue("error", t, "Choose a turbulence model (Physics › Turbulence › Spalart–Allmaras), lower the speed or the size, or tick Solve › Solve Anyway to see the laminar answer.", 0));
         }
     } else if n.through && n.re > 2300.0 {
         out.push(issue("warning", format!("Re ≈ {:.0}: this flow is close to turbulent and may not settle to a steady answer.", n.re), "Treat the result with care; a finer mesh helps the solver.", 0));
@@ -199,7 +226,7 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
     // A mesh too coarse for the speed: the element Reynolds number.
     if let Some(g) = mesh {
         let cell = m.fluid.rho * n.speed * g.quality.edges[1] / m.fluid.mu;
-        if cell > 60.0 {
+        if cell > 60.0 && !sa {
             out.push(issue("warning", format!("The mesh is coarse for this speed (about {cell:.0} for the Reynolds number of one element).", ), "If the solve struggles or the result looks wavy, use a smaller element size or more refinement at walls.", 0));
         }
         if g.quality.min_angle < 12.0 {
@@ -210,6 +237,40 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
         out.insert(0, issue("ok", if mesh.is_some() { "Ready to solve." } else { "The setup is complete." }, "", 0));
     }
     out
+}
+
+/// The y⁺ of the first nodes off the walls (the largest over the wall elements), estimated from
+/// the turbulent flat plate's friction cf ≈ 0.027 Re^(−1/7) at the model's Reynolds number (the
+/// power law of White's textbooks; an estimate for the advice only), and the first layer's thickness that would put them at y⁺ = 1.
+/// The first node is the midside node, half an element's height from the wall.
+pub fn first_cell(m: &Model, g: &Mesh, n: &flow_core::numbers::Numbers) -> Option<(f64, f64)> {
+    if n.speed <= 0.0 || n.re <= 0.0 || n.nu <= 0.0 {
+        return None;
+    }
+    let cf = 0.027 * n.re.max(1e3).powf(-1.0 / 7.0);
+    let ut = n.speed * (0.5 * cf).sqrt();
+    let mut owner: std::collections::HashMap<(u32, u32), usize> = std::collections::HashMap::new();
+    for (k, t) in g.tris.iter().enumerate() {
+        for j in 0..3 {
+            let (a, b) = (t[j], t[(j + 1) % 3]);
+            owner.insert((a.min(b), a.max(b)), k);
+        }
+    }
+    let mut worst = 0.0f64;
+    for e in &g.edges {
+        if !m.boundary(e.boundary).is_some_and(|b| matches!(b.kind, BcKind::Wall { .. })) {
+            continue;
+        }
+        let (a, b) = (e.n[0], e.n[2]);
+        let Some(&k) = owner.get(&(a.min(b), a.max(b))) else { continue };
+        let t = g.tris[k];
+        let Some(&c) = t[..3].iter().find(|c| **c != a && **c != b) else { continue };
+        let (p, q, r) = (g.nodes[a as usize], g.nodes[b as usize], g.nodes[c as usize]);
+        let len = (q[0] - p[0]).hypot(q[1] - p[1]).max(1e-300);
+        let height = ((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])).abs() / len;
+        worst = worst.max(0.5 * height * ut / n.nu);
+    }
+    (worst > 0.0).then_some((worst, 2.0 * n.nu / ut))
 }
 
 #[cfg(test)]
@@ -268,9 +329,27 @@ mod tests {
         // Probably turbulent, in the brief's words; "solve anyway" turns it into a warning.
         let mut m = channel();
         m.boundaries[0].kind = BcKind::inlet(1.2, Profile::Parabolic);
-        assert!(errors(&m).iter().any(|e| e.starts_with("Re ≈ 12000: this flow is probably turbulent; 0.1 solves laminar flow only.")));
+        assert!(errors(&m).iter().any(|e| e.starts_with("Re ≈ 12000: this flow is probably turbulent; without a turbulence model it would be solved as laminar.")));
         m.solver.allow_turbulent = true;
         assert!(errors(&m).is_empty() && check(&m, None).iter().any(|i| i.level == "warning" && i.text.contains("probably turbulent")));
+        // 0.2.15: with the Spalart–Allmaras model the same flow is not refused; a coarse wall
+        // mesh is a warning that says how thin the first layer should be.
+        m.solver.allow_turbulent = false;
+        m.physics.turbulence.model = TurbModel::SpalartAllmaras;
+        let g = crate::mesh(&m).unwrap();
+        let found = check(&m, Some(&g));
+        assert!(!blocked(&found), "{found:?}");
+        let yplus = found.iter().find(|i| i.text.contains("y⁺")).expect("the first cells are too thick");
+        assert!(yplus.level == "warning" && yplus.fix.contains("Boundary layers"), "{yplus:?}");
+        // What the model cannot do yet is refused, saying why.
+        m.physics.heat = true;
+        m.solver.time.on = true;
+        let e = errors(&m);
+        assert!(e.iter().any(|t| t.starts_with("Heat and temperature with the turbulence model")) && e.iter().any(|t| t.starts_with("Flows in time with the turbulence model")), "{e:?}");
+        // A slow flow with the model on is a warning, not an error.
+        let mut slow = flow_core::examples::channel();
+        slow.physics.turbulence.model = TurbModel::SpalartAllmaras;
+        assert!(errors(&slow).is_empty() && check(&slow, None).iter().any(|i| i.level == "warning" && i.text.contains("probably laminar")));
         // Heat on with no temperature anywhere; an inlet without one.
         let mut m = heatsink();
         m.boundaries[0].heat = HeatBc::Insulated;

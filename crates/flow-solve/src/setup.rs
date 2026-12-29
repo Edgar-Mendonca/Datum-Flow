@@ -98,6 +98,16 @@ pub struct Setup {
     /// A time step under way: the time derivative of every velocity and temperature unknown is
     /// `a0 · x + hist` (see `time`). None: steady.
     pub inertia: Option<Inertia>,
+    /// The eddy viscosity μ_t (Pa·s) at every node, from a turbulence model (0.2.15; see `turb`):
+    /// momentum then has the viscosity μ + μ_t. None: laminar.
+    pub eddy: Option<Arc<Vec<f64>>>,
+    /// With an eddy viscosity: each outlet edge (as in `outlets`) and the element it bounds, where
+    /// the boundary term of μ_t ∇uᵀ is taken back (see `assemble`).
+    pub eddy_out: Vec<(usize, usize)>,
+    /// Periodic pairs (0.2.15): every node of a following edge and the nodes of its partner's edge
+    /// it follows, with their weights (whatever is fixed there), for fields other than the flow's
+    /// own unknowns (the turbulence model's variable).
+    pub repeats: Vec<(usize, Vec<(usize, f64)>)>,
 }
 
 /// The time derivative a backward difference formula gives: ∂x/∂t ≈ a0 x + hist, with `hist`
@@ -111,7 +121,7 @@ pub struct Inertia {
 impl Setup {
     /// A bare problem on a mesh: nothing fixed, no loads.
     pub fn new(mesh: &Mesh, rho: f64, mu: f64) -> Setup {
-        Setup { rho, mu, visc: Viscosity::Newtonian, gamma0: 0.0, mu_t: None, axi: false, k: 1.0, cp: 1.0, beta: 0.0, g: [0.0; 2], t_ref: 0.0, heat: false, buoyancy: false, grad_div: 0.0, vel: vec![None; 2 * mesh.nodes.len()], temp: vec![None; mesh.nodes.len()], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: false, tau_fixed: None, heat_from: None, solid: vec![], pfix: vec![] }
+        Setup { rho, mu, visc: Viscosity::Newtonian, gamma0: 0.0, mu_t: None, axi: false, k: 1.0, cp: 1.0, beta: 0.0, g: [0.0; 2], t_ref: 0.0, heat: false, buoyancy: false, grad_div: 0.0, vel: vec![None; 2 * mesh.nodes.len()], temp: vec![None; mesh.nodes.len()], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: false, tau_fixed: None, heat_from: None, solid: vec![], pfix: vec![], eddy: None, eddy_out: vec![], repeats: vec![] }
     }
 
     /// Fix the velocity on every boundary node to `u(x)` and pin the pressure (an enclosed
@@ -138,7 +148,7 @@ impl Setup {
         let f = &m.fluid;
         let mut s = Setup {
             rho: f.rho, mu: f.mu, visc: f.viscosity.clone(), gamma0: 0.0, mu_t: None, axi: m.physics.axisymmetric, k: f.k, cp: f.cp, beta: f.beta, g: m.physics.gravity, t_ref: m.physics.t_ref, heat: m.physics.heat, buoyancy: m.physics.heat && m.physics.buoyancy,
-            grad_div: m.solver.grad_div, vel: vec![None; 2 * nn], temp: vec![None; nn], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: m.solver.supg && !m.physics.axisymmetric, tau_fixed: None, heat_from: None, solid: vec![], pfix: vec![],
+            grad_div: m.solver.grad_div, vel: vec![None; 2 * nn], temp: vec![None; nn], pin: None, outlets: vec![], fluxes: vec![], convect: vec![], ties: vec![], jumps: vec![], force: None, source: None, inertia: None, supg: m.solver.supg && !m.physics.axisymmetric, tau_fixed: None, heat_from: None, solid: vec![], pfix: vec![], eddy: None, eddy_out: vec![], repeats: vec![],
         };
         // A shear rate far below the flow's own (speed over size), so where nothing shears a power
         // law's viscosity stays finite; it changes the answer only where the rate is that small.
@@ -294,6 +304,21 @@ impl Setup {
     }
 }
 
+/// Each outlet edge of `s` and the element it bounds (for the eddy viscosity's outlet term).
+pub fn outlet_elements(mesh: &Mesh, s: &Setup) -> Vec<(usize, usize)> {
+    let mut owner: std::collections::HashMap<(u32, u32), usize> = std::collections::HashMap::new();
+    for (k, t) in mesh.tris.iter().enumerate() {
+        for j in 0..3 {
+            let (a, b) = (t[j], t[(j + 1) % 3]);
+            owner.insert((a.min(b), a.max(b)), k);
+        }
+    }
+    s.outlets.iter().filter_map(|&(i, _)| {
+        let e = &mesh.edges[i];
+        owner.get(&(e.n[0].min(e.n[2]), e.n[0].max(e.n[2]))).map(|k| (i, *k))
+    }).collect()
+}
+
 /// Solid parts: their elements' materials; every node of a solid element held still; the corner
 /// pressures no fluid element reaches taken out of the unknowns.
 pub fn solids(m: &Model, mesh: &Mesh, s: &mut Setup) {
@@ -402,6 +427,7 @@ fn periodic(m: &Model, mesh: &Mesh, s: &mut Setup) -> Result<(), String> {
                 }
                 // The quadratic edge's shape functions at t (ends, then middle: nodes 0, 1, 2).
                 let quad = [(1.0 - t) * (1.0 - 2.0 * t), 4.0 * t * (1.0 - t), t * (2.0 * t - 1.0)];
+                s.repeats.push((n, en.iter().zip(quad).filter(|(_, w)| w.abs() > 1e-14).map(|(m, w)| (*m as usize, w)).collect()));
                 let mut add = |dof: usize, masters: Vec<(usize, f64)>, fixed: &dyn Fn(usize) -> Option<f64>, scaled: bool, extra: f64| -> Result<(), String> {
                     if tied.contains(&dof) {
                         return Ok(());

@@ -294,7 +294,7 @@ fn step_solve(run: &mut Run, x: &mut Vec<f64>, r: &mut Vec<f64>, lam: f64, tol: 
         if !merit.is_finite() {
             return Ok(End::Failed("the numbers grew without limit".into()));
         }
-        let row = Row { iter: run.iter, kind: if it == 0 { "Picard" } else { "Newton" }, load: lam, momentum: sc[0], continuity: sc[1], energy: sc[2] };
+        let row = Row { iter: run.iter, kind: if it == 0 { "Picard" } else { "Newton" }, load: lam, momentum: sc[0], continuity: sc[1], energy: sc[2], turbulence: run.turb };
         run.history.push(row);
         if !on(&Step { row, dofs: d, x, residual: r }) {
             return Ok(End::Stopped);

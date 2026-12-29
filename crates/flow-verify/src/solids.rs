@@ -75,7 +75,7 @@ pub(crate) fn conducting_wall(gr: f64, c: f64, size: f64) -> Result<f64, String>
         // Dimensionless air: ρ = k = cp = 1 (α = 1), μ = Pr = 0.7, β = 1, ΔT = 1, so Ra = 0.7 g.
         fluid: flow_core::fluid::custom("Air (dimensionless)", 1.0, 0.7, 1.0, 1.0, 1.0),
         // Ra = g β ΔT L³ / (ν α) with β = ΔT = L = α = 1 and ν = 0.7: g = 0.7 Ra.
-        physics: Physics { heat: true, buoyancy: true, gravity: [0.0, -0.7 * ra], t_ref: t0, length: l, depth: 1.0, axisymmetric: false },
+        physics: Physics { heat: true, buoyancy: true, gravity: [0.0, -0.7 * ra], t_ref: t0, length: l, depth: 1.0, axisymmetric: false, ..Default::default() },
         solver: SolverSettings { tol: 1e-10, ..Default::default() },
         ..Default::default()
     };

@@ -18,6 +18,8 @@ pub mod solve;
 pub mod sparse;
 pub mod three;
 pub mod time;
+pub mod turb;
+pub mod wall;
 
 pub use assemble::Dofs;
 pub use setup::Setup;

@@ -74,7 +74,8 @@ pub fn numbers(m: &Model) -> Numbers {
     Numbers { speed, length, dt, re: f.rho * speed * length / mu, ra, pr: f.pr(), nu: f.nu(), alpha: f.alpha(), through }
 }
 
-/// Above these the flow is probably turbulent and 0.1 will not solve it unless told to.
+/// Above these the flow is probably turbulent: without a turbulence model (0.2.15: Physics ›
+/// Turbulence) Datum Flow will not solve it unless told to.
 pub const RE_THROUGH: f64 = 4000.0;
 pub const RE_CLOSED: f64 = 10_000.0;
 pub const RA_LIMIT: f64 = 1e9;
@@ -84,10 +85,10 @@ impl Numbers {
     pub fn turbulent(&self) -> Option<String> {
         let limit = if self.through { RE_THROUGH } else { RE_CLOSED };
         if self.re > limit {
-            return Some(format!("Re ≈ {}: this flow is probably turbulent; 0.1 solves laminar flow only.", crate::units::num(self.re, 2).replace("e", " × 10^")));
+            return Some(format!("Re ≈ {}: this flow is probably turbulent; without a turbulence model it would be solved as laminar.", crate::units::num(self.re, 2).replace("e", " × 10^")));
         }
         if self.ra > RA_LIMIT {
-            return Some(format!("Ra ≈ {}: this natural convection is probably turbulent; 0.1 solves laminar flow only.", crate::units::num(self.ra, 2).replace("e", " × 10^")));
+            return Some(format!("Ra ≈ {}: this natural convection is probably turbulent; Datum Flow solves it as laminar only.", crate::units::num(self.ra, 2).replace("e", " × 10^")));
         }
         None
     }

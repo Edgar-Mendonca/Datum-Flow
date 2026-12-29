@@ -42,6 +42,7 @@ fn invariants(m: &Model) {
     assert!(m.boundaries.iter().flat_map(|b| &b.edges).all(|e| all.contains(e) && used.insert(*e)), "an edge is in two boundaries or does not exist");
     assert!(m.fluid.rho > 0.0 && m.fluid.mu > 0.0 && m.fluid.k > 0.0 && m.fluid.cp > 0.0 && m.physics.depth > 0.0 && m.solver.tol > 0.0 && m.solver.max_iter > 0);
     assert!(!m.physics.buoyancy || m.physics.heat);
+    assert!(m.physics.turbulence.problem().is_none());
     let text = file::write(m);
     assert!(!text.contains("null"), "a non-finite number reached the file");
     let (back, _) = file::read(&text).expect("a written model reads back");
@@ -59,7 +60,8 @@ fn random_op(r: &mut Rng, m: &Model) -> Op {
         _ => { let (x, y, w) = (r.f() * 4.0, r.f() * 4.0, 0.2 + r.f()); Geom::rect(x, y, x + w, y + w) }
     };
     let edges = |r: &mut Rng| (0..r.pick(4)).map(|_| EdgeRef { shape: sid, edge: r.pick(6) as u32 }).collect::<Vec<_>>();
-    match r.pick(22) {
+    match r.pick(23) {
+        22 => Op::SetTurbulence { turbulence: Turbulence { model: if r.pick(2) == 0 { TurbModel::SpalartAllmaras } else { TurbModel::Laminar }, inlet_ratio: h(r) } },
         20 => Op::ArcThrough { shape: sid, edge: r.pick(6) as u32, through: [h(r), h(r)] },
         21 => Op::RoundCorner { shape: sid, corner: r.pick(6) as u32, radius: h(r) },
         0 => Op::SetName { name: if r.pick(3) == 0 { String::new() } else { "Case \u{0} α".into() } },
@@ -71,7 +73,7 @@ fn random_op(r: &mut Rng, m: &Model) -> Op {
         7 => Op::RemoveShape { id: sid },
         8 => Op::NameEdge { shape: sid, edge: r.pick(6) as u32, name: "Edge".into() },
         9 => Op::SetFluid { fluid: Fluid { rho: h(r), mu: h(r), k: h(r), cp: h(r), beta: h(r), at: h(r), ..Fluid::default() } },
-        10 => Op::SetPhysics { physics: Physics { heat: r.pick(2) == 0, buoyancy: r.pick(2) == 0, gravity: [h(r), h(r)], t_ref: h(r), length: h(r), depth: h(r), axisymmetric: r.pick(4) == 0 } },
+        10 => Op::SetPhysics { physics: Physics { heat: r.pick(2) == 0, buoyancy: r.pick(2) == 0, gravity: [h(r), h(r)], t_ref: h(r), length: h(r), depth: h(r), axisymmetric: r.pick(4) == 0, turbulence: Turbulence { model: if r.pick(3) == 0 { TurbModel::SpalartAllmaras } else { TurbModel::Laminar }, inlet_ratio: h(r) } } },
         11 | 12 => Op::SetBoundary { boundary: Boundary {
             id: if r.pick(2) == 0 { 0 } else { bid }, name: String::new(), edges: edges(r),
             kind: match r.pick(4) { 0 => BcKind::inlet(h(r), Profile::Parabolic), 1 => BcKind::Outlet { pressure: h(r) }, 2 => BcKind::Wall { u: [h(r), h(r)] }, _ => BcKind::Symmetry },
@@ -218,7 +220,7 @@ fn hostile_models_are_made_safe_on_loading() {
             Shape { id: 2, geom: Geom::Poly { pts: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]], bulge: vec![f64::INFINITY] }, edges: vec!["a".into(); 9], ..Default::default() },
         ],
         fluid: Fluid { rho: -1.0, mu: bad, k: 0.0, cp: f64::INFINITY, beta: 1e9, at: -5.0, ..Fluid::default() },
-        physics: Physics { heat: false, buoyancy: true, gravity: [bad, f64::INFINITY], t_ref: 0.0, length: -1.0, depth: 0.0, axisymmetric: false },
+        physics: Physics { heat: false, buoyancy: true, gravity: [bad, f64::INFINITY], t_ref: 0.0, length: -1.0, depth: 0.0, axisymmetric: false, turbulence: Turbulence { model: TurbModel::SpalartAllmaras, inlet_ratio: f64::NAN } },
         boundaries: vec![
             Boundary { id: 2, ..Default::default() },
             Boundary { id: 5, edges: vec![EdgeRef { shape: 2, edge: 0 }, EdgeRef { shape: 2, edge: 0 }, EdgeRef { shape: 9, edge: 0 }, EdgeRef { shape: 2, edge: 77 }], kind: BcKind::inlet(bad, Profile::Uniform), heat: HeatBc::Temperature { t: -3.0 }, ..Default::default() },

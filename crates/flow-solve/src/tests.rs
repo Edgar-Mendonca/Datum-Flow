@@ -98,9 +98,17 @@ fn couette_started_from_rest_is_second_order_in_time() {
 #[test]
 fn the_newton_jacobian_matches_differences_of_the_residual() {
     use crate::assemble::{assemble, free, pattern, Dofs, Load};
-    for supg in [false, true] {
+    for (supg, eddy) in [(false, false), (true, false), (false, true), (true, true)] {
         let mesh = Mesh::grid(0.0, 0.0, 1.0, 0.7, 2, 2, [1, 2, 3, 4]);
         let mut s = Setup::new(&mesh, 1.3, 0.02);
+        // An eddy viscosity that varies over the region (0.2.15).
+        if eddy {
+            s.eddy = Some(std::sync::Arc::new(mesh.nodes.iter().map(|x| 0.01 + 0.03 * x[0] * x[1] + 0.02 * x[1] * x[1]).collect()));
+            // An outlet on the right, with the eddy viscosity's outlet term.
+            s.outlets = mesh.edges.iter().enumerate().filter(|(_, e)| e.boundary == 2).map(|(i, _)| (i, 0.3)).collect();
+            s.eddy_out = crate::setup::outlet_elements(&mesh, &s);
+            assert_eq!(s.eddy_out.len(), 2);
+        }
         s.heat = true;
         s.buoyancy = true;
         s.beta = 0.3;
@@ -126,7 +134,7 @@ fn the_newton_jacobian_matches_differences_of_the_residual() {
         let fd: Vec<f64> = rp.iter().zip(&rm).map(|(a, b)| (a - b) / (2.0 * eps)).collect();
         let scale = fd.iter().fold(0.0f64, |m, x| m.max(x.abs()));
         let err = jv.iter().zip(&fd).fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
-        assert!(err < 1e-6 * scale, "supg {supg}: {err:e} of {scale:e}");
+        assert!(err < 1e-6 * scale, "supg {supg}, eddy {eddy}: {err:e} of {scale:e}");
     }
 }
 
