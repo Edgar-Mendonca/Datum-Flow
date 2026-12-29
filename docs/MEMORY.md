@@ -656,6 +656,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - The release run on Windows (GitHub windows-latest, MSVC) failed: the turbulent example stopped making progress there. Reproduced on Linux by perturbations (thread counts, inlet ν̃/ν 3.05, Re ±5%, the first layer ×0.98–1.04, the inlet speed × (1 ± k 10⁻¹⁵), size 4.1 mm): the old steps took 19–44 iterations and failed once; the robust steps (Decisions) converge in all 17 (17–36 iterations). New ignored release tests: `engine::robustness::the_turbulent_example_converges_under_small_changes` (about 6 minutes) and `tests::the_turbulent_channel_converges_under_small_changes` (10 channels, 6 s).
 - Not done: the flat plate as a counted row, the backward-facing step (Driver & Seegmiller 1985), heat with the model (an eddy diffusivity), the model in time, axisymmetric and 3D; the iterative linear solver for the coupled system (it is always the direct LU); y⁺ as a Values row.
 - Released as 0.2.15: the report made with OpenFOAM v1912 and SU2 8.3.0 installed (305 of 305 pass, the turbulence rows among them); the full release suite, clippy, UI checks, guide and deny pass.
+- The first 0.2.15 release run failed on Windows: the turbulent channel example stopped making progress there (it converged on Linux). The coupled solve's steps were made robust (see Decisions); the report and the full release suite run again on the fixed code (305 of 305), then released.
 
 ## 5. Known limits
 
