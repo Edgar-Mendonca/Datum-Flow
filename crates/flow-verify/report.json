@@ -1,5 +1,5 @@
 {
-  "version": "0.2.14",
+  "version": "0.2.15",
   "date": "2026-12-29",
   "checks": [
     {
@@ -1935,6 +1935,51 @@
     },
     {
       "tier": 1,
+      "case": "Wall distance",
+      "quantity": "Largest error at the channel's nodes, over the half-height (straight walls)",
+      "reference": 0.0,
+      "result": 0.0,
+      "error": 0.0,
+      "tolerance": 1e-14,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (min(y, 2h − y))",
+      "confirmed": "exact",
+      "note": "The distance to the nearest wall edge, found exactly by projection; the channel of the turbulent cases.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Wall distance",
+      "quantity": "Largest error round the cylinder at the 2D-1 mesh's 16023 nodes, over its radius",
+      "reference": 0.0,
+      "result": 1.5061512620428985e-7,
+      "error": 1.5061512620428985e-7,
+      "tolerance": 0.0001,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (|r − R| for a circle)",
+      "confirmed": "exact",
+      "note": "The walls are the mesh's quadratic edges; they depart from the true circle by about 10⁻⁵ R at this mesh, which bounds the error (the distance to the edges themselves is exact: unit test).",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 1000",
+      "quantity": "Force on the walls along the channel over the pressure drop's force Δp 2h",
+      "reference": 1.0,
+      "result": 0.9999998565028786,
+      "error": 1.4349712140759863e-7,
+      "tolerance": 1e-6,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (momentum balance)",
+      "confirmed": "exact",
+      "note": "The reactions at the wall nodes balance the pressure drop, to the solver's tolerance (the coupled residual falls below 10⁻⁹ of its scale).",
+      "steps": []
+    },
+    {
+      "tier": 1,
       "case": "Taylor–Green vortex decaying",
       "quantity": "L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125)",
       "reference": 0.0,
@@ -1975,7 +2020,7 @@
       "pass": true,
       "source": "exact (every sum in the same order on any number of threads)",
       "confirmed": "exact",
-      "note": "123380 unknowns. Times (informational, this machine has 4 cores): 1 thread: 33.5 s, 2 threads: 19.2 s, 4 threads: 15.6 s.",
+      "note": "123380 unknowns. Times (informational, this machine has 4 cores): 1 thread: 34.0 s, 2 threads: 19.6 s, 4 threads: 15.6 s.",
       "steps": []
     },
     {
@@ -2051,6 +2096,51 @@
       "source": "exact for Taylor–Hood: the constant is a pressure test function",
       "confirmed": "exact",
       "note": "Flow in 3.360899e-2 m³/s (exact U H² = 3.362000e-2).",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 550",
+      "quantity": "Force on the walls along the channel over the pressure drop's force Δp 2h",
+      "reference": 1.0,
+      "result": 0.9999999940021629,
+      "error": 5.9978371158564414e-9,
+      "tolerance": 1e-6,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (momentum balance)",
+      "confirmed": "exact",
+      "note": "The reactions at the wall nodes balance the pressure drop, to the solver's tolerance (the coupled residual falls below 10⁻⁹ of its scale).",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 2000",
+      "quantity": "Force on the walls along the channel over the pressure drop's force Δp 2h",
+      "reference": 1.0,
+      "result": 0.9999999977031455,
+      "error": 2.2968544843848804e-9,
+      "tolerance": 1e-6,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (momentum balance)",
+      "confirmed": "exact",
+      "note": "The reactions at the wall nodes balance the pressure drop, to the solver's tolerance (the coupled residual falls below 10⁻⁹ of its scale).",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 5000",
+      "quantity": "Force on the walls along the channel over the pressure drop's force Δp 2h",
+      "reference": 1.0,
+      "result": 0.9999999988018313,
+      "error": 1.1981686753870235e-9,
+      "tolerance": 1e-6,
+      "absolute": false,
+      "pass": true,
+      "source": "exact (momentum balance)",
+      "confirmed": "exact",
+      "note": "The reactions at the wall nodes balance the pressure drop, to the solver's tolerance (the coupled residual falls below 10⁻⁹ of its scale).",
       "steps": []
     },
     {
@@ -2900,6 +2990,51 @@
       "source": "every system solved by GMRES",
       "confirmed": "exact",
       "note": "Converged in 8 iterations. Linear solver: GMRES, 515 iterations over 8 systems (about 64 each). Solved on 4 threads.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 1000",
+      "quantity": "Skin-friction coefficient c_f = 2 τ_w / (ρ U_b²)",
+      "reference": 0.005171813326492186,
+      "result": 0.005077498843553616,
+      "error": 0.01823625041829177,
+      "tolerance": 0.08,
+      "absolute": false,
+      "pass": true,
+      "source": "Dean (1978): c_f = 0.073 Re_m^(−1/4) at Re_m = U_b 2h/ν = 39694",
+      "confirmed": "secondary sources",
+      "note": "A periodic section 0.5 h long between walls 2h apart, driven by its pressure drop (so u_τ is set exactly), 116 elements, the first cells 1 wall unit thick growing by 1.2; ν̃ = 0 at the walls. Band 8%: a judgement (Dean's correlation is a fit to measurements, which scatter by a few per cent, and the model is not fitted to it; on these grids the model's friction runs from 4% below Dean's at Re_τ 550 to 7% above at Re_τ 5000).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 1000",
+      "quantity": "Largest |u⁺ − Reichardt's u⁺| for y⁺ up to 200 (wall units)",
+      "reference": 0.0,
+      "result": 0.6242227981113029,
+      "error": 0.6242227981113029,
+      "tolerance": 1.0,
+      "absolute": true,
+      "pass": true,
+      "source": "Reichardt (1951), with κ = 0.41",
+      "confirmed": "secondary sources",
+      "note": "The law of the wall, from the wall through the buffer layer into the log layer. Band 1 wall unit: a judgement (the model's buffer layer is known to differ from Reichardt's fit by about half a unit).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 1000",
+      "quantity": "Largest |ν̃/(κ u_τ y) − 1| for y⁺ up to 20",
+      "reference": 0.0,
+      "result": 0.020729101278826323,
+      "error": 0.020729101278826323,
+      "tolerance": 0.05,
+      "absolute": true,
+      "pass": true,
+      "source": "Spalart & Allmaras (1994): the model is built so that ν̃ = κ u_τ y next to a wall, down to the wall",
+      "confirmed": "secondary sources",
+      "note": "A property of the model itself, as its authors designed it (f_v1, f_v2), exact where the shear stress is the wall's; in a channel the stress falls by y/h (3.6% at y⁺ 20 for Re_τ 550). Band 5%: a judgement.",
       "steps": []
     },
     {
@@ -4151,7 +4286,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.04 (7670 unknowns): 5 systems, 1.8 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.04 (7670 unknowns): 5 systems, 1.9 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4166,7 +4301,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.02 (30404 unknowns): 5 systems, 3.7 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.02 (30404 unknowns): 5 systems, 3.6 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4181,7 +4316,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.01 (123380 unknowns): 5 systems, 14.1 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.01 (123380 unknowns): 5 systems, 15.0 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4196,7 +4331,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.04 (7670 unknowns): 6 systems, 5.7 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.04 (7670 unknowns): 6 systems, 5.9 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4211,7 +4346,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.02 (30404 unknowns): 6 systems, 9.5 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.02 (30404 unknowns): 6 systems, 10.5 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4226,7 +4361,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.01 (123380 unknowns): 6 systems, 42.3 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.01 (123380 unknowns): 6 systems, 45.8 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4241,7 +4376,7 @@
       "pass": true,
       "source": "Nabh (1998), p. 74, as quoted by John & Matthies (2001), §5.1 (case 2D-1 of Schäfer & Turek 1996)",
       "confirmed": "secondary sources",
-      "note": "974544 unknowns, 217415 elements; 6 Newton and Picard steps, GMRES 649 iterations over 6 systems; 203 s on 4 threads (peak memory of the test process so far 7.1 GB). Tolerances set after the runs at 0.67 and 0.97 million unknowns (a judgement, not a convergence band: one mesh): drag error 5.1e-7 then 2.7e-7; lift 3.1e-5 then 3.2e-5, not falling with the mesh (the cause is not known; John & Matthies' own lift differs from Nabh's by 1e-6); pressure difference 4.1e-5 then 7.1e-5 (point values of the linear pressure on the cylinder's surface).",
+      "note": "974544 unknowns, 217415 elements; 6 Newton and Picard steps, GMRES 649 iterations over 6 systems; 195 s on 4 threads (peak memory of the test process so far 7.1 GB). Tolerances set after the runs at 0.67 and 0.97 million unknowns (a judgement, not a convergence band: one mesh): drag error 5.1e-7 then 2.7e-7; lift 3.1e-5 then 3.2e-5, not falling with the mesh (the cause is not known; John & Matthies' own lift differs from Nabh's by 1e-6); pressure difference 4.1e-5 then 7.1e-5 (point values of the linear pressure on the cylinder's surface).",
       "steps": []
     },
     {
@@ -4331,7 +4466,7 @@
       "pass": true,
       "source": "John (2002), Table III and §5: Q2/P1disc, extrapolated",
       "confirmed": "original paper",
-      "note": "John's extrapolated drag; his text takes cd,ref = 6.1853267 (level 4) and asserts at least three leading digits. Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 26 and 192 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (4.92e-3), relative.",
+      "note": "John's extrapolated drag; his text takes cd,ref = 6.1853267 (level 4) and asserts at least three leading digits. Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 24 and 190 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (4.92e-3), relative.",
       "steps": [
         [
           0.5,
@@ -4355,7 +4490,7 @@
       "pass": true,
       "source": "John (2002), Table III and §5: Q2/P1disc, extrapolated",
       "confirmed": "original paper",
-      "note": "John's extrapolated lift (Table III). Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 26 and 192 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (1.02e-4), relative.",
+      "note": "John's extrapolated lift (Table III). Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 24 and 190 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (1.02e-4), relative.",
       "steps": [
         [
           0.5,
@@ -4379,7 +4514,7 @@
       "pass": true,
       "source": "John (2002), Table III and §5: Q2/P1disc, extrapolated",
       "confirmed": "original paper",
-      "note": "John's Δp_ref: the mean of his level-4 Q2/P1disc value and his Q3/P2disc level-3 value 1.70875442e-1 (§5); not extrapolated. Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 26 and 192 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (5.69e-3), relative.",
+      "note": "John's Δp_ref: the mean of his level-4 Q2/P1disc value and his Q3/P2disc level-3 value 1.70875442e-1 (§5); not extrapolated. Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 24 and 190 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (5.69e-3), relative.",
       "steps": [
         [
           0.5,
@@ -4448,7 +4583,7 @@
       "pass": true,
       "source": "Guermond & Minev (2012), Table II, \"Present\" (their own 400 × 400 × 800 computation)",
       "confirmed": "original paper",
-      "note": "A graded mesh of 9 × 9 × 18 27-node bricks (1458 bricks, 32244 unknowns, 260 s, direct solver, Converged in 56 iterations, raising the flow in 4 steps. Solved on 4 threads); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II. RMS error 0.0458; against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary), largest error 0.0858. The band, a tenth of the lid speed, is a judgement: this mesh is far coarser than the reference's, and a coarser one (8 × 8 × 16) was off by 0.22, so it checks the flow's structure, not its digits. A 1 × 1 × 2 box, not a cube.",
+      "note": "A graded mesh of 9 × 9 × 18 27-node bricks (1458 bricks, 32244 unknowns, 276 s, direct solver, Converged in 56 iterations, raising the flow in 4 steps. Solved on 4 threads); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II. RMS error 0.0458; against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary), largest error 0.0858. The band, a tenth of the lid speed, is a judgement: this mesh is far coarser than the reference's, and a coarser one (8 × 8 × 16) was off by 0.22, so it checks the flow's structure, not its digits. A 1 × 1 × 2 box, not a cube.",
       "steps": []
     },
     {
@@ -4463,7 +4598,142 @@
       "pass": true,
       "source": "Guermond & Minev (2012), Table II, \"Present\" (their own 400 × 400 × 800 computation)",
       "confirmed": "original paper",
-      "note": "A graded mesh of 9 × 9 × 18 27-node bricks (1458 bricks, 32244 unknowns, 260 s, direct solver, Converged in 56 iterations, raising the flow in 4 steps. Solved on 4 threads); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II. RMS error 0.0504; against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary), largest error 0.0864. The band, a tenth of the lid speed, is a judgement: this mesh is far coarser than the reference's, and a coarser one (8 × 8 × 16) was off by 0.22, so it checks the flow's structure, not its digits. A 1 × 1 × 2 box, not a cube.",
+      "note": "A graded mesh of 9 × 9 × 18 27-node bricks (1458 bricks, 32244 unknowns, 276 s, direct solver, Converged in 56 iterations, raising the flow in 4 steps. Solved on 4 threads); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II. RMS error 0.0504; against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary), largest error 0.0864. The band, a tenth of the lid speed, is a judgement: this mesh is far coarser than the reference's, and a coarser one (8 × 8 × 16) was off by 0.22, so it checks the flow's structure, not its digits. A 1 × 1 × 2 box, not a cube.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 550",
+      "quantity": "Skin-friction coefficient c_f = 2 τ_w / (ρ U_b²)",
+      "reference": 0.006118372830217494,
+      "result": 0.005892776731006477,
+      "error": 0.03687191112265013,
+      "tolerance": 0.08,
+      "absolute": false,
+      "pass": true,
+      "source": "Dean (1978): c_f = 0.073 Re_m^(−1/4) at Re_m = U_b 2h/ν = 20265",
+      "confirmed": "secondary sources",
+      "note": "A periodic section 0.5 h long between walls 2h apart, driven by its pressure drop (so u_τ is set exactly), 196 elements, the first cells 0.5 wall unit thick growing by 1.1; ν̃ = 0 at the walls. Band 8%: a judgement (Dean's correlation is a fit to measurements, which scatter by a few per cent, and the model is not fitted to it; on these grids the model's friction runs from 4% below Dean's at Re_τ 550 to 7% above at Re_τ 5000).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 550",
+      "quantity": "Largest |u⁺ − Reichardt's u⁺| for y⁺ up to 110 (wall units)",
+      "reference": 0.0,
+      "result": 0.6028058648498771,
+      "error": 0.6028058648498771,
+      "tolerance": 1.0,
+      "absolute": true,
+      "pass": true,
+      "source": "Reichardt (1951), with κ = 0.41",
+      "confirmed": "secondary sources",
+      "note": "The law of the wall, from the wall through the buffer layer into the log layer. Band 1 wall unit: a judgement (the model's buffer layer is known to differ from Reichardt's fit by about half a unit).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 550",
+      "quantity": "Largest |ν̃/(κ u_τ y) − 1| for y⁺ up to 20",
+      "reference": 0.0,
+      "result": 0.0424053385309614,
+      "error": 0.0424053385309614,
+      "tolerance": 0.05,
+      "absolute": true,
+      "pass": true,
+      "source": "Spalart & Allmaras (1994): the model is built so that ν̃ = κ u_τ y next to a wall, down to the wall",
+      "confirmed": "secondary sources",
+      "note": "A property of the model itself, as its authors designed it (f_v1, f_v2), exact where the shear stress is the wall's; in a channel the stress falls by y/h (3.6% at y⁺ 20 for Re_τ 550). Band 5%: a judgement.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 2000",
+      "quantity": "Skin-friction coefficient c_f = 2 τ_w / (ρ U_b²)",
+      "reference": 0.00426159475701462,
+      "result": 0.004316624716448136,
+      "error": 0.012912996793732257,
+      "tolerance": 0.08,
+      "absolute": false,
+      "pass": true,
+      "source": "Dean (1978): c_f = 0.073 Re_m^(−1/4) at Re_m = U_b 2h/ν = 86100",
+      "confirmed": "secondary sources",
+      "note": "A periodic section 0.5 h long between walls 2h apart, driven by its pressure drop (so u_τ is set exactly), 248 elements, the first cells 0.5 wall unit thick growing by 1.1; ν̃ = 0 at the walls. Band 8%: a judgement (Dean's correlation is a fit to measurements, which scatter by a few per cent, and the model is not fitted to it; on these grids the model's friction runs from 4% below Dean's at Re_τ 550 to 7% above at Re_τ 5000).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 2000",
+      "quantity": "Largest |u⁺ − Reichardt's u⁺| for y⁺ up to 300 (wall units)",
+      "reference": 0.0,
+      "result": 0.6284363533454798,
+      "error": 0.6284363533454798,
+      "tolerance": 1.0,
+      "absolute": true,
+      "pass": true,
+      "source": "Reichardt (1951), with κ = 0.41",
+      "confirmed": "secondary sources",
+      "note": "The law of the wall, from the wall through the buffer layer into the log layer. Band 1 wall unit: a judgement (the model's buffer layer is known to differ from Reichardt's fit by about half a unit).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 2000",
+      "quantity": "Largest |ν̃/(κ u_τ y) − 1| for y⁺ up to 20",
+      "reference": 0.0,
+      "result": 0.009926572427090496,
+      "error": 0.009926572427090496,
+      "tolerance": 0.05,
+      "absolute": true,
+      "pass": true,
+      "source": "Spalart & Allmaras (1994): the model is built so that ν̃ = κ u_τ y next to a wall, down to the wall",
+      "confirmed": "secondary sources",
+      "note": "A property of the model itself, as its authors designed it (f_v1, f_v2), exact where the shear stress is the wall's; in a channel the stress falls by y/h (3.6% at y⁺ 20 for Re_τ 550). Band 5%: a judgement.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 5000",
+      "quantity": "Skin-friction coefficient c_f = 2 τ_w / (ρ U_b²)",
+      "reference": 0.003306629571873329,
+      "result": 0.003544308187670174,
+      "error": 0.07187942000476075,
+      "tolerance": 0.08,
+      "absolute": false,
+      "pass": true,
+      "source": "Dean (1978): c_f = 0.073 Re_m^(−1/4) at Re_m = U_b 2h/ν = 237547",
+      "confirmed": "secondary sources",
+      "note": "A periodic section 0.5 h long between walls 2h apart, driven by its pressure drop (so u_τ is set exactly), 288 elements, the first cells 0.5 wall unit thick growing by 1.1; ν̃ = 0 at the walls. Band 8%: a judgement (Dean's correlation is a fit to measurements, which scatter by a few per cent, and the model is not fitted to it; on these grids the model's friction runs from 4% below Dean's at Re_τ 550 to 7% above at Re_τ 5000).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 5000",
+      "quantity": "Largest |u⁺ − Reichardt's u⁺| for y⁺ up to 300 (wall units)",
+      "reference": 0.0,
+      "result": 0.6363880743935546,
+      "error": 0.6363880743935546,
+      "tolerance": 1.0,
+      "absolute": true,
+      "pass": true,
+      "source": "Reichardt (1951), with κ = 0.41",
+      "confirmed": "secondary sources",
+      "note": "The law of the wall, from the wall through the buffer layer into the log layer. Band 1 wall unit: a judgement (the model's buffer layer is known to differ from Reichardt's fit by about half a unit).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Turbulent channel (Spalart–Allmaras), Re_τ 5000",
+      "quantity": "Largest |ν̃/(κ u_τ y) − 1| for y⁺ up to 20",
+      "reference": 0.0,
+      "result": 0.003912823622174599,
+      "error": 0.003912823622174599,
+      "tolerance": 0.05,
+      "absolute": true,
+      "pass": true,
+      "source": "Spalart & Allmaras (1994): the model is built so that ν̃ = κ u_τ y next to a wall, down to the wall",
+      "confirmed": "secondary sources",
+      "note": "A property of the model itself, as its authors designed it (f_v1, f_v2), exact where the shear stress is the wall's; in a channel the stress falls by y/h (3.6% at y⁺ 20 for Re_τ 550). Band 5%: a judgement.",
       "steps": []
     },
     {
@@ -4536,7 +4806,7 @@
       "tolerance": 0.01,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0, its velocities and pressures on Datum Flow's nodes; the force worked out from them by Datum Flow's equations, as for its own answers. Band 1%, a judgement: the first comparison differed by 0.02%.",
       "steps": []
@@ -4551,7 +4821,7 @@
       "tolerance": 0.02,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0's own force on the cylinder, from its history file (coefficient × its reference force). Band 2%, a judgement: the first comparison differed by 0.7%.",
       "steps": []
@@ -4581,7 +4851,7 @@
       "tolerance": 0.05,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 5%, a judgement: the first comparison differed by 2%. Not counted: SU2's own surface lift, 0.00728, about 30% below both (the lift is a small difference of large pressure forces).",
       "steps": []
@@ -4596,7 +4866,7 @@
       "tolerance": 0.01,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 1%, a judgement: the first comparison differed by 0.2%.",
       "steps": []
@@ -4626,7 +4896,7 @@
       "tolerance": 0.1,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 10%, a judgement: SU2's second-order finite volumes on these points are weaker in the eddy than the quadratic elements (the first comparison: 6.1% weaker; 4.5% on a mesh twice as fine). Botella & Peyret (1998) give −0.1189366.",
       "steps": []
@@ -4641,7 +4911,7 @@
       "tolerance": 0.05,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 0.05 of the lid speed, a judgement: the first comparison differed by up to 0.034.",
       "steps": []
@@ -4656,7 +4926,7 @@
       "tolerance": 0.05,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 0.05 of the lid speed, a judgement: the first comparison differed by up to 0.034.",
       "steps": []
@@ -4671,7 +4941,7 @@
       "tolerance": 0.05,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 0.05 of the lid speed, a judgement: the first comparison differed by up to 0.034.",
       "steps": []
@@ -4686,7 +4956,7 @@
       "tolerance": 0.05,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 0.05 of the lid speed, a judgement: the first comparison differed by up to 0.034.",
       "steps": []
@@ -4701,7 +4971,7 @@
       "tolerance": 0.02,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "OpenFOAM v1912, its cell values fitted at Datum Flow's nodes; the force worked out from them by Datum Flow's equations, as for its own answers. Band 2%, a judgement: the first comparison differed by 0.7%. OpenFOAM's own forces function object gave no force here (it failed in the release tested), so it is not compared.",
       "steps": []
@@ -4731,7 +5001,7 @@
       "tolerance": 0.01,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "OpenFOAM v1912. Band 1%, a judgement: the first comparison differed by 0.12%. Not counted: the lift coefficient from OpenFOAM's answer, 0.02673 against Datum Flow's 0.01057 (the lift is a small difference of large pressure forces, and OpenFOAM's cells on this mesh do not resolve it).",
       "steps": []
@@ -4761,7 +5031,7 @@
       "tolerance": 0.05,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "OpenFOAM v1912. Band 5%, a judgement: the first comparison differed by 0.7%. Botella & Peyret (1998) give −0.1189366.",
       "steps": []
@@ -4776,7 +5046,7 @@
       "tolerance": 0.02,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "OpenFOAM v1912. Band 0.02 of the lid speed, a judgement: the first comparison differed by up to 0.005.",
       "steps": []
@@ -4791,7 +5061,7 @@
       "tolerance": 0.02,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "OpenFOAM v1912. Band 0.02 of the lid speed, a judgement: the first comparison differed by up to 0.005.",
       "steps": []
@@ -4806,7 +5076,7 @@
       "tolerance": 0.02,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "OpenFOAM v1912. Band 0.02 of the lid speed, a judgement: the first comparison differed by up to 0.005.",
       "steps": []
@@ -4821,22 +5091,22 @@
       "tolerance": 0.02,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.15, the same mesh (the example's)",
       "confirmed": "",
       "note": "OpenFOAM v1912. Band 0.02 of the lid speed, a judgement: the first comparison differed by up to 0.005.",
       "steps": []
     },
     {
       "tier": 5,
-      "case": "Compared with 0.2.13",
+      "case": "Compared with 0.2.14",
       "quantity": "Values unchanged since the last release, of those compared",
-      "reference": 277.0,
-      "result": 277.0,
+      "reference": 286.0,
+      "result": 286.0,
       "error": 0.0,
-      "tolerance": 277.0,
+      "tolerance": 286.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.13",
+      "source": "Datum Flow 0.2.14",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
@@ -4845,7 +5115,7 @@
   "not_verified": [
     "The cylinder benchmark's (2D-1) ten-digit drag, lift and pressure difference are Nabh's (1998, p. 74) as quoted by John & Matthies (2001, §5.1), read there; Nabh's thesis itself was not read. (Earlier reports said they came from the benchmark authors' results pages: corrected in 0.2.9; the numbers are unchanged.) The 1996 paper gives intervals; its definitions and intervals were checked against it, and Datum Flow is checked against both. John & Matthies' own lift, 0.010618937712, differs from Nabh's in the eighth digit.",
     "The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.",
-    "Flows that are turbulent or compressible: this version does not solve them. From 0.2.12 it solves steady flow in 3D (Taylor–Hood on 27-node bricks and 10-node tetrahedra) of a fluid of constant viscosity; heat, flow in time, solid parts and periodic boundaries in 3D are not solved, and the time-dependent 3D benchmarks (3D-2Z, 3D-3Z, the cavity's start-up profiles of Guermond & Minev 2012, Tables III–X) are not verified.",
+    "Compressible flows: this version does not solve them. Turbulent flow (0.2.15) is solved with the Spalart–Allmaras model only, in steady plane flow of a fluid of constant viscosity, without heat. From 0.2.12 it solves steady flow in 3D (Taylor–Hood on 27-node bricks and 10-node tetrahedra) of a fluid of constant viscosity; heat, flow in time, solid parts and periodic boundaries in 3D are not solved, and the time-dependent 3D benchmarks (3D-2Z, 3D-3Z, the cavity's start-up profiles of Guermond & Minev 2012, Tables III–X) are not verified.",
     "3D meshing (0.2.11): Gmsh's meshes are checked by a unit test only where Gmsh is installed (it is not in the release build), not by a report row. Imported meshes are checked as they are read (folded elements and overlaps refused) but no imported file is a row. Bricks are made only for one region of fluid that maps or sweeps (a block, submapped rectilinear shapes, a disc, a ring, a plate with a round hole, revolved sections clear of the axis); other regions get tetrahedra.",
     "3D flow (0.2.12): the 3D-1Z cylinder is verified on a structured mesh family built for it in the verification code (an O-grid drawn towards the cylinder); on the example's own automatic mesh only the drag is compared, within a 10% band, because the automatic mesher has no local refinement in 3D. The 3D cavity is the 1 × 1 × 2 box of Guermond & Minev (2012, Table II), at Re 1000, on one coarse graded mesh (9 × 9 × 18 bricks), within a stated tenth of the lid speed, and with the table's u compared with its sign changed (the sign to be checked against the paper): the unit-cube tables of Albensoeder & Kuhlmann (2005) and Ku, Hirsh & Taylor (1987) were not obtained, and Albensoeder & Kuhlmann's values are used only as Guermond & Minev quote them. The inf–sup diagnostic is computed on unit cubes of 2 to 4 elements across only (dense eigenvalues), and only for velocity fixed on the whole boundary. Symmetry faces in 3D must be square to x, y or z; tetrahedra are checked by the exact solutions and the inf–sup diagnostic, not by a benchmark.",
     "Time-dependent flow is checked on flows started from rest with exact histories, a decaying vortex, and vortex shedding behind a cylinder (Schäfer & Turek's case 2D-2: the Strouhal number and largest drag against the paper's intervals). Heating in time is checked on conduction from a wall heated at once (exact) and on a closed box warming with natural convection (the heat stored against the heat that came in). Not checked against a published case: the ramp (its effect is tested, not its accuracy).",
@@ -4856,9 +5126,10 @@
     "SU2 as an outside solver (0.2.13): its case writer, the reading of its files and the mapping of its answer onto Datum Flow's mesh are unit-tested (with a stand-in program where SU2 is absent); the comparison of its answers with Datum Flow's (the cylinder 2D-1 and the cavity at Re 1000, on the same mesh) runs only where SU2 is installed, which the release build is not, and its bands are judgements set after one comparison. Only steady 2D laminar flow without heat is given to SU2; it was tested with SU2 8.3.0 on Linux only.",
     "OpenFOAM as an outside solver (0.2.14): its case writer (the polyMesh and the dictionaries), the reading of its log and fields, and the fit of its cell values at Datum Flow's nodes are unit-tested (with a stand-in install where OpenFOAM is absent); the comparison of its answers with Datum Flow's (the cylinder 2D-1 and the cavity at Re 1000, on the same mesh) runs only where OpenFOAM is installed, which the release build is not, and its bands are judgements set after one comparison. Only steady 2D laminar flow without heat is given to OpenFOAM; it was tested with OpenFOAM v1912 (Ubuntu's package) on Linux only, whose forces function object fails at start-up, so OpenFOAM's own wall forces were not compared. Releases with foamRun, and OpenFOAM through WSL on Windows, are untested. The cylinder's lift is not compared: OpenFOAM's cells on the example's mesh give 0.027 against 0.0106.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points.",
+    "The Spalart–Allmaras model (0.2.15) is verified on fully developed turbulent channel flow (Dean's friction law, Reichardt's law of the wall, the model's own inner-layer ν̃ = κ u_τ y) and the wall distance against exact distances. Dean (1978), Reichardt (1951) and Spalart & Allmaras (1994) were keyed in from the formulas as they are widely quoted, not read in the originals here (secondary sources). Not verified: the zero-pressure-gradient flat plate (explored, not counted: on the grids tried its drag came within 0.1% of White's 2006 correlation, but its local friction oscillated along the plate), separated flows (the backward-facing step of Driver & Seegmiller 1985), the model's transition behaviour (it is meant for fully turbulent flow), and the published SA results of the NASA Turbulence Modeling Resource (its pages could not be reached from this session). The channel's bands are judgements.",
     "The iterative linear solver (0.2.9) is checked by giving the direct solver's answers on the cavity at Re 100, the heated cavity at Ra 10⁴ and the cylinder benchmark 2D-1, and by its iterations on the cavity at Re 100 and 400 as the mesh is halved. Not checked: Reynolds numbers above 400 (at Re 1000 its Newton systems did not converge in 2000 iterations and the direct solver solved them), round models, solid parts, streamline stabilisation and time-dependent flow beyond unit tests. From 0.2.10 the cylinder benchmark 2D-1 is solved on a mesh of about a million unknowns with it; no model that large is compared with the direct solver, whose factors would not fit in memory. There the drag is within 3 × 10⁻⁷ of the reference, but the lift stays 3 × 10⁻⁵ above it at 0.67 and at 0.97 million unknowns, not falling with the mesh; why is not known. Its iteration counts are not compared with published ones (those are for other elements and settings).",
     "Work on several threads (0.2.10): the assembly is checked to give the serial residual and Jacobian to the last bit, and the iterative solve the same answer on 1, 2 and 4 threads. The direct solver's own parallel work gives the same answer only to round-off (checked to 10⁻¹² on the cavity). The times on 1, 2 and 4 threads are recorded, not judged: they depend on the computer."
   ],
-  "seconds": 2219.0,
+  "seconds": 2259.0,
   "machine": "4 threads, linux x86_64"
 }
