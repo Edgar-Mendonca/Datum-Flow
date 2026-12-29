@@ -1,5 +1,5 @@
 {
-  "version": "0.2.13",
+  "version": "0.2.14",
   "date": "2026-12-29",
   "checks": [
     {
@@ -1975,7 +1975,7 @@
       "pass": true,
       "source": "exact (every sum in the same order on any number of threads)",
       "confirmed": "exact",
-      "note": "123380 unknowns. Times (informational, this machine has 4 cores): 1 thread: 39.3 s, 2 threads: 23.8 s, 4 threads: 19.2 s.",
+      "note": "123380 unknowns. Times (informational, this machine has 4 cores): 1 thread: 33.5 s, 2 threads: 19.2 s, 4 threads: 15.6 s.",
       "steps": []
     },
     {
@@ -4151,7 +4151,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.04 (7670 unknowns): 5 systems, 2.5 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.04 (7670 unknowns): 5 systems, 1.8 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4166,7 +4166,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.02 (30404 unknowns): 5 systems, 5.7 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.02 (30404 unknowns): 5 systems, 3.7 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4181,7 +4181,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.01 (123380 unknowns): 5 systems, 20.5 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.01 (123380 unknowns): 5 systems, 14.1 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4196,7 +4196,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.04 (7670 unknowns): 6 systems, 7.0 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.04 (7670 unknowns): 6 systems, 5.7 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4211,7 +4211,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.02 (30404 unknowns): 6 systems, 15.8 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.02 (30404 unknowns): 6 systems, 9.5 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4226,7 +4226,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.01 (123380 unknowns): 6 systems, 57.3 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.01 (123380 unknowns): 6 systems, 42.3 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -4241,7 +4241,7 @@
       "pass": true,
       "source": "Nabh (1998), p. 74, as quoted by John & Matthies (2001), §5.1 (case 2D-1 of Schäfer & Turek 1996)",
       "confirmed": "secondary sources",
-      "note": "974544 unknowns, 217415 elements; 6 Newton and Picard steps, GMRES 649 iterations over 6 systems; 242 s on 4 threads (peak memory of the test process so far 7.1 GB). Tolerances set after the runs at 0.67 and 0.97 million unknowns (a judgement, not a convergence band: one mesh): drag error 5.1e-7 then 2.7e-7; lift 3.1e-5 then 3.2e-5, not falling with the mesh (the cause is not known; John & Matthies' own lift differs from Nabh's by 1e-6); pressure difference 4.1e-5 then 7.1e-5 (point values of the linear pressure on the cylinder's surface).",
+      "note": "974544 unknowns, 217415 elements; 6 Newton and Picard steps, GMRES 649 iterations over 6 systems; 203 s on 4 threads (peak memory of the test process so far 7.1 GB). Tolerances set after the runs at 0.67 and 0.97 million unknowns (a judgement, not a convergence band: one mesh): drag error 5.1e-7 then 2.7e-7; lift 3.1e-5 then 3.2e-5, not falling with the mesh (the cause is not known; John & Matthies' own lift differs from Nabh's by 1e-6); pressure difference 4.1e-5 then 7.1e-5 (point values of the linear pressure on the cylinder's surface).",
       "steps": []
     },
     {
@@ -4331,7 +4331,7 @@
       "pass": true,
       "source": "John (2002), Table III and §5: Q2/P1disc, extrapolated",
       "confirmed": "original paper",
-      "note": "John's extrapolated drag; his text takes cd,ref = 6.1853267 (level 4) and asserts at least three leading digits. Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 29 and 230 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (4.92e-3), relative.",
+      "note": "John's extrapolated drag; his text takes cd,ref = 6.1853267 (level 4) and asserts at least three leading digits. Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 26 and 192 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (4.92e-3), relative.",
       "steps": [
         [
           0.5,
@@ -4355,7 +4355,7 @@
       "pass": true,
       "source": "John (2002), Table III and §5: Q2/P1disc, extrapolated",
       "confirmed": "original paper",
-      "note": "John's extrapolated lift (Table III). Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 29 and 230 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (1.02e-4), relative.",
+      "note": "John's extrapolated lift (Table III). Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 26 and 192 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (1.02e-4), relative.",
       "steps": [
         [
           0.5,
@@ -4379,7 +4379,7 @@
       "pass": true,
       "source": "John (2002), Table III and §5: Q2/P1disc, extrapolated",
       "confirmed": "original paper",
-      "note": "John's Δp_ref: the mean of his level-4 Q2/P1disc value and his Q3/P2disc level-3 value 1.70875442e-1 (§5); not extrapolated. Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 29 and 230 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (5.69e-3), relative.",
+      "note": "John's Δp_ref: the mean of his level-4 Q2/P1disc value and his Q3/P2disc level-3 value 1.70875442e-1 (§5); not extrapolated. Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 26 and 192 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (5.69e-3), relative.",
       "steps": [
         [
           0.5,
@@ -4448,7 +4448,7 @@
       "pass": true,
       "source": "Guermond & Minev (2012), Table II, \"Present\" (their own 400 × 400 × 800 computation)",
       "confirmed": "original paper",
-      "note": "A graded mesh of 9 × 9 × 18 27-node bricks (1458 bricks, 32244 unknowns, 348 s, direct solver, Converged in 56 iterations, raising the flow in 4 steps. Solved on 4 threads); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II. RMS error 0.0458; against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary), largest error 0.0858. The band, a tenth of the lid speed, is a judgement: this mesh is far coarser than the reference's, and a coarser one (8 × 8 × 16) was off by 0.22, so it checks the flow's structure, not its digits. A 1 × 1 × 2 box, not a cube.",
+      "note": "A graded mesh of 9 × 9 × 18 27-node bricks (1458 bricks, 32244 unknowns, 260 s, direct solver, Converged in 56 iterations, raising the flow in 4 steps. Solved on 4 threads); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II. RMS error 0.0458; against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary), largest error 0.0858. The band, a tenth of the lid speed, is a judgement: this mesh is far coarser than the reference's, and a coarser one (8 × 8 × 16) was off by 0.22, so it checks the flow's structure, not its digits. A 1 × 1 × 2 box, not a cube.",
       "steps": []
     },
     {
@@ -4463,7 +4463,7 @@
       "pass": true,
       "source": "Guermond & Minev (2012), Table II, \"Present\" (their own 400 × 400 × 800 computation)",
       "confirmed": "original paper",
-      "note": "A graded mesh of 9 × 9 × 18 27-node bricks (1458 bricks, 32244 unknowns, 348 s, direct solver, Converged in 56 iterations, raising the flow in 4 steps. Solved on 4 threads); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II. RMS error 0.0504; against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary), largest error 0.0864. The band, a tenth of the lid speed, is a judgement: this mesh is far coarser than the reference's, and a coarser one (8 × 8 × 16) was off by 0.22, so it checks the flow's structure, not its digits. A 1 × 1 × 2 box, not a cube.",
+      "note": "A graded mesh of 9 × 9 × 18 27-node bricks (1458 bricks, 32244 unknowns, 260 s, direct solver, Converged in 56 iterations, raising the flow in 4 steps. Solved on 4 threads); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II. RMS error 0.0504; against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary), largest error 0.0864. The band, a tenth of the lid speed, is a judgement: this mesh is far coarser than the reference's, and a coarser one (8 × 8 × 16) was off by 0.22, so it checks the flow's structure, not its digits. A 1 × 1 × 2 box, not a cube.",
       "steps": []
     },
     {
@@ -4536,7 +4536,7 @@
       "tolerance": 0.01,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.13, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0, its velocities and pressures on Datum Flow's nodes; the force worked out from them by Datum Flow's equations, as for its own answers. Band 1%, a judgement: the first comparison differed by 0.02%.",
       "steps": []
@@ -4551,7 +4551,7 @@
       "tolerance": 0.02,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.13, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0's own force on the cylinder, from its history file (coefficient × its reference force). Band 2%, a judgement: the first comparison differed by 0.7%.",
       "steps": []
@@ -4581,7 +4581,7 @@
       "tolerance": 0.05,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.13, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 5%, a judgement: the first comparison differed by 2%. Not counted: SU2's own surface lift, 0.00728, about 30% below both (the lift is a small difference of large pressure forces).",
       "steps": []
@@ -4596,7 +4596,7 @@
       "tolerance": 0.01,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.13, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 1%, a judgement: the first comparison differed by 0.2%.",
       "steps": []
@@ -4626,7 +4626,7 @@
       "tolerance": 0.1,
       "absolute": false,
       "pass": true,
-      "source": "Datum Flow 0.2.13, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 10%, a judgement: SU2's second-order finite volumes on these points are weaker in the eddy than the quadratic elements (the first comparison: 6.1% weaker; 4.5% on a mesh twice as fine). Botella & Peyret (1998) give −0.1189366.",
       "steps": []
@@ -4641,7 +4641,7 @@
       "tolerance": 0.05,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.13, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 0.05 of the lid speed, a judgement: the first comparison differed by up to 0.034.",
       "steps": []
@@ -4656,7 +4656,7 @@
       "tolerance": 0.05,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.13, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 0.05 of the lid speed, a judgement: the first comparison differed by up to 0.034.",
       "steps": []
@@ -4671,7 +4671,7 @@
       "tolerance": 0.05,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.13, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 0.05 of the lid speed, a judgement: the first comparison differed by up to 0.034.",
       "steps": []
@@ -4686,22 +4686,157 @@
       "tolerance": 0.05,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.13, the same mesh (the example's)",
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
       "confirmed": "",
       "note": "SU2 8.3.0. Band 0.05 of the lid speed, a judgement: the first comparison differed by up to 0.034.",
       "steps": []
     },
     {
-      "tier": 5,
-      "case": "Compared with 0.2.12",
-      "quantity": "Values unchanged since the last release, of those compared",
-      "reference": 266.0,
-      "result": 266.0,
-      "error": 0.0,
-      "tolerance": 266.0,
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 20: OpenFOAM on the same mesh",
+      "quantity": "Drag coefficient (OpenFOAM's answer)",
+      "reference": 5.579569253383303,
+      "result": 5.620468995123936,
+      "error": 0.00733026867904407,
+      "tolerance": 0.02,
+      "absolute": false,
+      "pass": true,
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "confirmed": "",
+      "note": "OpenFOAM v1912, its cell values fitted at Datum Flow's nodes; the force worked out from them by Datum Flow's equations, as for its own answers. Band 2%, a judgement: the first comparison differed by 0.7%. OpenFOAM's own forces function object gave no force here (it failed in the release tested), so it is not compared.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 20: OpenFOAM on the same mesh",
+      "quantity": "Drag coefficient (OpenFOAM's answer) against the benchmark",
+      "reference": 5.57953523384,
+      "result": 5.620468995123936,
+      "error": 0.007336410573352434,
+      "tolerance": 0.02,
+      "absolute": false,
+      "pass": true,
+      "source": "Nabh (1998), p. 74, as quoted by John & Matthies (2001), §5.1",
+      "confirmed": "secondary sources",
+      "note": "OpenFOAM v1912 on the example's mesh. Band 2%, a judgement.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 20: OpenFOAM on the same mesh",
+      "quantity": "Pressure difference, front to back of the cylinder (OpenFOAM's answer, Pa)",
+      "reference": 0.11739863791022549,
+      "result": 0.11725437775132715,
+      "error": 0.0012288060702089368,
+      "tolerance": 0.01,
+      "absolute": false,
+      "pass": true,
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "confirmed": "",
+      "note": "OpenFOAM v1912. Band 1%, a judgement: the first comparison differed by 0.12%. Not counted: the lift coefficient from OpenFOAM's answer, 0.02673 against Datum Flow's 0.01057 (the lift is a small difference of large pressure forces, and OpenFOAM's cells on this mesh do not resolve it).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a channel, Re 20: OpenFOAM on the same mesh",
+      "quantity": "Net flow through all boundaries, over the flow in (OpenFOAM's answer)",
+      "reference": 0.0,
+      "result": 0.0044633275133289,
+      "error": 0.0044633275133289,
+      "tolerance": 0.01,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.12",
+      "source": "exact (mass is conserved)",
+      "confirmed": "exact",
+      "note": "OpenFOAM v1912 conserves mass on its own cells; fitted at Datum Flow's nodes and integrated over its quadratic edges its answer leaves this much. Band 10⁻², a judgement: the first comparison left 4.5 × 10⁻³.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Lid-driven cavity, Re 1000: OpenFOAM on the same mesh",
+      "quantity": "Stream function at the centre of the main eddy (OpenFOAM's answer)",
+      "reference": -0.11893885835301513,
+      "result": -0.11981297971076327,
+      "error": 0.007349333681627548,
+      "tolerance": 0.05,
+      "absolute": false,
+      "pass": true,
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "confirmed": "",
+      "note": "OpenFOAM v1912. Band 5%, a judgement: the first comparison differed by 0.7%. Botella & Peyret (1998) give −0.1189366.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Lid-driven cavity, Re 1000: OpenFOAM on the same mesh",
+      "quantity": "u on the vertical centre line at y = 0.9531 (OpenFOAM's answer)",
+      "reference": 0.47239159323511115,
+      "result": 0.47724425066474124,
+      "error": 0.004852657429630092,
+      "tolerance": 0.02,
+      "absolute": true,
+      "pass": true,
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "confirmed": "",
+      "note": "OpenFOAM v1912. Band 0.02 of the lid speed, a judgement: the first comparison differed by up to 0.005.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Lid-driven cavity, Re 1000: OpenFOAM on the same mesh",
+      "quantity": "u on the vertical centre line at y = 0.1719 (OpenFOAM's answer)",
+      "reference": -0.38860952222250633,
+      "result": -0.3891950554679651,
+      "error": 0.0005855332454587914,
+      "tolerance": 0.02,
+      "absolute": true,
+      "pass": true,
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "confirmed": "",
+      "note": "OpenFOAM v1912. Band 0.02 of the lid speed, a judgement: the first comparison differed by up to 0.005.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Lid-driven cavity, Re 1000: OpenFOAM on the same mesh",
+      "quantity": "v on the horizontal centre line at x = 0.9063 (OpenFOAM's answer)",
+      "reference": -0.5264537396094807,
+      "result": -0.5281713276910966,
+      "error": 0.0017175880816159284,
+      "tolerance": 0.02,
+      "absolute": true,
+      "pass": true,
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "confirmed": "",
+      "note": "OpenFOAM v1912. Band 0.02 of the lid speed, a judgement: the first comparison differed by up to 0.005.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Lid-driven cavity, Re 1000: OpenFOAM on the same mesh",
+      "quantity": "v on the horizontal centre line at x = 0.1563 (OpenFOAM's answer)",
+      "reference": 0.3769293697928182,
+      "result": 0.37757088419642343,
+      "error": 0.0006415144036052145,
+      "tolerance": 0.02,
+      "absolute": true,
+      "pass": true,
+      "source": "Datum Flow 0.2.14, the same mesh (the example's)",
+      "confirmed": "",
+      "note": "OpenFOAM v1912. Band 0.02 of the lid speed, a judgement: the first comparison differed by up to 0.005.",
+      "steps": []
+    },
+    {
+      "tier": 5,
+      "case": "Compared with 0.2.13",
+      "quantity": "Values unchanged since the last release, of those compared",
+      "reference": 277.0,
+      "result": 277.0,
+      "error": 0.0,
+      "tolerance": 277.0,
+      "absolute": true,
+      "pass": true,
+      "source": "Datum Flow 0.2.13",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
@@ -4719,10 +4854,11 @@
     "Streamline stabilisation (SUPG) is checked on a convected temperature with an exact answer and on exact flows (Poiseuille, Kovasznay). Not checked separately: its use with fluids whose viscosity varies (the strong residual then takes the local viscosity times the Laplacian), on curved elements (the Laplacian from the corners), and in time.",
     "Heat through solid parts (0.2.6) is checked on layers of solid and still fluid (exact), a cavity with a conducting wall (Kaminski & Prakash 1986) and a counterflow exchanger with a low-conductivity wall (Quintero & Vera 2017, κ_w = 2). Not counted: the same exchanger with a highly conducting wall (κ_w = 50), where Datum Flow gives 0.5931 against 0.5853 (ξ_L = 1/2) and 0.9329 against 0.9307 (ξ_L = 2), unchanged by a finer mesh or a higher Péclet number. The table row (insulated wall ends, Δ_w = 10⁻²) and every definition were confirmed in the original by the user's research (2026-12-28), so it is not a mix-up of rows; curiously, Datum Flow's values lie within 0.3 % of the paper's thinner-wall row (Δ_w = 10⁻³: 0.5915, 0.9327). The cause is not known yet. Solids are not checked in time, nor in round models.",
     "SU2 as an outside solver (0.2.13): its case writer, the reading of its files and the mapping of its answer onto Datum Flow's mesh are unit-tested (with a stand-in program where SU2 is absent); the comparison of its answers with Datum Flow's (the cylinder 2D-1 and the cavity at Re 1000, on the same mesh) runs only where SU2 is installed, which the release build is not, and its bands are judgements set after one comparison. Only steady 2D laminar flow without heat is given to SU2; it was tested with SU2 8.3.0 on Linux only.",
+    "OpenFOAM as an outside solver (0.2.14): its case writer (the polyMesh and the dictionaries), the reading of its log and fields, and the fit of its cell values at Datum Flow's nodes are unit-tested (with a stand-in install where OpenFOAM is absent); the comparison of its answers with Datum Flow's (the cylinder 2D-1 and the cavity at Re 1000, on the same mesh) runs only where OpenFOAM is installed, which the release build is not, and its bands are judgements set after one comparison. Only steady 2D laminar flow without heat is given to OpenFOAM; it was tested with OpenFOAM v1912 (Ubuntu's package) on Linux only, whose forces function object fails at start-up, so OpenFOAM's own wall forces were not compared. Releases with foamRun, and OpenFOAM through WSL on Windows, are untested. The cylinder's lift is not compared: OpenFOAM's cells on the example's mesh give 0.027 against 0.0106.",
     "The Reynolds and Rayleigh limits of the turbulence warning are rules of thumb, not verified transition points.",
     "The iterative linear solver (0.2.9) is checked by giving the direct solver's answers on the cavity at Re 100, the heated cavity at Ra 10⁴ and the cylinder benchmark 2D-1, and by its iterations on the cavity at Re 100 and 400 as the mesh is halved. Not checked: Reynolds numbers above 400 (at Re 1000 its Newton systems did not converge in 2000 iterations and the direct solver solved them), round models, solid parts, streamline stabilisation and time-dependent flow beyond unit tests. From 0.2.10 the cylinder benchmark 2D-1 is solved on a mesh of about a million unknowns with it; no model that large is compared with the direct solver, whose factors would not fit in memory. There the drag is within 3 × 10⁻⁷ of the reference, but the lift stays 3 × 10⁻⁵ above it at 0.67 and at 0.97 million unknowns, not falling with the mesh; why is not known. Its iteration counts are not compared with published ones (those are for other elements and settings).",
     "Work on several threads (0.2.10): the assembly is checked to give the serial residual and Jacobian to the last bit, and the iterative solve the same answer on 1, 2 and 4 threads. The direct solver's own parallel work gives the same answer only to round-off (checked to 10⁻¹² on the cavity). The times on 1, 2 and 4 threads are recorded, not judged: they depend on the computer."
   ],
-  "seconds": 2836.0,
+  "seconds": 2219.0,
   "machine": "4 threads, linux x86_64"
 }
