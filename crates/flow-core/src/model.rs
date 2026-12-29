@@ -627,11 +627,62 @@ pub struct SolverSettings {
     /// while 0. The answer does not depend on it.
     #[serde(skip_serializing_if = "is_zero_u32")]
     pub threads: u32,
+    /// Which program solves the model (0.2.13): Datum Flow's own solver, or SU2 run as a separate
+    /// program the person installs. Left out of the file while it is Datum Flow's own, so earlier
+    /// files and their stored results read as they were.
+    #[serde(skip_serializing_if = "External::is_own")]
+    pub external: External,
+    /// How SU2 is run (0.2.13); left out of the file while default.
+    #[serde(skip_serializing_if = "Su2Settings::is_default")]
+    pub su2: Su2Settings,
 }
 fn is_zero_u32(v: &u32) -> bool { *v == 0 }
+
+/// The program that solves the model (0.2.13).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum External {
+    /// Datum Flow's own finite-element solver.
+    #[default]
+    Own,
+    /// SU2 (su2code.github.io), an open-source finite-volume solver the person installs; Datum
+    /// Flow writes its case, runs it as a separate program and reads its answer back.
+    Su2,
+}
+impl External {
+    pub fn is_own(&self) -> bool { *self == External::Own }
+}
+
+/// How SU2 is run (0.2.13): its pseudo-time iterations towards the steady flow.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Su2Settings {
+    /// Most iterations.
+    pub iterations: u32,
+    /// Converged when every residual has fallen by this many powers of ten.
+    pub orders: f64,
+    /// The pseudo-time step, as a CFL number.
+    pub cfl: f64,
+    /// Longest run before SU2 is stopped (s).
+    pub limit: f64,
+}
+impl Default for Su2Settings {
+    fn default() -> Self { Su2Settings { iterations: 20_000, orders: 8.0, cfl: 1000.0, limit: 1800.0 } }
+}
+impl Su2Settings {
+    pub fn is_default(&self) -> bool { *self == Su2Settings::default() }
+    pub fn problem(&self) -> Option<&'static str> {
+        if !(self.orders.is_finite() && self.cfl.is_finite() && self.limit.is_finite()) { return Some("Every SU2 setting must be a number."); }
+        if self.iterations == 0 || self.iterations > 1_000_000 { return Some("SU2's iterations must be from 1 to 1 000 000."); }
+        if !(1.0..=14.0).contains(&self.orders) { return Some("SU2's residual drop must be from 1 to 14 powers of ten."); }
+        if !(self.cfl > 0.0 && self.cfl <= 1e7) { return Some("SU2's CFL number must be above 0 and at most 10 000 000."); }
+        if !(1.0..=604_800.0).contains(&self.limit) { return Some("SU2's time limit must be from 1 s to a week."); }
+        None
+    }
+}
 impl Default for SolverSettings {
     fn default() -> Self {
-        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false, time: TimeSettings::default(), supg: false, linear: Linear::Auto, threads: 0 }
+        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false, time: TimeSettings::default(), supg: false, linear: Linear::Auto, threads: 0, external: External::Own, su2: Su2Settings::default() }
     }
 }
 
@@ -1152,6 +1203,10 @@ impl Model {
         }
         fix(&mut s.tol, 1e-14, 1e-1, 1e-8, "The convergence tolerance", &mut notes);
         fix(&mut s.grad_div, 0.0, 1e9, 0.0, "The grad-div weight", &mut notes);
+        if s.su2.problem().is_some() {
+            s.su2 = Su2Settings::default();
+            notes.push("SU2's settings could not be used and were set back to their defaults.".into());
+        }
         if s.time.problem().is_some() {
             s.time = TimeSettings { on: s.time.on, ..TimeSettings::default() };
             notes.push("The time settings could not be used and were set back to their defaults.".into());

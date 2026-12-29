@@ -43,11 +43,15 @@ struct Options {
     keep_results: bool,
     /// Where Gmsh is (0.2.11; a program the person installs): empty to look on the PATH.
     gmsh: String,
+    /// Where SU2's SU2_CFD is (0.2.13; a program the person installs): empty to look on the PATH.
+    su2: String,
+    /// A folder to keep SU2's case and answer files in (0.2.13): empty for a temporary folder, removed after the run.
+    su2_folder: String,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { autosave: 5, beta: false, theme: "auto".into(), open_last: false, units: "SI".into(), snap: true, grid: true, map: "viridis".into(), paper: "A4".into(), landscape: true, company: String::new(), keep_results: true, gmsh: String::new() }
+        Self { autosave: 5, beta: false, theme: "auto".into(), open_last: false, units: "SI".into(), snap: true, grid: true, map: "viridis".into(), paper: "A4".into(), landscape: true, company: String::new(), keep_results: true, gmsh: String::new(), su2: String::new(), su2_folder: String::new() }
     }
 }
 
@@ -75,6 +79,7 @@ struct App {
 impl App {
     fn new(opts: Options) -> App {
         let mut a = App { doc: Doc::new(Model::default()), path: None, saved: None, notes: vec![], opts, engine: Engine::default(), stop: None, sketch: None, sweep: None, frames_to: None };
+        a.engine.su2 = su2_paths(&a.opts);
         a.load(Model::default(), None, vec![]);
         a
     }
@@ -339,7 +344,7 @@ fn clear_mesh3(st: State<St>) {
 #[tauri::command]
 fn check(st: State<St>) -> Vec<flow_mesh::Issue> {
     let a = st.lock();
-    if a.engine.revision == a.doc.revision { a.engine.check(&a.doc.m) } else { flow_mesh::check(&a.doc.m, None) }
+    a.engine.check_at(&a.doc.m, a.doc.revision)
 }
 
 #[derive(Clone, Serialize)]
@@ -592,6 +597,7 @@ async fn export_text(st: State<'_, St>, what: String, index: Option<usize>) -> R
     guard(|| match what.as_str() {
         "vtu" => a.engine.vtu(&a.doc.m),
         "msh" => a.engine.msh(&a.doc.m),
+        "su2_log" => a.engine.su2_log().map(str::to_string).ok_or_else(|| "SU2 has not run yet: solve with SU2 first.".into()),
         "probes" => a.engine.probes_csv(&a.doc.m),
         "line" => a.engine.line_csv(&a.doc.m, index.unwrap_or(0)),
         "sweep" => a.sweep.as_ref().map(flow_cli::sweep::csv).ok_or_else(|| "Run a sweep first.".into()),
@@ -791,8 +797,34 @@ fn set_options(app: AppHandle, st: State<St>, opts: Options) -> Out {
         let _ = write_safely(&f, serde_json::to_string(&opts).unwrap_or_default().as_bytes());
     }
     let mut a = st.lock();
+    a.engine.su2 = su2_paths(&opts);
     a.opts = opts;
     out(&a)
+}
+
+fn su2_paths(o: &Options) -> flow_cli::engine::Su2Paths {
+    flow_cli::engine::Su2Paths { exe: o.su2.clone(), folder: o.su2_folder.clone() }
+}
+
+/// File › Options › SU2: whether SU2 is found where the options say (or on the PATH), and its version.
+#[tauri::command]
+async fn su2_info(path: String) -> R<String> {
+    guard(|| flow_external::su2::locate(&path).map(|p| format!("SU2 {} at {}", p.version, p.exe.display())))
+}
+
+/// Solve › Write SU2 Case: the model's SU2 case written into a folder the person chooses (or
+/// `folder`), without running SU2. Returns the folder, None when cancelled.
+#[tauri::command]
+async fn su2_export(app: AppHandle, st: State<'_, St>, folder: Option<String>) -> R<Option<String>> {
+    let files = {
+        let mut a = st.lock();
+        let (m, rev) = (a.doc.m.clone(), a.doc.revision);
+        guard(|| a.engine.su2_case(&m, rev))?
+    };
+    let Some(dir) = folder.map(PathBuf::from).or_else(|| app.dialog().file().blocking_pick_folder().and_then(|f| f.into_path().ok())) else { return Ok(None) };
+    let case = flow_external::su2::Case { files, markers: vec![] };
+    flow_external::su2::write(&dir, &case)?;
+    Ok(Some(dir.display().to_string()))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -970,7 +1002,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, mesh3, mesh3_view, import_mesh, clear_mesh3, check, solve_start, solve_stop, targets, sweep_start, sweep_table, adapt_start, summary, field, field3, probes3, field_ranges,
+            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, mesh3, mesh3_view, import_mesh, clear_mesh3, check, solve_start, solve_stop, su2_info, su2_export, targets, sweep_start, sweep_table, adapt_start, summary, field, field3, probes3, field_ranges,
             paths, across, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update, guide, show_frame, frames_target, save_frame
         ])
         .run(tauri::generate_context!())

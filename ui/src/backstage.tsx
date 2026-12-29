@@ -9,6 +9,7 @@ import { C, cmd, GH } from "./cmds";
 import * as H from "./help";
 import { Icon, Text, Pick, Check } from "./ui";
 import { Help } from "./help";
+import { findSu2, su2Found } from "./su2";
 import { listen, invoke, Out } from "./api";
 
 type Info = { current: string; latest: string | null; beta: boolean; available: boolean; notes: string; published: string; url: string | null; sums: string | null; size: number; page: string };
@@ -143,6 +144,9 @@ const OptionsPage = () => {
         <Opt l="When Datum Flow starts" hint="Open the File page, or reopen the model you used last."><Pick value={o().openLast ? "last" : "home"} set={v => put("openLast", v === "last")} options={[["home", "Show the File page"], ["last", "Reopen the last model"]]} /></Opt>
         <Opt l="Keep results in the file" hint="Save the mesh and the solution with the model, so it opens solved. The file grows (about 1 MB for 25 000 unknowns)."><Pick value={o().keepResults ? "yes" : "no"} set={v => put("keepResults", v === "yes")} options={[["yes", "Yes: open models solved"], ["no", "No: keep files small"]]} /></Opt>
         <Opt l="Gmsh" hint="Where Gmsh is (gmsh.exe on Windows), for 3D meshes made by it (Mesh › 3D settings › Mesher). Empty: it is looked for on the PATH. Gmsh is a free mesher you install yourself (gmsh.info); Datum Flow runs it as a separate program and never includes it."><Text value={o().gmsh ?? ""} placeholder="on the PATH" set={v => put("gmsh", v.trim())} /></Opt>
+        <Opt l="SU2" hint="Where SU2's solver is (SU2_CFD.exe on Windows, or its folder), for Solve › Solver › SU2. Empty: DATUM_SU2, then the PATH. SU2 is a free flow solver you install yourself (su2code.github.io); Datum Flow runs it as a separate program and never includes it."><span class="inline"><Text value={o().su2 ?? ""} placeholder="on the PATH" set={v => put("su2", v.trim())} /><button class="btn sm" data-su2="find" onClick={() => findSu2(o().su2 ?? "")}>Find</button></span>
+          <Show when={su2Found()}>{f => <small class="su2found" classList={{ ok: f().ok, bad: !f().ok }} data-su2="found">{f().text}</small>}</Show></Opt>
+        <Opt l="SU2's files" hint="A folder to keep the case SU2 is given and the files it writes (mesh.su2, case.cfg, inlet.dat, restart_flow.csv, history.csv). Empty: a temporary folder, removed after each run."><Text value={o().su2Folder ?? ""} placeholder="a temporary folder" set={v => put("su2Folder", v.trim())} /></Opt>
         <Opt l="Recovery copy every" hint="A copy is kept while you work, so a crash or power cut loses little. 0 turns it off."><span class="inline"><input type="number" min="0" style={{ width: "70px" }} value={o().autosave} onChange={e => put("autosave", Math.max(0, Math.round(+e.currentTarget.value || 0)))} /> minutes</span></Opt>
       </Sec>
       <Sec t="New models" about="Defaults given to every new model. Each model keeps its own settings afterwards.">

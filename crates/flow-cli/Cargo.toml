@@ -23,4 +23,5 @@ flow-sketch.workspace = true
 flow-mesh.workspace = true
 flow-solve.workspace = true
 flow-post.workspace = true
+flow-external.workspace = true
 flow-verify.workspace = true

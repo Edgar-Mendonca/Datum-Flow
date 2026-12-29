@@ -17,6 +17,7 @@ flow-sketch.workspace = true
 flow-mesh.workspace = true
 flow-post.workspace = true
 flow-verify.workspace = true
+flow-external.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

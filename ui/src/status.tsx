@@ -6,7 +6,7 @@ import { num } from "./api";
 import { out, M, call, fmt, setSel, setTab } from "./store";
 import { Icon } from "./ui";
 import { Help } from "./help";
-import { issues, summary, running, rows, times, inTime, probeData, frame, setView as setViewModel } from "./sim";
+import { issues, iterations, summary, running, rows, times, inTime, probeData, frame, setView as setViewModel } from "./sim";
 import type { ValueRow } from "./sim";
 import { openView } from "./side";
 
@@ -55,8 +55,10 @@ export const StatusBadges = () => {
     if (!out()!.has_results || !s) return ["none", "Not solved", "Solve › Solve meshes and solves", go];
     // In time: the time reached (a march that stopped early is not "converged").
     if (s.t != null) return s.converged ? ["ok", `t = ${fmt("time", s.t, 3)}`, s.message, go] : ["warn", `Stopped at t = ${fmt("time", s.t, 3)}`, s.message, go];
-    if (s.converged) return ["ok", `Converged in ${s.history.length - 1}`, s.message, go];
-    return s.stopped ? ["warn", "Stopped", s.message, go] : ["bad", "Did not converge", s.message, go];
+    // Solved by SU2 (0.2.13): said on the badge, so its answer is never taken for Datum Flow's own.
+    const by = s.solver ? `${s.solver} · ` : "";
+    if (s.converged) return ["ok", `${by}Converged in ${iterations(s)}`, s.message, go];
+    return s.stopped ? ["warn", `${by}Stopped`, s.message, go] : ["bad", `${by}Did not converge`, s.message, go];
   };
   const bal = (): Badge => {
     const go = () => openView("values"), b = balance();
@@ -84,7 +86,7 @@ export const ResultsTree = () => {
   return <div class="tlist rtree">
     <Show when={out()?.has_results && s()} fallback={<div class="rtempty"><Icon n="contour" size={22} /><b>No results yet</b><span>Solve the model: what it found is listed here, each field with its range.</span></div>}>
       <Show when={s()!.t == null} fallback={<Row icon="clock" label={s()!.converged ? `At t = ${fmt("time", s()!.t!, 4)}` : `Stopped at t = ${fmt("time", s()!.t!, 4)}`} note={`${(s()!.times ?? []).length} steps · ${num(s()!.stats.seconds, 2)} s`} head title={s()!.message} run={() => openView("solve")} />}>
-        <Row icon="solve" label={s()!.converged ? "Converged" : s()!.stopped ? "Stopped" : "Did not converge"} note={`${s()!.history.length - 1} it. · ${num(s()!.stats.seconds, 2)} s`} head title={s()!.message} run={() => openView("solve")} />
+        <Row icon="solve" label={`${s()!.converged ? "Converged" : s()!.stopped ? "Stopped" : "Did not converge"}${s()!.solver ? ` (${s()!.solver})` : ""}`} note={`${iterations(s()!)} it. · ${num(s()!.stats.seconds, 2)} s`} head title={s()!.message} run={() => openView("solve")} />
       </Show>
       <div class="rtmsg">{s()!.message}</div>
       <Row icon="contour" label="Fields" head />

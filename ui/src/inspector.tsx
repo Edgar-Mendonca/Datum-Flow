@@ -1,7 +1,7 @@
 // The inspector: the values of whatever is selected in the tree or the view. Every change is one
 // edit sent to the engine (`act`); the window never works a result out itself.
 import { For, Show, Switch, Match, JSX, createSignal, createMemo } from "solid-js";
-import { Geom, Pt, Shape, Boundary, Solid, MATERIALS, Fluid, MeshSettings, SolverSettings, TimeSettings, TIME_DEFAULT, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, Layers, Adapt, AdaptCycle, Out, num, invoke, listen } from "./api";
+import { Geom, Pt, Shape, Boundary, Solid, MATERIALS, Fluid, MeshSettings, SolverSettings, TimeSettings, TIME_DEFAULT, Su2Settings, SU2_DEFAULT, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, Layers, Adapt, AdaptCycle, Out, num, invoke, listen } from "./api";
 import { out, M, sel, setSel, act, fmt, toU, fromU, ulabel, toast, setTool, tool, pickFor, setPickFor, boundaryOf, shapeOf, edgeInfo, KIND_NAME, sameEdge, snapOn, setSnapOn, opts, saveOpts, setupOpen, setRunning, setOut, say } from "./store";
 import { Icon, Num, Pick, Check, Text, Seg, askText, Dialog, Row } from "./ui";
 import type { FieldFormula } from "./api";
@@ -12,6 +12,7 @@ import { edgeCount } from "./canvas";
 import { running, summary, arrowCount, setArrowCount, reloadSolved } from "./sim";
 import { MeshQuality, linePlot, askRange } from "./simui";
 import { ThreePanel, Mesh3Quality } from "./view3d";
+import { bySu2, setExternal, writeSu2Case, saveSu2Log } from "./su2";
 /** The kind of unit of each field, for showing a range set by hand. */
 const FKIND: Record<string, string> = { speed: "speed", u: "speed", v: "speed", pressure: "pressure", temperature: "temp", vorticity: "vorticity", stream: "stream" };
 /** The kind of unit of a field, the formulas' included. */
@@ -442,7 +443,19 @@ const runAdapt = async () => {
 const SolverCard = () => {
   const s = () => M().solver, put = (x: Partial<SolverSettings>) => act({ op: "set_solver", solver: { ...s(), ...x } });
   const tm = () => s().time ?? TIME_DEFAULT, putT = (x: Partial<TimeSettings>) => put({ time: { ...tm(), ...x } });
+  const su = () => s().su2 ?? SU2_DEFAULT, putS = (x: Partial<Su2Settings>) => put({ su2: { ...su(), ...x } });
   return <>
+    <Sec t="Solved by" h="su2">
+      <F l="Solver" hint="Datum Flow's own finite-element solver, or SU2: a free finite-volume solver you install yourself, run as a separate program."><Seg value={s().external ?? "own"} set={v => setExternal(v as "own" | "su2")} options={[["own", "Datum Flow"], ["su2", "SU2"]]} /></F>
+      <Show when={bySu2()} fallback={<p class="muted">Datum Flow's own solver: Taylor–Hood finite elements, Newton's method. Choose SU2 to solve the same model with SU2 and compare.</p>}>
+        <Note>SU2 is a separate program you install (su2code.github.io); Datum Flow writes its case, runs it and reads its answer back onto this mesh. Steady 2D flow without heat. Where it is: File › Options › SU2.</Note>
+        <F l="Iterations" hint="The most pseudo-time iterations SU2 may take."><Num value={su().iterations} min={1} sig={7} set={v => putS({ iterations: Math.round(v) })} /></F>
+        <F l="Residual drop" hint="Converged when every residual (pressure, both velocities) has fallen by this many powers of ten from its largest."><Num value={su().orders} min={1} sig={3} set={v => putS({ orders: v })} /></F>
+        <F l="CFL number" hint="The size of SU2's pseudo-time steps. Larger converges in fewer iterations; lower it if the residuals grow."><Num value={su().cfl} min={1e-3} sig={4} set={v => putS({ cfl: v })} /></F>
+        <F l="Time limit" hint="SU2 is stopped if it runs longer; the answer it last wrote is then shown."><Num value={su().limit} kind="time" min={1} sig={5} set={v => putS({ limit: v })} /></F>
+        <div class="ibtns"><button class="btn sm" data-su2="case" onClick={writeSu2Case}>Write SU2 case…</button><button class="btn sm" data-su2="log" disabled={!summary()?.solver} onClick={saveSu2Log}>SU2 log…</button></div>
+      </Show>
+    </Sec>
     <Sec t="Time" h="time">
       <F l="Solve"><Seg value={tm().on ? "time" : "steady"} set={v => putT({ on: v === "time" })} options={[["steady", "Steady flow"], ["time", "In time, from rest"]]} /></F>
       <Show when={tm().on} fallback={<p class="muted">The flow that no longer changes. Choose In time to follow it from rest: a start-up, a flow that never settles, vortices shed behind a body.</p>}>
@@ -457,7 +470,7 @@ const SolverCard = () => {
         <F l="Most steps"><Num value={tm().max_steps} min={1} sig={7} set={v => putT({ max_steps: Math.round(v) })} /></F>
       </Show>
     </Sec>
-    <Sec t="Solver" h="solversettings" tools={<Show when={running()} fallback={<button class="btn sm pri" onClick={() => cmd("solve")}>{summary()?.stopped ? "Resume" : "Solve"}</button>}><button class="btn sm" onClick={() => cmd("stop")}>Stop</button></Show>}>
+    <Show when={!bySu2()}><Sec t="Solver" h="solversettings" tools={<Show when={running()} fallback={<button class="btn sm pri" onClick={() => cmd("solve")}>{summary()?.stopped ? "Resume" : "Solve"}</button>}><button class="btn sm" onClick={() => cmd("stop")}>Stop</button></Show>}>
       <F l="Iterations" hint="The most steps of one solve (each continuation step gets this many)."><Num value={s().max_iter} min={1} sig={5} set={v => put({ max_iter: Math.round(v) })} /></F>
       <F l="Tolerance" hint="Stop when the residual has fallen by this factor."><Num value={s().tol} min={1e-14} sig={3} set={v => put({ tol: v })} /></F>
       <F l="Picard steps" hint="Simple, robust steps before the fast (Newton) steps take over."><Num value={s().picard} min={0} sig={4} set={v => put({ picard: Math.round(v) })} /></F>
@@ -466,7 +479,7 @@ const SolverCard = () => {
       <F l="Stabilisation" hint="Streamline-upwind/Petrov–Galerkin (SUPG): keeps fast flows and sharp temperature fronts free of wiggles on coarser meshes. It leaves exact solutions exact. Plane models only."><Check label="Streamline (SUPG)" value={!!s().supg} set={v => put({ supg: v })} /></F>
       <F l="Linear solver" hint="How the equations of each step are solved. Automatic: directly up to 300 000 unknowns when it fits in memory, iteratively otherwise. Direct (sparse LU): exact, but its memory grows faster than the mesh. Iterative (GMRES): far less memory, slower where the direct one fits; best below Re of a few hundred."><Pick value={s().linear ?? "auto"} set={v => put({ linear: v as SolverSettings["linear"] })} options={[["auto", "Automatic"], ["direct", "Direct (sparse LU)"], ["iterative", "Iterative (GMRES)"]]} /></F>
       <F l="Threads" hint="How many of the computer's cores assemble and solve the equations; 0 uses them all. The answer is the same on any number."><Num value={s().threads ?? 0} min={0} sig={4} set={v => put({ threads: Math.round(v) })} /></F>
-    </Sec>
+    </Sec></Show>
     <Sec t="Laminar flow only" h="numbers">
       <Show when={out()!.turbulent} fallback={<Note kind="ok">The Reynolds{M().physics.buoyancy ? " and Rayleigh numbers say" : " number says"} this flow should be laminar.</Note>}><Note kind="warn">{out()!.turbulent}</Note></Show>
       <F l="Anyway"><Check label="Solve even if probably turbulent" value={s().allow_turbulent} set={v => put({ allow_turbulent: v })} /></F>

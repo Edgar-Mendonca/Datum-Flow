@@ -1265,6 +1265,80 @@ const shots = path.join(__dirname, "shots");
   await hear();
   }
 
+  // ---------- 0.2.13: SU2 as an outside solver (a stand-in program: SU2 itself is not installed here)
+  {
+  const os = require("os");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "datum-flow-su2-ui-"));
+  const fake = path.join(tmp, "SU2_CFD");
+  fs.writeFileSync(fake, `#!/bin/sh\nexec node ${JSON.stringify(path.join(__dirname, "fake_su2.cjs"))} "$@"\n`, { mode: 0o755 });
+  await openExample("Channel flow");
+  // File › Options › SU2: not found is said plainly, with where to get it; found shows the version.
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  await p.click('.bs button:has-text("Options")'); await p.waitForSelector(".options");
+  const su2Field = ".opt:has(b:text-is('SU2')) input";
+  await p.fill(su2Field, "/no/such/SU2_CFD"); await p.keyboard.press("Tab"); await p.click('[data-su2="find"]'); await p.waitForSelector('[data-su2="found"]');
+  check("Options › SU2: a path where SU2 is not is said plainly", (await text('[data-su2="found"]')).includes("SU2 was not found at /no/such/SU2_CFD"), await text('[data-su2="found"]'));
+  await p.fill(su2Field, ""); await p.keyboard.press("Tab"); await p.click('[data-su2="find"]'); await p.waitForTimeout(400);
+  check("Options › SU2 empty and SU2 not on the PATH: says where to get it", (await text('[data-su2="found"]')).includes("su2code.github.io"), await text('[data-su2="found"]'));
+  await p.fill(su2Field, fake); await p.keyboard.press("Tab"); await p.click('[data-su2="find"]'); await p.waitForTimeout(400);
+  check("Options › SU2 finds the program and shows its version", (await text('[data-su2="found"]')).startsWith("SU2 9.9.0 at ") && await p.locator(".su2found.ok").count() === 1, await text('[data-su2="found"]'));
+  await shot("47-options-su2"); await hear();
+  await p.click(".osave .btn.pri"); await p.waitForTimeout(300);
+  await p.click(".bs .back"); await p.waitForTimeout(250);
+  // Solve › Solver › SU2.
+  await tab("Solve");
+  await p.click('.ribbon .grp:has(.cap:has-text("Solver")) .rb:has-text("SU2")'); await p.waitForTimeout(250);
+  check("Solve › Solver › SU2 sets the model to be solved by SU2", (await state()).m.solver.external === "su2");
+  check("the SU2 button is lit, Datum Flow's not", await p.locator('.ribbon .grp:has(.cap:has-text("Solver")) .rb.on:has-text("SU2")').count() === 1 && await p.locator('.ribbon .grp:has(.cap:has-text("Solver")) .rb.on:has-text("Datum Flow")').count() === 0);
+  await p.click('.ribbon .rb:has-text("Solver Settings")'); await p.waitForSelector(".ifield:has(label:text-is('CFL number'))", { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(300);
+  const ins = await p.evaluate(() => document.body.textContent);
+  check("the solver settings show SU2's own: iterations, residual drop, CFL number, time limit", ["Residual drop", "CFL number", "Time limit", "Write SU2 case"].every(w => ins.includes(w)) && !ins.includes("Picard steps"), ins.slice(0, 500));
+  await p.fill(".insp .ifield:has(label:text-is('CFL number')) input", "500"); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
+  check("SU2's CFL number typed is the model's", (await state()).m.solver.su2?.cfl === 500, JSON.stringify((await state()).m.solver.su2));
+  await shot("48-solver-su2"); await hear();
+  await p.click('.insp .isec:has(h3:has-text("Solved by")) .help'); await p.waitForTimeout(150);
+  const card = await text(".dlg");
+  check("the ? card of the solver choice explains SU2: a separate program you install, what it is given, what is refused", ["su2code.github.io", "separate program", "node by node", "refused by the checks"].every(w => card.includes(w)), card.slice(0, 300));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(100);
+  // What SU2 cannot be given is refused by the checks, saying why.
+  await ask("apply", { op: { op: "set_physics", physics: { ...(await state()).m.physics, heat: true } } });
+  const refused = (await ask("check")).ok;
+  check("with SU2, heat is refused by the checks with its reason", refused.some(i => i.level === "error" && i.text.includes("SU2 cannot be given this model: heat is on")), JSON.stringify(refused.map(i => i.text)));
+  await ask("undo");
+  // Solve: SU2 (the stand-in) runs, its residuals come in, its answer is read back and marked.
+  await run("Solve"); await solved(60000);
+  const s2 = (await ask("summary")).ok;
+  check("Solve runs SU2 and reads its answer back: converged, from SU2", s2?.converged && s2.solver === "SU2 9.9.0" && s2.history.length === 20 && s2.message.includes("Solved by SU2 9.9.0"), JSON.stringify(s2?.message));
+  check("the Solve badge says the results are SU2's", (await text('.stbar [data-badge="solve"]')).includes("SU2 9.9.0") && (await text('.stbar [data-badge="solve"]')).includes("Converged in 20"), await text('.stbar [data-badge="solve"]'));
+  check("SU2's residuals, as it printed them, are the solve's history", s2.history.every(r => r.kind === "SU2") && Math.abs(Math.log10(s2.history[19].continuity) + 0.45 * 19) < 1e-9, JSON.stringify(s2.history[19]));
+  await p.click('.side button:has-text("Values")'); await p.waitForFunction(() => document.querySelector(".pgview")?.textContent.includes("SU2's own forces"), null, { timeout: 15000 }).catch(() => {}); await p.waitForTimeout(200);
+  const vs = await p.evaluate(() => document.querySelector(".pgview")?.textContent ?? "");
+  check("the Values page says the results are SU2's and lists SU2's own forces as a cross-check", vs.includes("These are SU2 9.9.0's results") && vs.includes("SU2's own forces") && vs.includes("Plates: force x"), vs.slice(0, 600));
+  const vrows = (await ask("values")).ok;
+  const own = vrows.find(r => r.group === "SU2's own forces" && r.name === "Plates: force x");
+  check("SU2's own force is its coefficient times its reference force, times the depth", own && Math.abs(own.value - 0.125 * (await state()).m.physics.depth) < 1e-12, JSON.stringify(own));
+  await shot("49-values-su2"); await hear();
+  const ftext = (await ask("file_text", {})).ok;
+  check("the saved file says the results are from SU2", ftext.includes('"solver": "SU2 9.9.0"') && ftext.includes('"external": "su2"'), ftext.slice(ftext.indexOf('"summary"'), ftext.indexOf('"summary"') + 200));
+  // Write SU2 Case: the files, without running SU2.
+  const caseDir = path.join(tmp, "case");
+  await p.evaluate(d => { window.__su2Folder = d; }, caseDir);
+  await tab("Solve"); await p.click('.ribbon .rb:has-text("Write SU2 Case")'); await p.waitForTimeout(800);
+  check("Write SU2 Case writes the mesh, the configuration and the inlet's speeds into the folder", ["mesh.su2", "case.cfg", "inlet.dat"].every(f => fs.existsSync(path.join(caseDir, f))) && fs.readFileSync(path.join(caseDir, "case.cfg"), "utf8").includes("CFL_NUMBER= 500.0") && (await toastText()).includes("SU2 case written to"), await toastText());
+  await p.click('.ribbon .rb:has-text("SU2 Log")'); await p.waitForTimeout(400);
+  const log = (await calls("save_file")).pop();
+  check("SU2 Log saves what SU2 printed", log?.name.endsWith("SU2 log.txt") && log.data.includes("All convergence criteria satisfied"), JSON.stringify(log?.name));
+  // Back to Datum Flow: the results are dropped (they were SU2's) and the badge no longer says SU2.
+  await p.click('.ribbon .grp:has(.cap:has-text("Solver")) .rb:has-text("Datum Flow")'); await p.waitForTimeout(300);
+  check("choosing Datum Flow again drops SU2's results", (await state()).m.solver.external !== "su2" && !(await state()).has_results && !(await text('.stbar [data-badge="solve"]')).includes("SU2"), await text('.stbar [data-badge="solve"]'));
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+  await ask("su2_paths", { exe: "", folder: "" });
+  const nf = (await ask("check")).ok;
+  check("with SU2 chosen but not found, the checks say so before solving", nf.some(i => i.level === "error" && i.text.includes("SU2 was not found")), JSON.stringify(nf.map(i => i.text)));
+  await hear();
+  fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
   // ---------- public words
   const all = spoken.join("\n");
   check("the window names no commercial product", named(all).length === 0, named(all).join(", "));

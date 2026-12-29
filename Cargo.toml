@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/flow-core", "crates/flow-mesh", "crates/flow-solve", "crates/flow-post", "crates/flow-verify", "crates/flow-cli", "crates/flow-sketch", "src-tauri"]
+members = ["crates/flow-core", "crates/flow-mesh", "crates/flow-solve", "crates/flow-post", "crates/flow-verify", "crates/flow-external", "crates/flow-cli", "crates/flow-sketch", "src-tauri"]
 
 [workspace.package]
 version = "0.2.12"
@@ -18,6 +18,7 @@ flow-mesh = { path = "crates/flow-mesh" }
 flow-solve = { path = "crates/flow-solve" }
 flow-post = { path = "crates/flow-post" }
 flow-verify = { path = "crates/flow-verify" }
+flow-external = { path = "crates/flow-external" }
 flow-cli = { path = "crates/flow-cli" }
 
 [profile.release]

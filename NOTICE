@@ -20,9 +20,14 @@ Code from Datum Mesh (MIT, Edgar Mendonca), copied into Flow's own crates (0.2.1
 - The 3D mesh quality measures, the readers of .msh and .inp mesh files, and the cutting of
   prisms into tetrahedra, in crates/flow-mesh/src/three/, from Datum Mesh.
 
-External program (never included, never linked)
+External programs (never included, never linked)
 - Gmsh (GPL, https://gmsh.info): an optional mesher the person installs. Datum Flow writes a
   script for it, runs it as a separate program and reads the mesh file it writes.
+- SU2 (LGPL-2.1, https://su2code.github.io): an optional flow solver the person installs
+  (0.2.13). Datum Flow writes its input files (a mesh in SU2's .su2 text format, a configuration
+  file, an inlet profile), runs SU2_CFD as a separate program and reads the text files it writes
+  (its restart file and history, as CSV). No SU2 code is linked, bundled in the installer or
+  copied into this repository.
 
 Desktop shell (Rust crates)
 - Tauri 2 and tauri-plugin-dialog (MIT OR Apache-2.0, https://tauri.app).

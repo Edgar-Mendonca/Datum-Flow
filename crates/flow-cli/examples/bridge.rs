@@ -106,7 +106,17 @@ fn bridge() {
             // The tests hand over the file's text instead of a path on disk.
             "import_mesh" => eng.import_mesh(&doc.m, args["path"].as_str().unwrap_or("mesh.msh"), args["text"].as_str().ok_or("No file was given.")?, args["scale"].as_f64().unwrap_or(1.0)).map(|v| json!(v)),
             "clear_mesh3" => { eng.clear_mesh3(); Ok(Value::Null) }
-            "check" => Ok(json!(if eng.revision == doc.revision { eng.check(&doc.m) } else { flow_mesh::check(&doc.m, None) })),
+            // The shell's options for SU2 (0.2.13): where it is, and the folder for its files.
+            "su2_paths" => { eng.su2 = flow_cli::engine::Su2Paths { exe: args["exe"].as_str().unwrap_or("").into(), folder: args["folder"].as_str().unwrap_or("").into() }; Ok(Value::Null) }
+            "su2_info" => flow_external::su2::locate(args["path"].as_str().unwrap_or("")).map(|p| json!(format!("SU2 {} at {}", p.version, p.exe.display()))),
+            // The tests name the folder instead of picking one.
+            "su2_export" => {
+                let files = eng.su2_case(&doc.m, doc.revision)?;
+                let dir = std::path::PathBuf::from(args["folder"].as_str().ok_or("No folder was given.")?);
+                flow_external::su2::write(&dir, &flow_external::su2::Case { files, markers: vec![] })?;
+                Ok(json!(dir.display().to_string()))
+            }
+            "check" => Ok(json!(eng.check_at(&doc.m, doc.revision))),
             // The window's worker thread and its events, in one answer: every iteration, then the end.
             "solve" => {
                 let stop_after = args["stop_after"].as_u64().unwrap_or(u64::MAX);
@@ -156,6 +166,7 @@ fn bridge() {
             "export_text" => match args["what"].as_str().unwrap_or("") {
                 "vtu" => eng.vtu(&doc.m),
                 "msh" => eng.msh(&doc.m),
+                "su2_log" => eng.su2_log().map(str::to_string).ok_or_else(|| "SU2 has not run yet: solve with SU2 first.".to_string()),
                 "sweep" => table.as_ref().map(flow_cli::sweep::csv).ok_or_else(|| "Run a sweep first.".to_string()),
                 "probes" => eng.probes_csv(&doc.m),
                 "line" => eng.line_csv(&doc.m, args["index"].as_u64().unwrap_or(0) as usize),

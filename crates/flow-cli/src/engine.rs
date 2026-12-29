@@ -85,6 +85,11 @@ pub struct Summary {
     pub frames: Vec<f64>,
     /// In time with heat: the heat the fluid holds after every step (J), for the rate it stores heat.
     pub stored: Vec<f64>,
+    /// The program that solved it (0.2.13): empty for Datum Flow's own solver, else e.g. "SU2 8.3.0".
+    pub solver: String,
+    /// SU2's own force on each wall (boundary id; N: x, y), from its history: a cross-check of
+    /// the forces worked out from its answer.
+    pub su2_forces: Vec<(u32, [f64; 2])>,
 }
 
 /// A moment of a march kept for playing it back: the unknowns and the residual (whose values at
@@ -120,6 +125,25 @@ pub struct Ran {
     pub t: Option<f64>,
     pub frames: Vec<Frame>,
     pub stored: Vec<f64>,
+    /// Solved by SU2 (0.2.13).
+    pub su2: Option<Su2Ran>,
+}
+
+/// What a run of SU2 adds to its answer (0.2.13).
+pub struct Su2Ran {
+    pub version: String,
+    /// Its own force on each wall (boundary id; N: x, y).
+    pub forces: Vec<(u32, [f64; 2])>,
+    /// What it printed.
+    pub log: String,
+}
+
+/// Where SU2 is and where its files go (0.2.13), from the options: empty for the PATH and a
+/// temporary folder.
+#[derive(Clone, Debug, Default)]
+pub struct Su2Paths {
+    pub exe: String,
+    pub folder: String,
 }
 
 struct Results {
@@ -147,6 +171,10 @@ pub struct Engine {
     pub space: Option<crate::three::Held>,
     /// The results of a 3D solve (0.2.12), on the 3D mesh held.
     res3: Option<crate::three::Results3>,
+    /// Where SU2 is (0.2.13): kept through every edit.
+    pub su2: Su2Paths,
+    /// What SU2 printed on its last run, for saving.
+    su2_log: Option<String>,
 }
 
 /// A solve, ready to run away from the document (on a worker thread): it owns copies of what it needs.
@@ -160,6 +188,8 @@ pub struct Job {
     t_start: Option<f64>,
     /// A 3D solve (0.2.12): the 2D mesh and setup above are then empty.
     space: Option<crate::three::Job3>,
+    /// Solved by SU2 (0.2.13): the program, and the folder for its files (None: a temporary one).
+    su2: Option<(flow_external::su2::Program, Option<std::path::PathBuf>)>,
 }
 
 impl Job {
@@ -170,6 +200,15 @@ impl Job {
     pub fn run(&self, on: &mut dyn FnMut(&Progress) -> bool) -> R<Ran> {
         if let Some(j) = &self.space {
             return self.run3(j, on);
+        }
+        if let Some((prog, folder)) = &self.su2 {
+            let a = flow_external::su2::solve(&self.model, &self.mesh, &self.setup, prog, folder.as_deref(), &mut |r| on(&Progress { row: *r, monitors: vec![], time: None, inner: false }))?;
+            // The monitors are known at SU2's answer only: one value each, at its last iteration.
+            let loc = Locator::new(&self.mesh);
+            let v = Values::new(&self.model, &self.mesh, &a.solved.state, &a.solved.residual, a.solved.dofs);
+            let last: Vec<f64> = self.model.monitors.iter().map(|m| monitor(&v, &loc, &m.kind).0).collect();
+            let monitors = if a.solved.history.is_empty() { vec![] } else { vec![last] };
+            return Ok(Ran { solved: a.solved, monitors, times: vec![], t: None, frames: vec![], stored: vec![], three: None, su2: Some(Su2Ran { version: a.version, forces: a.forces, log: a.log }) });
         }
         let loc = Locator::new(&self.mesh);
         let mut history = vec![];
@@ -234,14 +273,14 @@ impl Job {
             };
             let mut solved = marched.solved;
             solved.history = rows;
-            return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t), frames, stored, three: None });
+            return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t), frames, stored, three: None, su2: None });
         }
         let solved = solve(&self.mesh, &self.setup, &self.model.solver, self.start.as_ref(), &mut Auto::new(self.model.solver.linear), &mut |s: &Step| {
             let monitors = monitors_at(s.x, s.residual, s.dofs);
             history.push(monitors.clone());
             on(&Progress { row: s.row, monitors, time: None, inner: false })
         })?;
-        Ok(Ran { solved, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![], three: None })
+        Ok(Ran { solved, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![], three: None, su2: None })
     }
 }
 
@@ -261,7 +300,7 @@ impl Job {
         })?;
         // The 2D part of the answer is empty; the history, message and stats are the 3D solve's.
         let plain = Solved { state: State::default(), x: vec![], residual: vec![], dofs: Dofs { nn: 0, nv: 0, heat: false }, converged: solved.converged, stopped: solved.stopped, history: solved.history.clone(), message: solved.message.clone(), stats: solved.stats.clone() };
-        Ok(Ran { solved: plain, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![], three: Some(solved) })
+        Ok(Ran { solved: plain, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![], three: Some(solved), su2: None })
     }
 }
 
@@ -270,12 +309,36 @@ impl Engine {
     /// drawing it was made from is the same, or always when it was read from a file).
     pub fn invalidate(&mut self) {
         let keep = self.space.take();
+        let su2 = std::mem::take(&mut self.su2);
         *self = Engine::default();
         self.space = keep;
+        self.su2 = su2;
     }
-    /// Drop everything (a new or opened model).
+    /// Drop everything (a new or opened model); where SU2 is stays known.
     pub fn forget(&mut self) {
+        let su2 = std::mem::take(&mut self.su2);
         *self = Engine::default();
+        self.su2 = su2;
+    }
+    /// What SU2 printed on its last run (0.2.13).
+    pub fn su2_log(&self) -> Option<&str> {
+        self.su2_log.as_deref()
+    }
+    /// The SU2 case of the model, its files by name, to write into a folder without running SU2
+    /// (0.2.13): on the mesh held for this revision, made if needed.
+    pub fn su2_case(&mut self, m: &Model, revision: u64) -> R<Vec<(String, String)>> {
+        if let Some(e) = flow_external::su2::check(m).into_iter().find(|i| i.level == "error") {
+            return Err(format!("{} {}", e.text, e.fix));
+        }
+        if self.mesh.is_none() || self.revision != revision {
+            self.mesh(m, revision)?;
+        }
+        let mesh = self.mesh.as_ref().expect("meshed above").0.clone();
+        if let Some(e) = check(m, Some(&mesh)).into_iter().find(|i| i.level == "error") {
+            return Err(format!("{} {}", e.text, e.fix));
+        }
+        let setup = Setup::from_model(m, &mesh)?;
+        Ok(flow_external::su2::case::case(m, &mesh, &setup)?.files)
     }
     /// Make the model's 3D mesh (`gmsh`: Gmsh's path from the options, or empty).
     pub fn mesh3(&mut self, m: &Model, gmsh: &str) -> R<crate::three::Mesh3View> {
@@ -353,9 +416,28 @@ impl Engine {
                     i.text = "Ready to solve.".into();
                 }
             }
-            return out;
+            return self.with_su2(m, out);
         }
-        check(m, self.mesh_ref())
+        self.with_su2(m, check(m, self.mesh_ref()))
+    }
+    /// The checks for the model at `revision`: against the mesh when it belongs to that revision,
+    /// else the model's alone.
+    pub fn check_at(&self, m: &Model, revision: u64) -> Vec<Issue> {
+        if self.revision == revision { self.check(m) } else { self.with_su2(m, check(m, None)) }
+    }
+    /// Solved by SU2 (0.2.13): what it cannot be given, and whether it is there.
+    fn with_su2(&self, m: &Model, mut out: Vec<Issue>) -> Vec<Issue> {
+        if m.solver.external == External::Su2 {
+            let mut more = flow_external::su2::check(m);
+            if let Err(e) = flow_external::su2::find(&self.su2.exe) {
+                more.insert(0, Issue { level: "error", text: e, fix: "Install SU2, or choose Datum Flow's own solver (Solve › Solver).".into(), boundary: 0 });
+            }
+            if more.iter().any(|i| i.level == "error") {
+                out.retain(|i| i.level != "ok");
+            }
+            out.extend(more);
+        }
+        out
     }
 
     /// Get a solve ready: mesh if needed, refuse if the checks find an error.
@@ -367,11 +449,16 @@ impl Engine {
             self.mesh(m, revision)?;
         }
         let mesh = self.mesh.as_ref().expect("meshed above").0.clone();
-        let issues = check(m, Some(&mesh));
+        let issues = self.check(m);
         if let Some(e) = issues.iter().find(|i| i.level == "error") {
             return Err(format!("{} {}", e.text, e.fix));
         }
         let mut setup = Setup::from_model(m, &mesh)?;
+        if m.solver.external == External::Su2 {
+            let prog = flow_external::su2::locate(&self.su2.exe)?;
+            let folder = Some(self.su2.folder.trim()).filter(|f| !f.is_empty()).map(std::path::PathBuf::from);
+            return Ok(Job { revision, model: m.clone(), mesh, setup, start: None, t_start: None, space: None, su2: Some((prog, folder)) });
+        }
         // Inlets that change in time: the scale of "converged" is set by the strongest inflow over
         // the run (a speed of sin(π t / 8) is zero at the start).
         if m.solver.time.on && m.boundaries.iter().any(|b| matches!(&b.kind, BcKind::Inlet { profile: Profile::Formula, formula, .. } if flow_core::params::uses(formula, "t"))) {
@@ -392,7 +479,7 @@ impl Engine {
                 _ => start = None,
             }
         }
-        Ok(Job { revision, model: m.clone(), mesh, setup, start, t_start, space: None })
+        Ok(Job { revision, model: m.clone(), mesh, setup, start, t_start, space: None, su2: None })
     }
     /// A 3D solve (0.2.12): on the 3D mesh held for the model, made with Flow's own mesher when
     /// there is none (Gmsh's is made only by Mesh › 3D Mesh); refused if the checks find an error.
@@ -413,7 +500,7 @@ impl Engine {
         let start = self.res3.as_ref().filter(|r| Arc::ptr_eq(&r.mesh, &mesh) && self.revision == revision).map(|r| r.solved.state.clone());
         self.revision = revision;
         let space = Some(crate::three::Job3 { mesh, setup: setup.clone(), start });
-        Ok(Job { revision, model: m.clone(), mesh: Arc::new(Mesh::default()), setup: Setup::new(&Mesh::default(), m.fluid.rho, m.fluid.mu), start: None, t_start: None, space })
+        Ok(Job { revision, model: m.clone(), mesh: Arc::new(Mesh::default()), setup: Setup::new(&Mesh::default(), m.fluid.rho, m.fluid.mu), start: None, t_start: None, space, su2: None })
     }
     /// Keep what a job found. Ignored if the model has moved on since the job was made.
     pub fn finish(&mut self, job: &Job, ran: Ran) -> Option<Summary> {
@@ -427,18 +514,25 @@ impl Engine {
                 Err(_) => vec![],
             };
             let advice = if s3.converged || s3.stopped { vec![] } else { vec!["Raise the speed in steps (Solve › Settings › Continuation: Always), or use a finer 3D mesh where the flow changes fast.".to_string()] };
-            let summary = Summary { converged: s3.converged, stopped: s3.stopped, message: s3.message.clone(), advice, stats: s3.stats.clone(), history: s3.history.clone(), monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors: ran.monitors, times: vec![], t: None, frames: vec![], stored: vec![] };
+            let summary = Summary { converged: s3.converged, stopped: s3.stopped, message: s3.message.clone(), advice, stats: s3.stats.clone(), history: s3.history.clone(), monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors: ran.monitors, times: vec![], t: None, frames: vec![], stored: vec![], solver: String::new(), su2_forces: vec![] };
             self.results = None;
             self.mesh = None;
             self.res3 = Some(crate::three::Results3 { mesh: j.mesh.clone(), solved: s3, summary: summary.clone() });
             return Some(summary);
         }
-        let Ran { solved, monitors, times, t, frames, stored, .. } = ran;
+        let Ran { solved, monitors, times, t, frames, stored, su2, .. } = ran;
         self.axi = job.model.physics.axisymmetric;
         if self.revision != job.revision || !self.mesh.as_ref().is_some_and(|m| Arc::ptr_eq(&m.0, &job.mesh)) {
             return None;
         }
-        let advice = if solved.converged || solved.stopped { vec![] } else { flow_solve::advice::advice(&job.model, &job.mesh) };
+        let advice = if solved.converged || solved.stopped { vec![] } else if su2.is_some() { vec!["Let SU2 run longer (Solver settings › SU2: more iterations, a longer time limit), lower its CFL number if its residuals grow, or use a finer mesh.".to_string()] } else { flow_solve::advice::advice(&job.model, &job.mesh) };
+        let (solver, su2_forces) = match su2 {
+            Some(r) => {
+                self.su2_log = Some(r.log);
+                (format!("SU2 {}", r.version), r.forces)
+            }
+            None => (String::new(), vec![]),
+        };
         let kinds = {
             let v = Values::new(&job.model, &job.mesh, &solved.state, &solved.residual, solved.dofs);
             let loc = Locator::new(&job.mesh);
@@ -468,7 +562,7 @@ impl Engine {
             (Some(r), Some(_)) => { let mut f = r.frames.clone(); f.extend(frames); let mut s = r.summary.stored.clone(); s.extend(stored); (f, s) }
             _ => (frames, stored),
         };
-        let summary = Summary { converged: solved.converged, stopped: solved.stopped, message: solved.message.clone(), advice, stats: solved.stats.clone(), history, monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors, times, t, frames: frames.iter().map(|f| f.t).collect(), stored };
+        let summary = Summary { converged: solved.converged, stopped: solved.stopped, message: solved.message.clone(), advice, stats: solved.stats.clone(), history, monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors, times, t, frames: frames.iter().map(|f| f.t).collect(), stored, solver, su2_forces };
         self.results = Some(Results { locator: Locator::new(&job.mesh), solved, psi: None, summary: summary.clone(), frames, shown: None, latest: None });
         Some(summary)
     }
@@ -612,6 +706,11 @@ impl Engine {
                 "stored": s.stored,
             },
         });
+        // Solved by SU2 (0.2.13): said in the file, with SU2's own wall forces; left out otherwise.
+        if !s.solver.is_empty() {
+            out["summary"]["solver"] = json!(s.solver);
+            out["summary"]["su2_forces"] = json!(s.su2_forces.iter().map(|(b, f)| [*b as f64, f[0], f[1]]).collect::<Vec<_>>());
+        }
         // The iterative solver's work (0.2.9); left out after a direct solve, so files read as before.
         if s.stats.linear_solves > 0 {
             out["summary"]["linear_iterations"] = json!(s.stats.linear_iterations);
@@ -656,15 +755,17 @@ impl Engine {
         let sv = &v["summary"];
         let num = |k: &str| sv[k].as_f64().unwrap_or(0.0);
         let strs = |k: &str| sv[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
+        let solver: String = sv["solver"].as_str().unwrap_or("").chars().take(64).collect();
+        let su2 = !solver.is_empty();
         const KINDS: [&str; 9] = ["force", "flow", "pressure", "temp", "power", "ratio", "speed", "len", "energy"];
         let history: Vec<Row> = sv["history"].as_array().map(|a| a.iter().filter_map(|h| {
             let h: Vec<f64> = h.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
-            (h.len() == 6).then(|| Row { iter: h[0] as u32, kind: if h[1] == 1.0 { "Newton" } else { "Picard" }, load: h[2], momentum: h[3], continuity: h[4], energy: h[5] })
+            (h.len() == 6).then(|| Row { iter: h[0] as u32, kind: if su2 { "SU2" } else if h[1] == 1.0 { "Newton" } else { "Picard" }, load: h[2], momentum: h[3], continuity: h[4], energy: h[5] })
         }).collect()).unwrap_or_default();
         let solves = num("linear_solves") as u32;
         let stats = Stats {
             unknowns: num("unknowns") as usize, nonzeros: num("nonzeros") as usize, seconds: num("seconds"), steps: num("steps") as u32,
-            linear_solver: if solves > 0 { flow_solve::Iterative::default().name_static() } else { "sparse direct LU" },
+            linear_solver: if su2 { "SU2" } else if solves > 0 { flow_solve::Iterative::default().name_static() } else { "sparse direct LU" },
             linear_iterations: num("linear_iterations") as u64, linear_solves: solves, threads: 0,
         };
         let summary = Summary {
@@ -681,6 +782,11 @@ impl Engine {
             // Frames are kept while the model is open, not in the file.
             frames: vec![],
             stored: sv["stored"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default(),
+            su2_forces: sv["su2_forces"].as_array().map(|a| a.iter().filter_map(|r| {
+                let r: Vec<f64> = r.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
+                (r.len() == 3 && r.iter().all(|x| x.is_finite()) && m.boundary(r[0] as u32).is_some()).then(|| (r[0] as u32, [r[1], r[2]]))
+            }).collect()).unwrap_or_default(),
+            solver,
         };
         let x = state.to_vec(dofs);
         let solved = Solved { state, x, residual, dofs, converged: summary.converged, stopped: summary.stopped, history, message: summary.message.clone(), stats };
@@ -890,9 +996,18 @@ impl Engine {
                 row("Boundaries", format!("{}: heat into the fluid", b.name), v.heat_flow(b.id), "power", "");
             }
         }
+        // Solved by SU2 (0.2.13): its own surface forces beside those worked out from its answer.
+        for (id, f) in &r.summary.su2_forces {
+            let Some(b) = m.boundary(*id) else { continue };
+            let d = v.flow_dir();
+            row("SU2's own forces", format!("{}: force x", b.name), f[0], "force", "from SU2's history: a cross-check");
+            row("SU2's own forces", format!("{}: force y", b.name), f[1], "force", "");
+            row("SU2's own forces", format!("{}: drag", b.name), f[0] * d[0] + f[1] * d[1], "force", "along the oncoming flow");
+            row("SU2's own forces", format!("{}: lift", b.name), -f[0] * d[1] + f[1] * d[0], "force", "across the flow, to its left");
+        }
         let (net, inflow) = v.balance();
         row("Balances", "Flow in".into(), inflow, "flow", "");
-        row("Balances", "Net flow through all boundaries".into(), net, "flow", "mass conservation: should be near zero");
+        row("Balances", "Net flow through all boundaries".into(), net, "flow", if r.summary.solver.is_empty() { "mass conservation: should be near zero" } else { "mass conservation: SU2 conserves mass on its own cells, so this shows the difference of the two meshes' integrals" });
         if heat {
             let (conducted, carried) = v.heat_balance();
             row("Balances", "Heat conducted in through boundaries".into(), conducted, "power", "");
@@ -1427,5 +1542,70 @@ mod tests {
         assert!(get("Fin: heat into the fluid") > 0.0 && get("Base plate: heat into the fluid") > 0.0);
         let eta = get("Fin: surface efficiency");
         assert!(eta > 0.9 && eta <= 1.0, "{eta}");
+    }
+
+    /// SU2 through the session (0.2.13), with a stand-in program: chosen in the model, refused
+    /// by the checks when it is not found, run, its answer marked as SU2's in the summary, the
+    /// values and the file, and read back from the file as SU2's.
+    #[cfg(unix)]
+    #[test]
+    fn a_model_solved_by_su2_is_marked_as_su2s_everywhere() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut m = examples::channel();
+        m.solver.external = External::Su2;
+        let mut e = Engine::default();
+        e.su2.exe = "/no/such/SU2_CFD".into();
+        assert!(e.check(&m).iter().any(|i| i.level == "error" && i.text.contains("SU2 was not found at /no/such/SU2_CFD")));
+        assert!(e.job(&m, 1).err().unwrap().contains("SU2 was not found"));
+        // The stand-in leaves Datum Flow's own answer on the same mesh as SU2's.
+        let mesh = flow_mesh::mesh(&m).unwrap();
+        let s = Setup::from_model(&m, &mesh).unwrap();
+        let own = solve(&mesh, &s, &m.solver, None, &mut SparseLu::default(), &mut |_| true).unwrap();
+        let p = fields::pressure(&mesh, &own.state);
+        let dir = std::env::temp_dir().join(format!("datum-flow-engine-su2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut text = String::from("\"PointID\",\"x\",\"y\",\"Pressure\",\"Velocity_x\",\"Velocity_y\"\n");
+        for (i, n) in mesh.nodes.iter().enumerate() {
+            text += &format!("{i}, {:.15e}, {:.15e}, {:.17e}, {:.17e}, {:.17e}\n", n[0], n[1], p[i], own.state.u[i][0], own.state.u[i][1]);
+        }
+        std::fs::write(dir.join("answer.csv"), text).unwrap();
+        std::fs::write(dir.join("hist.csv"), "\"Inner_Iter\",\"RefForce\",\"CFx(b4_Plates)\",\"CFy(b4_Plates)\"\n4, 0.5, 0.25, 0.0\n").unwrap();
+        let exe = dir.join("SU2_CFD");
+        std::fs::write(&exe, format!("#!/bin/sh\nif [ \"$1\" = --help ]; then echo 'SU2 v9.9.2'; exit 0; fi\nfor i in 0 1 2 3 4; do echo \"|  $i|  -$i.5|  -$i.25|  -$i.75|\"; done\ncp {0}/answer.csv restart_flow.csv\ncp {0}/hist.csv history.csv\necho 'All convergence criteria satisfied.'\n", dir.display())).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        e.su2.exe = exe.display().to_string();
+        e.invalidate();
+        assert_eq!(e.su2.exe, exe.display().to_string(), "where SU2 is stays known through an edit");
+        let mut seen = 0;
+        let sm = e.solve_now(&m, 2, &mut |p| { seen += 1; p.row.kind == "SU2" }).unwrap();
+        assert!(sm.converged && sm.solver == "SU2 9.9.2" && seen == 5 && sm.history.len() == 5 && sm.stats.linear_solver == "SU2", "{}", sm.message);
+        assert!(e.su2_log().unwrap().contains("All convergence criteria satisfied"));
+        let v = e.values(&m).unwrap();
+        let get = |g: &str, n: &str| v.iter().find(|r| r.group == g && r.name == n).map(|r| r.value).unwrap_or(f64::NAN);
+        assert_eq!(get("SU2's own forces", "Plates: force x"), 0.125 * m.physics.depth);
+        let ours = Values::new(&m, &mesh, &own.state, &own.residual, own.dofs);
+        assert!((get("Boundaries", "Plates: force x") - ours.force(4)[0]).abs() < 1e-9 * ours.force(4)[0].abs());
+        // Kept in the file as SU2's, and read back as SU2's.
+        let f = e.to_file(&m, 2).unwrap();
+        assert_eq!(f["summary"]["solver"], "SU2 9.9.2");
+        let mut back = Engine::default();
+        back.from_file(&m, &f, 3).unwrap();
+        let b = back.summary().unwrap();
+        assert!(b.solver == "SU2 9.9.2" && b.su2_forces == sm.su2_forces && b.history.iter().all(|r| r.kind == "SU2") && b.stats.linear_solver == "SU2");
+        // Datum Flow's own answers keep their files as before: no solver named.
+        let mut own_e = Engine::default();
+        let c = examples::channel();
+        own_e.solve_now(&c, 1, &mut |_| true).unwrap();
+        let g = own_e.to_file(&c, 1).unwrap();
+        assert!(g["summary"].get("solver").is_none() && own_e.summary().unwrap().solver.is_empty());
+        assert!(!flow_core::file::write(&c).contains("external"));
+        // A 3D model is not given to SU2: refused, not solved by Datum Flow instead.
+        let mut d3 = examples::duct_3d();
+        d3.solver.external = External::Su2;
+        assert!(e.job(&d3, 5).err().unwrap().contains("it is 3D"));
+        // The case alone, for running SU2 by hand.
+        let files = e.su2_case(&m, 4).unwrap();
+        assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["mesh.su2", "case.cfg", "inlet.dat"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

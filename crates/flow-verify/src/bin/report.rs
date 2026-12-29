@@ -42,6 +42,11 @@ fn main() {
     let t = std::time::Instant::now();
     let mut checks = flow_verify::cases::full();
     let mut notes = not_verified();
+    // Datum Flow against SU2 (0.2.13): only where SU2 is installed; otherwise said, not counted.
+    match flow_verify::external::su2() {
+        Ok(rows) => checks.extend(rows),
+        Err(why) => notes.push(why),
+    }
     // The newest record of an earlier version.
     let prev = std::fs::read_dir(dir).ok().into_iter().flatten().flatten()
         .filter_map(|f| f.file_name().to_str().and_then(|n| n.strip_suffix(".json")).map(str::to_string))

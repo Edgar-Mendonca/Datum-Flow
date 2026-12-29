@@ -616,6 +616,7 @@ dependencies = [
  "chrono",
  "flow-cli",
  "flow-core",
+ "flow-external",
  "flow-mesh",
  "flow-post",
  "flow-sketch",
@@ -1034,6 +1035,7 @@ name = "flow-cli"
 version = "0.2.12"
 dependencies = [
  "flow-core",
+ "flow-external",
  "flow-mesh",
  "flow-post",
  "flow-sketch",
@@ -1049,6 +1051,16 @@ version = "0.2.12"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "flow-external"
+version = "0.2.12"
+dependencies = [
+ "flow-core",
+ "flow-mesh",
+ "flow-post",
+ "flow-solve",
 ]
 
 [[package]]
@@ -1098,6 +1110,7 @@ name = "flow-verify"
 version = "0.2.12"
 dependencies = [
  "flow-core",
+ "flow-external",
  "flow-mesh",
  "flow-post",
  "flow-solve",

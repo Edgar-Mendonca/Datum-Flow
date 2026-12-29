@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.13 — (unreleased)
+
+SU2 as a second solver, run as a separate program you install.
+
+- **Solve with SU2.** Solve › Solver › SU2 (or Solver settings › Solved by) solves the model with SU2, a free, open-source flow solver you install yourself (su2code.github.io). Datum Flow never includes it: it writes SU2's input files from the model, runs SU2 as its own program with a time limit, follows its residuals in the residual plot as it prints them, and reads its answer back. Stop ends SU2; the answer it last wrote is then shown.
+- **Node for node.** SU2 is given Datum Flow's own mesh: each six-node triangle as four straight triangles through its corner and midside nodes, so SU2's points are Datum Flow's nodes and its answer comes back without interpolation. Every boundary becomes one SU2 marker; inlets get the speed Datum Flow would hold at each node, so any profile, formula, table or flow rate is given exactly.
+- **What SU2 is given.** Steady 2D laminar flow without heat: inlets, outlets at a pressure, fixed and moving walls, symmetry lines, the fluid's density and viscosity in SI units. Anything else (heat, flow in time, 3D, round bodies, solid parts, periodic boundaries, pressure inlets, fluids whose viscosity changes) is refused by the checks before solving, each with its reason.
+- **Results marked as SU2's.** The Solve badge, the results tree, the Values page and the PDF report say the results are SU2's, with its version; the saved .dflow file says so too. Views, probes, lines and values work on SU2's answer as on Datum Flow's own. Forces and flows are worked out from SU2's velocities and pressures with Datum Flow's equations; SU2's own surface forces from its history are listed beside them (Values › SU2's own forces) as a cross-check.
+- **Finding SU2.** File › Options › SU2 says where SU2_CFD is (empty: the `DATUM_SU2` variable, then the PATH); Find shows the version found, or says plainly that it is not there and where to get it. File › Options › SU2's files keeps each run's files in a folder of yours; otherwise they go in a temporary folder that is removed after the run.
+- **Write SU2 Case.** Solve › Write SU2 Case… writes the case (mesh.su2, case.cfg, inlet.dat) into a folder, to run SU2 yourself. Solve › SU2 Log… saves what SU2 printed.
+- **Datum Flow against SU2.** Where SU2 is installed, the verification compares the two on the same mesh: on the cylinder benchmark 2D-1 SU2's drag is within 0.02% of Datum Flow's (its own surface force within 0.7%), the pressure difference within 0.2% and the lift within 2%; on the cavity at Re 1000 SU2's main eddy is 6% weaker and its centre-line speeds up to 0.034 of the lid speed lower (SU2 8.3.0). These rows are left out, and the report says so, where SU2 is not installed, as in the release build.
+
 ## 0.2.12 — 2026-12-29
 
 3D flow and the first 3D cases.

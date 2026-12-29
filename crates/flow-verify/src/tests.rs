@@ -268,3 +268,18 @@ fn flow_in_3d_meets_its_exact_answers() {
     assert_pass(&rows);
 }
 
+
+#[test]
+#[ignore = "where SU2 is installed: a couple of minutes in release mode (Datum Flow against SU2 on the cylinder and the cavity)"]
+fn su2_agrees_with_datum_flow_where_it_is_installed() {
+    match crate::external::su2() {
+        Ok(rows) => {
+            for r in &rows {
+                eprintln!("SU2 {} | {} | ref {} result {} err {:.2e} tol {:.1e} {}", r.case, r.quantity, r.reference, r.result, r.error, r.tolerance, if r.pass { "PASS" } else { "FAIL" });
+            }
+            assert_pass(&rows);
+            assert_eq!(rows.len(), 11);
+        }
+        Err(why) => eprintln!("SKIPPED (not counted): {why}"),
+    }
+}

@@ -823,3 +823,7 @@ button.irow:hover, .irow span:hover { color: var(--blue); }
 .v3ft { display: flex; justify-content: space-between; font: 400 10.5px var(--mono); }
 .v3note.warn { bottom: 24px; color: var(--crit); }
 .v3bar { max-width: calc(100% - 290px); flex-wrap: wrap; }
+/* File › Options › SU2: what was found (0.2.13). */
+.opt .ctl .su2found { display: block; margin-top: 4px; font-size: 11.5px; max-width: 420px; }
+.su2found.ok { color: var(--ok-fg); } .su2found.bad { color: var(--err-fg); }
+.su2tag { display: inline-block; padding: 0 6px; margin-left: 6px; border-radius: 3px; background: var(--pale); color: var(--blue2); font-size: 11px; font-weight: 600; }

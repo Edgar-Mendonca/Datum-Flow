@@ -15,7 +15,7 @@ import { selectFor } from "./status";
 import { Hint } from "./hint";
 import { setTreeTab } from "./tree";
 import { setReportPages, setReportFlow, Block } from "./print";
-import { mesh, showQuality, setShowQuality, issues, runChecks, running, rows, monValues, monNames, summary, times, inner, inTime, frame, showFrame, field, placing, lineStart, hoverSample, hoverAt, ui, exportProbes, exportLine, stop, Issue, Sample, ValueRow, Report, Check, Summary, ResRow, Across } from "./sim";
+import { mesh, iterations, showQuality, setShowQuality, issues, runChecks, running, rows, monValues, monNames, summary, times, inner, inTime, frame, showFrame, field, placing, lineStart, hoverSample, hoverAt, ui, exportProbes, exportLine, stop, Issue, Sample, ValueRow, Report, Check, Summary, ResRow, Across } from "./sim";
 import { lut, fieldRange, autoRange, QUALITY, meshPicture } from "./draw";
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, LogarithmicScale, Tooltip, Legend, Filler);
@@ -416,7 +416,8 @@ const report = async () => {
     [{ el: () => <><h2>3 · Convergence</h2>
       <Show when={s} fallback={<p>The model has not been solved.</p>}>
         <table class="rtab"><tbody><tr><th>Outcome</th><td><b>{s!.t != null ? (s!.converged ? "Reached the end time" : "Stopped before the end time") : s!.converged ? "Converged" : s!.stopped ? "Stopped before it converged" : "Did not converge"}</b>. {s!.message}</td></tr>
-          <Show when={s!.t != null} fallback={<tr><th>Solve</th><td>{s!.history.length - 1} iterations{s!.stats.steps ? ` in ${s!.stats.steps} continuation steps` : ""}; {s!.stats.unknowns.toLocaleString()} unknowns; {num(s!.stats.seconds, 3)} s; {linearText(s!.stats)}; tolerance {num(m.solver.tol, 2)}</td></tr>}>
+          <Show when={s!.solver}><tr><th>Solved by</th><td>{s!.solver}, a separate program: its answer read back onto Datum Flow's mesh, node for node. The values below are worked out from it by Datum Flow.</td></tr></Show>
+          <Show when={s!.t != null} fallback={<tr><th>Solve</th><td>{iterations(s!)} iterations{s!.stats.steps ? ` in ${s!.stats.steps} continuation steps` : ""}; {s!.stats.unknowns.toLocaleString()} unknowns; {num(s!.stats.seconds, 3)} s; {linearText(s!.stats)}; tolerance {num(m.solver.tol, 2)}</td></tr>}>
             <tr><th>In time</th><td>From rest to t = {fmt("time", s!.t!, 4)} in {(s!.times ?? []).length} steps of BDF2, {m.solver.time?.adaptive ? `each chosen for an accuracy of ${num(m.solver.time.accuracy, 2)}` : `fixed at ${fmt("time", (s!.times ?? [])[0]?.dt ?? 0, 3)}`}{m.solver.time?.ramp ? `; driving raised over ${fmt("time", m.solver.time.ramp, 3)}` : ""}; {s!.stats.unknowns.toLocaleString()} unknowns; {num(s!.stats.seconds, 3)} s; {linearText(s!.stats)}; Newton tolerance {num(m.solver.tol, 2)} each step</td></tr>
           </Show>
           <tr><th>{s!.t != null ? "Last step's residuals" : "Last residuals"}</th><td>momentum {num(s!.history[s!.history.length - 1].momentum, 2)}, continuity {num(s!.history[s!.history.length - 1].continuity, 2)}{m.physics.heat ? `, energy ${num(s!.history[s!.history.length - 1].energy, 2)}` : ""} (scaled by their largest value)</td></tr></tbody></table>
