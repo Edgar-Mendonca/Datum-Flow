@@ -1,6 +1,6 @@
 {
-  "version": "0.2.11",
-  "date": "2026-12-28",
+  "version": "0.2.12",
+  "date": "2026-12-29",
   "checks": [
     {
       "tier": 1,
@@ -1609,6 +1609,332 @@
     },
     {
       "tier": 1,
+      "case": "Quadratic Navier–Stokes flow in a cube, 27-node bricks",
+      "quantity": "Largest velocity error at the nodes (m/s; the flow's largest speed is 1.4)",
+      "reference": 0.0,
+      "result": 6.661338147750939e-16,
+      "error": 6.661338147750939e-16,
+      "tolerance": 1e-9,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (in the element's space)",
+      "confirmed": "exact",
+      "note": "u = (y², z², x²), p = x + 2y − z, ρ = 1, μ = 0.1, with the body force ρ(u·∇)u − μ∇²u + ∇p; every boundary node held at the exact velocity. 8 27-node bricks, 125 nodes, 107 unknowns; Newton converged in 5 iterations.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Quadratic Navier–Stokes flow in a cube, 27-node bricks",
+      "quantity": "Largest pressure error at the corners (Pa, level fixed at one corner)",
+      "reference": 0.0,
+      "result": 1.0658141036401503e-14,
+      "error": 1.0658141036401503e-14,
+      "tolerance": 1e-9,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (in the element's space)",
+      "confirmed": "exact",
+      "note": "The pressure is linear, in both the continuous trilinear (Q1) and linear (P1) pressure spaces.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Quadratic Navier–Stokes flow in a cube, 10-node tetrahedra",
+      "quantity": "Largest velocity error at the nodes (m/s; the flow's largest speed is 1.4)",
+      "reference": 0.0,
+      "result": 4.003741782554471e-15,
+      "error": 4.003741782554471e-15,
+      "tolerance": 1e-9,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (in the element's space)",
+      "confirmed": "exact",
+      "note": "u = (y², z², x²), p = x + 2y − z, ρ = 1, μ = 0.1, with the body force ρ(u·∇)u − μ∇²u + ∇p; every boundary node held at the exact velocity. 849 10-node tetrahedra, 1595 nodes, 3064 unknowns; Newton converged in 5 iterations.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Quadratic Navier–Stokes flow in a cube, 10-node tetrahedra",
+      "quantity": "Largest pressure error at the corners (Pa, level fixed at one corner)",
+      "reference": 0.0,
+      "result": 1.142419492339286e-13,
+      "error": 1.142419492339286e-13,
+      "tolerance": 1e-9,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (in the element's space)",
+      "confirmed": "exact",
+      "note": "The pressure is linear, in both the continuous trilinear (Q1) and linear (P1) pressure spaces.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Plane Poiseuille flow in 3D through the model, 27-node bricks",
+      "quantity": "Largest velocity error at the nodes over the mean speed",
+      "reference": 0.0,
+      "result": 3.117993143968049e-14,
+      "error": 3.117993143968049e-14,
+      "tolerance": 1e-9,
+      "absolute": true,
+      "pass": true,
+      "source": "exact: u = 6U (y/H)(1 − y/H)",
+      "confirmed": "exact",
+      "note": "The 2D channel example (water, U = 0.05 m/s, H = 10 mm, L = 100 mm) extruded 5 mm. 320 27-node bricks, 7895 unknowns; the sides (z = 0 and z = 0.005 m) are symmetry faces, so the flow is plane.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Plane Poiseuille flow in 3D through the model, 27-node bricks",
+      "quantity": "Pressure drop, inlet to outlet (Pa)",
+      "reference": 0.6012000000000001,
+      "result": 0.6012000000000012,
+      "error": 1.8466783510065808e-15,
+      "tolerance": 1e-9,
+      "absolute": false,
+      "pass": true,
+      "source": "exact: 12 μ U L / H²",
+      "confirmed": "exact",
+      "note": "Mean pressures on the inlet and outlet faces.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Plane Poiseuille flow in 3D through the model, 27-node bricks",
+      "quantity": "Force of the flow on the plates along x (N), from the reactions",
+      "reference": 0.000030060000000000004,
+      "result": 0.00003005999999999981,
+      "error": 6.424601196739203e-15,
+      "tolerance": 1e-8,
+      "absolute": false,
+      "pass": true,
+      "source": "exact: wall shear 6 μ U / H on both plates",
+      "confirmed": "exact",
+      "note": "The reactions at the wall nodes; where the plates meet the inlet, outlet and slip sides the traction is integrated over the plates' own faces.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Plane Poiseuille flow in 3D through the model, 27-node bricks",
+      "quantity": "Flow in (m³/s)",
+      "reference": 2.5e-6,
+      "result": 2.5000000000000006e-6,
+      "error": 1.6940658945086004e-16,
+      "tolerance": 1e-9,
+      "absolute": false,
+      "pass": true,
+      "source": "exact: U H × depth",
+      "confirmed": "exact",
+      "note": "The flow out through the inlet's faces, with its sign changed.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Plane Poiseuille flow in 3D through the model, 27-node bricks",
+      "quantity": "Net flow through all boundaries over the flow in (mass conservation)",
+      "reference": 0.0,
+      "result": 1.0026360368239781e-15,
+      "error": 1.0026360368239781e-15,
+      "tolerance": 1e-10,
+      "absolute": true,
+      "pass": true,
+      "source": "exact for Taylor–Hood: the constant is a pressure test function",
+      "confirmed": "exact",
+      "note": "∮ u·n dA = ∫ ∇·u dV, which the continuity equation tested with q = 1 makes zero to the solver's tolerance.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Plane Poiseuille flow in 3D through the model, 10-node tetrahedra",
+      "quantity": "Largest velocity error at the nodes over the mean speed",
+      "reference": 0.0,
+      "result": 2.064772519209462e-14,
+      "error": 2.064772519209462e-14,
+      "tolerance": 1e-9,
+      "absolute": true,
+      "pass": true,
+      "source": "exact: u = 6U (y/H)(1 − y/H)",
+      "confirmed": "exact",
+      "note": "The 2D channel example (water, U = 0.05 m/s, H = 10 mm, L = 100 mm) extruded 5 mm. 3363 10-node tetrahedra, 14928 unknowns; the sides (z = 0 and z = 0.005 m) are symmetry faces, so the flow is plane.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Plane Poiseuille flow in 3D through the model, 10-node tetrahedra",
+      "quantity": "Pressure drop, inlet to outlet (Pa)",
+      "reference": 0.6012000000000001,
+      "result": 0.601200000000002,
+      "error": 3.1393531967111875e-15,
+      "tolerance": 1e-9,
+      "absolute": false,
+      "pass": true,
+      "source": "exact: 12 μ U L / H²",
+      "confirmed": "exact",
+      "note": "Mean pressures on the inlet and outlet faces.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Plane Poiseuille flow in 3D through the model, 10-node tetrahedra",
+      "quantity": "Force of the flow on the plates along x (N), from the reactions",
+      "reference": 0.000030060000000000004,
+      "result": 0.000030060000000000346,
+      "error": 1.138394247141508e-14,
+      "tolerance": 1e-8,
+      "absolute": false,
+      "pass": true,
+      "source": "exact: wall shear 6 μ U / H on both plates",
+      "confirmed": "exact",
+      "note": "The reactions at the wall nodes; where the plates meet the inlet, outlet and slip sides the traction is integrated over the plates' own faces.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Plane Poiseuille flow in 3D through the model, 10-node tetrahedra",
+      "quantity": "Flow in (m³/s)",
+      "reference": 2.5e-6,
+      "result": 2.500000000000003e-6,
+      "error": 1.1858461261560205e-15,
+      "tolerance": 1e-9,
+      "absolute": false,
+      "pass": true,
+      "source": "exact: U H × depth",
+      "confirmed": "exact",
+      "note": "The flow out through the inlet's faces, with its sign changed.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Plane Poiseuille flow in 3D through the model, 10-node tetrahedra",
+      "quantity": "Net flow through all boundaries over the flow in (mass conservation)",
+      "reference": 0.0,
+      "result": -6.071367937119799e-17,
+      "error": 6.071367937119799e-17,
+      "tolerance": 1e-10,
+      "absolute": true,
+      "pass": true,
+      "source": "exact for Taylor–Hood: the constant is a pressure test function",
+      "confirmed": "exact",
+      "note": "∮ u·n dA = ∫ ∇·u dV, which the continuity equation tested with q = 1 makes zero to the solver's tolerance.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Discrete inf–sup constant, unit cube of 27-node bricks (Q2–Q1)",
+      "quantity": "Zero eigenvalues of B K⁻¹ Bᵀ q = λ M_p q beyond the constant pressure (spurious pressure modes)",
+      "reference": 0.0,
+      "result": 0.0,
+      "error": 0.0,
+      "tolerance": 0.0,
+      "absolute": true,
+      "pass": true,
+      "source": "Boffi, Brezzi & Fortin (2008), eq. (20): the inf–sup condition; diagnostic proposed by the user's research (D1)",
+      "confirmed": "original paper",
+      "note": "Velocity fixed on the whole boundary (the case where 20-node serendipity bricks leave the corner pressures undetermined, Šístek et al. 2011, §5.2); meshes of 2, 3 and 4 elements across; β = 0.3089, 0.3313, 0.3359. The theorem itself was read in the original chapter by the user's research, not here.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Discrete inf–sup constant, unit cube of 27-node bricks (Q2–Q1)",
+      "quantity": "Smallest β over the meshes ÷ β on the coarsest (does not fall with refinement)",
+      "reference": 1.0,
+      "result": 1.0,
+      "error": 0.0,
+      "tolerance": 0.25,
+      "absolute": true,
+      "pass": true,
+      "source": "Boffi, Brezzi & Fortin (2008), eq. (20): the inf–sup condition; diagnostic proposed by the user's research (D1)",
+      "confirmed": "original paper",
+      "note": "A stable pair keeps β away from zero as the mesh is refined; the band (within 25% of the coarsest mesh's β) is a judgement, stated here.",
+      "steps": [
+        [
+          0.5,
+          0.30889251871044876
+        ],
+        [
+          0.3333333333333333,
+          0.33134347898019045
+        ],
+        [
+          0.25,
+          0.33585060461287347
+        ]
+      ]
+    },
+    {
+      "tier": 1,
+      "case": "Discrete inf–sup constant, unit cube of 10-node tetrahedra (P2–P1)",
+      "quantity": "Zero eigenvalues of B K⁻¹ Bᵀ q = λ M_p q beyond the constant pressure (spurious pressure modes)",
+      "reference": 0.0,
+      "result": 0.0,
+      "error": 0.0,
+      "tolerance": 0.0,
+      "absolute": true,
+      "pass": true,
+      "source": "Boffi, Brezzi & Fortin (2008), eq. (20): the inf–sup condition; diagnostic proposed by the user's research (D1)",
+      "confirmed": "original paper",
+      "note": "Velocity fixed on the whole boundary (the case where 20-node serendipity bricks leave the corner pressures undetermined, Šístek et al. 2011, §5.2); meshes of 2, 3 and 4 elements across; β = 0.2415, 0.2491, 0.2523. The theorem itself was read in the original chapter by the user's research, not here.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Discrete inf–sup constant, unit cube of 10-node tetrahedra (P2–P1)",
+      "quantity": "Smallest β over the meshes ÷ β on the coarsest (does not fall with refinement)",
+      "reference": 1.0,
+      "result": 1.0,
+      "error": 0.0,
+      "tolerance": 0.25,
+      "absolute": true,
+      "pass": true,
+      "source": "Boffi, Brezzi & Fortin (2008), eq. (20): the inf–sup condition; diagnostic proposed by the user's research (D1)",
+      "confirmed": "original paper",
+      "note": "A stable pair keeps β away from zero as the mesh is refined; the band (within 25% of the coarsest mesh's β) is a judgement, stated here.",
+      "steps": [
+        [
+          0.5,
+          0.2415376946228639
+        ],
+        [
+          0.3333333333333333,
+          0.2491030914002474
+        ],
+        [
+          0.25,
+          0.2523252117643656
+        ]
+      ]
+    },
+    {
+      "tier": 1,
+      "case": "Parallel 3D assembly, cube of 1 000 27-node bricks",
+      "quantity": "Entries of the residual and Newton Jacobian on 4 threads that differ from the serial assembly in any bit",
+      "reference": 0.0,
+      "result": 0.0,
+      "error": 0.0,
+      "tolerance": 0.0,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (each entry summed by one thread in the serial order)",
+      "confirmed": "exact",
+      "note": "29114 residual entries, 3844089 Jacobian entries, 1000 elements in 2 parts (10.0% assembled twice, on the parts' edges).",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Parallel 3D assembly, cube of 10-node tetrahedra",
+      "quantity": "Entries of the residual and Newton Jacobian on 4 threads that differ from the serial assembly in any bit",
+      "reference": 0.0,
+      "result": 0.0,
+      "error": 0.0,
+      "tolerance": 0.0,
+      "absolute": true,
+      "pass": true,
+      "source": "exact (each entry summed by one thread in the serial order)",
+      "confirmed": "exact",
+      "note": "75674 residual entries, 4668861 Jacobian entries, 15585 elements in 7 parts (35.0% assembled twice, on the parts' edges).",
+      "steps": []
+    },
+    {
+      "tier": 1,
       "case": "Taylor–Green vortex decaying",
       "quantity": "L2 error of the velocity at t = 1, over its L2 norm (steps of 0.0125)",
       "reference": 0.0,
@@ -1649,7 +1975,7 @@
       "pass": true,
       "source": "exact (every sum in the same order on any number of threads)",
       "confirmed": "exact",
-      "note": "123380 unknowns. Times (informational, this machine has 4 cores): 1 thread: 45.5 s, 2 threads: 28.1 s, 4 threads: 23.7 s.",
+      "note": "123380 unknowns. Times (informational, this machine has 4 cores): 1 thread: 40.1 s, 2 threads: 25.3 s, 4 threads: 24.0 s.",
       "steps": []
     },
     {
@@ -1665,6 +1991,66 @@
       "source": "exact (every sum in the same order on any number of threads)",
       "confirmed": "exact",
       "note": "",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Cylinder in a square duct 3D-1Z, Re 20, structured mesh k = 2",
+      "quantity": "Boundary faces of the 3D mesh without a condition",
+      "reference": 0.0,
+      "result": 0.0,
+      "error": 0.0,
+      "tolerance": 0.0,
+      "absolute": true,
+      "pass": true,
+      "source": "exact",
+      "confirmed": "exact",
+      "note": "1056 faces in 7 tags, each with the boundary of the 2D edge it was swept from, or an end cap's.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Cylinder in a square duct 3D-1Z, Re 20, structured mesh k = 2",
+      "quantity": "Inlet velocity against 16 Um y z (H − y)(H − z) / H⁴ at the inlet's nodes (m/s)",
+      "reference": 0.0,
+      "result": 1.942890293094024e-16,
+      "error": 1.942890293094024e-16,
+      "tolerance": 1e-12,
+      "absolute": true,
+      "pass": true,
+      "source": "Schäfer & Turek (1996), §2.3: the inflow of 3D-1Z",
+      "confirmed": "original paper",
+      "note": "The model's inlet: Profile Developed in a duct, mean 0.2 m/s (Um = 9/4 × 0.2 = 0.45 m/s).",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Cylinder in a square duct 3D-1Z, Re 20, structured mesh k = 2",
+      "quantity": "Largest velocity at the nodes of the walls, the cylinder and the end caps (m/s)",
+      "reference": 0.0,
+      "result": 0.0,
+      "error": 0.0,
+      "tolerance": 0.0,
+      "absolute": true,
+      "pass": true,
+      "source": "exact",
+      "confirmed": "exact",
+      "note": "No slip: every wall node held at zero.",
+      "steps": []
+    },
+    {
+      "tier": 1,
+      "case": "Cylinder in a square duct 3D-1Z, Re 20, structured mesh k = 2",
+      "quantity": "Net flow through all boundaries over the flow in (mass conservation)",
+      "reference": 0.0,
+      "result": -8.258377302217201e-16,
+      "error": 8.258377302217201e-16,
+      "tolerance": 1e-9,
+      "absolute": true,
+      "pass": true,
+      "source": "exact for Taylor–Hood: the constant is a pressure test function",
+      "confirmed": "exact",
+      "note": "Flow in 3.360899e-2 m³/s (exact U H² = 3.362000e-2).",
       "steps": []
     },
     {
@@ -1991,6 +2377,77 @@
           0.9817446677005924
         ]
       ]
+    },
+    {
+      "tier": 2,
+      "case": "Flow in a square duct (series solution), 27-node bricks",
+      "quantity": "Centre speed, relative error on the finest mesh (8 × 8 across)",
+      "reference": 0.0,
+      "result": 0.00001961481023732298,
+      "error": 0.00001961481023732298,
+      "tolerance": 0.0001,
+      "absolute": true,
+      "pass": true,
+      "source": "White (2006), Viscous Fluid Flow, 3rd ed., eqs. (3-47), (3-48): the series for a rectangular duct",
+      "confirmed": "secondary sources",
+      "note": "Driven by 0.01 Pa over 10 mm, side 10 mm, μ = 0.001 Pa s, ρ = 1000 kg/m³ (Re ≈ 73.67); pressure inlet and outlet, the walls fixed; 199 terms of the series (centre speed 7.367135e-3 m/s, flow rate 3.514425e-7 m³/s). The series was keyed from the textbook's formulas, not a printed table, and checked by its limit: for a wide duct it gives plane Poiseuille flow exactly.",
+      "steps": [
+        [
+          0.005,
+          0.007371794871794869
+        ],
+        [
+          0.0025,
+          0.0073651530833125116
+        ],
+        [
+          0.00125,
+          0.00736699072240965
+        ]
+      ]
+    },
+    {
+      "tier": 2,
+      "case": "Flow in a square duct (series solution), 27-node bricks",
+      "quantity": "Flow rate, relative error on the finest mesh",
+      "reference": 0.0,
+      "result": 0.00006350169076142565,
+      "error": 0.00006350169076142565,
+      "tolerance": 0.0001,
+      "absolute": true,
+      "pass": true,
+      "source": "White (2006), Viscous Fluid Flow, 3rd ed., eqs. (3-47), (3-48): the series for a rectangular duct",
+      "confirmed": "secondary sources",
+      "note": "The flow out through the inlet's faces.",
+      "steps": [
+        [
+          0.005,
+          3.490028490028489e-7
+        ],
+        [
+          0.0025,
+          3.511831825680934e-7
+        ],
+        [
+          0.00125,
+          3.514202201951071e-7
+        ]
+      ]
+    },
+    {
+      "tier": 2,
+      "case": "Flow in a square duct (series solution), 27-node bricks",
+      "quantity": "Order of convergence of the flow rate (4 → 8 across)",
+      "reference": 4.0,
+      "result": 3.538699559094135,
+      "error": 0.4613004409058652,
+      "tolerance": 1.0,
+      "absolute": true,
+      "pass": true,
+      "source": "Q2 velocity: third order in the energy norm, the flow rate (a mean) faster",
+      "confirmed": "exact",
+      "note": "Errors 6.94e-3, 7.38e-4, 6.35e-5 on 2, 4, 8 bricks across.",
+      "steps": []
     },
     {
       "tier": 2,
@@ -3694,7 +4151,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.04 (7670 unknowns): 5 systems, 3.1 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.04 (7670 unknowns): 5 systems, 2.8 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -3709,7 +4166,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.02 (30404 unknowns): 5 systems, 7.2 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.02 (30404 unknowns): 5 systems, 6.5 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -3724,7 +4181,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.01 (123380 unknowns): 5 systems, 24.7 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.01 (123380 unknowns): 5 systems, 23.6 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -3739,7 +4196,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.04 (7670 unknowns): 6 systems, 8.6 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.04 (7670 unknowns): 6 systems, 9.3 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -3754,7 +4211,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.02 (30404 unknowns): 6 systems, 19.6 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.02 (30404 unknowns): 6 systems, 18.9 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -3769,7 +4226,7 @@
       "pass": true,
       "source": "the coarsest mesh's count (mesh size 0.04)",
       "confirmed": "exact",
-      "note": "Mesh size 0.01 (123380 unknowns): 6 systems, 74.8 s. Passes while the count stays under twice the coarsest mesh's.",
+      "note": "Mesh size 0.01 (123380 unknowns): 6 systems, 66.7 s. Passes while the count stays under twice the coarsest mesh's.",
       "steps": []
     },
     {
@@ -3784,7 +4241,7 @@
       "pass": true,
       "source": "Nabh (1998), p. 74, as quoted by John & Matthies (2001), §5.1 (case 2D-1 of Schäfer & Turek 1996)",
       "confirmed": "secondary sources",
-      "note": "974544 unknowns, 217415 elements; 6 Newton and Picard steps, GMRES 649 iterations over 6 systems; 244 s on 4 threads (peak memory of the test process so far 7.1 GB). Tolerances set after the runs at 0.67 and 0.97 million unknowns (a judgement, not a convergence band: one mesh): drag error 5.1e-7 then 2.7e-7; lift 3.1e-5 then 3.2e-5, not falling with the mesh (the cause is not known; John & Matthies' own lift differs from Nabh's by 1e-6); pressure difference 4.1e-5 then 7.1e-5 (point values of the linear pressure on the cylinder's surface).",
+      "note": "974544 unknowns, 217415 elements; 6 Newton and Picard steps, GMRES 649 iterations over 6 systems; 272 s on 4 threads (peak memory of the test process so far 7.1 GB). Tolerances set after the runs at 0.67 and 0.97 million unknowns (a judgement, not a convergence band: one mesh): drag error 5.1e-7 then 2.7e-7; lift 3.1e-5 then 3.2e-5, not falling with the mesh (the cause is not known; John & Matthies' own lift differs from Nabh's by 1e-6); pressure difference 4.1e-5 then 7.1e-5 (point values of the linear pressure on the cylinder's surface).",
       "steps": []
     },
     {
@@ -3845,6 +4302,168 @@
       "source": "every system solved by GMRES",
       "confirmed": "exact",
       "note": "Converged in 6 iterations. Linear solver: GMRES, 649 iterations over 6 systems (about 108 each). Solved on 4 threads.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a square duct 3D-1Z, Re 20, the example's automatic mesh",
+      "quantity": "Drag coefficient",
+      "reference": 6.1853329,
+      "result": 6.585127864117108,
+      "error": 0.06463596553018318,
+      "tolerance": 0.1,
+      "absolute": false,
+      "pass": true,
+      "source": "John (2002), Table III and §5: Q2/P1disc, extrapolated",
+      "confirmed": "original paper",
+      "note": "3056 27-node bricks, 68094 unknowns; band 10%, a judgement: the automatic mesh is coarse round the cylinder (a ring of 32 elements, 3 rings out to the block round it). Its lift (-0.0298) and pressure difference (0.1735 Pa) are not compared: on this mesh they are not converged (the structured family below is the benchmark).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a square duct 3D-1Z, Re 20, structured meshes",
+      "quantity": "Drag coefficient",
+      "reference": 6.1853329,
+      "result": 6.185419321322811,
+      "error": 0.00001397197599677979,
+      "tolerance": 0.0023850485825485943,
+      "absolute": false,
+      "pass": true,
+      "source": "John (2002), Table III and §5: Q2/P1disc, extrapolated",
+      "confirmed": "original paper",
+      "note": "John's extrapolated drag; his text takes cd,ref = 6.1853267 (level 4) and asserts at least three leading digits. Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 31 and 232 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (4.92e-3), relative.",
+      "steps": [
+        [
+          0.5,
+          6.190336761144723
+        ],
+        [
+          0.3333333333333333,
+          6.185419321322811
+        ]
+      ]
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a square duct 3D-1Z, Re 20, structured meshes",
+      "quantity": "Lift coefficient",
+      "reference": 0.0094009839,
+      "result": 0.00945025271801471,
+      "error": 0.0052408150613585955,
+      "tolerance": 0.03258378135257803,
+      "absolute": false,
+      "pass": true,
+      "source": "John (2002), Table III and §5: Q2/P1disc, extrapolated",
+      "confirmed": "original paper",
+      "note": "John's extrapolated lift (Table III). Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 31 and 232 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (1.02e-4), relative.",
+      "steps": [
+        [
+          0.5,
+          0.009552359252646945
+        ],
+        [
+          0.3333333333333333,
+          0.00945025271801471
+        ]
+      ]
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a square duct 3D-1Z, Re 20, structured meshes",
+      "quantity": "Pressure difference (Pa) between (0.45, 0.20, 0.205) and (0.55, 0.20, 0.205)",
+      "reference": 0.170826996,
+      "result": 0.17435194643058677,
+      "error": 0.02063462165304809,
+      "tolerance": 0.09985232608618669,
+      "absolute": false,
+      "pass": true,
+      "source": "John (2002), Table III and §5: Q2/P1disc, extrapolated",
+      "confirmed": "original paper",
+      "note": "John's Δp_ref: the mean of his level-4 Q2/P1disc value and his Q3/P2disc level-3 value 1.70875442e-1 (§5); not extrapolated. Meshes k = 2 and 3 of the structured family: 1584 and 6600 bricks, 34463 and 151613 unknowns, solved iteratively in 31 and 232 s. Coefficients 2F/(ρŪ²DH), Ū = 0.2 m/s. Tolerance: three times the change from k = 2 to 3 (5.69e-3), relative.",
+      "steps": [
+        [
+          0.5,
+          0.18003777073355867
+        ],
+        [
+          0.3333333333333333,
+          0.17435194643058677
+        ]
+      ]
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a square duct 3D-1Z, Re 20, structured meshes",
+      "quantity": "Drag coefficient, within the 1996 interval",
+      "reference": 6.15,
+      "result": 6.185419321322811,
+      "error": 0.03541932132281023,
+      "tolerance": 0.10000000000000009,
+      "absolute": true,
+      "pass": true,
+      "source": "Schäfer & Turek (1996), Table 7 (3D-1Z)",
+      "confirmed": "original paper",
+      "note": "Interval 6.05 to 6.25, on the finer mesh (k = 3).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a square duct 3D-1Z, Re 20, structured meshes",
+      "quantity": "Lift coefficient, within the 1996 interval",
+      "reference": 0.009000000000000001,
+      "result": 0.00945025271801471,
+      "error": 0.0004502527180147084,
+      "tolerance": 0.001,
+      "absolute": true,
+      "pass": true,
+      "source": "Schäfer & Turek (1996), Table 7 (3D-1Z)",
+      "confirmed": "original paper",
+      "note": "Interval 0.008 to 0.01, on the finer mesh (k = 3).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Cylinder in a square duct 3D-1Z, Re 20, structured meshes",
+      "quantity": "Pressure difference (Pa) between (0.45, 0.20, 0.205) and (0.55, 0.20, 0.205), within the 1996 interval",
+      "reference": 0.16999999999999998,
+      "result": 0.17435194643058677,
+      "error": 0.004351946430586784,
+      "tolerance": 0.0049999999999999906,
+      "absolute": true,
+      "pass": true,
+      "source": "Schäfer & Turek (1996), Table 7 (3D-1Z)",
+      "confirmed": "original paper",
+      "note": "Interval 0.165 to 0.175, on the finer mesh (k = 3).",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Lid-driven cavity 1 × 1 × 2, Re 1000",
+      "quantity": "v along x (y = 1/2, z = 1): largest error at the table's points (lid speeds)",
+      "reference": 0.0,
+      "result": 0.08576777381173861,
+      "error": 0.08576777381173861,
+      "tolerance": 0.1,
+      "absolute": true,
+      "pass": true,
+      "source": "Guermond & Minev (2012), Table II, \"Present\" (their own 400 × 400 × 800 computation)",
+      "confirmed": "original paper",
+      "note": "A graded mesh of 9 × 9 × 18 27-node bricks (1458 bricks, 32244 unknowns, 364 s, direct solver, Converged in 56 iterations, raising the flow in 4 steps. Solved on 4 threads); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II. RMS error 0.0458; against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary), largest error 0.0858. The band, a tenth of the lid speed, is a judgement: this mesh is far coarser than the reference's, and a coarser one (8 × 8 × 16) was off by 0.22, so it checks the flow's structure, not its digits. A 1 × 1 × 2 box, not a cube.",
+      "steps": []
+    },
+    {
+      "tier": 3,
+      "case": "Lid-driven cavity 1 × 1 × 2, Re 1000",
+      "quantity": "u along y (x = 1/2, z = 1), against the table's u with its sign changed: largest error at the table's points (lid speeds)",
+      "reference": 0.0,
+      "result": 0.08607628886839513,
+      "error": 0.08607628886839513,
+      "tolerance": 0.1,
+      "absolute": true,
+      "pass": true,
+      "source": "Guermond & Minev (2012), Table II, \"Present\" (their own 400 × 400 × 800 computation)",
+      "confirmed": "original paper",
+      "note": "A graded mesh of 9 × 9 × 18 27-node bricks (1458 bricks, 32244 unknowns, 364 s, direct solver, Converged in 56 iterations, raising the flow in 4 steps. Solved on 4 threads); lid x = 1 moving in +y at speed 1, ν = 1/1000; the 15 interior points of Table II. RMS error 0.0504; against Albensoeder & Kuhlmann's values as Guermond & Minev quote them (secondary), largest error 0.0864. The band, a tenth of the lid speed, is a judgement: this mesh is far coarser than the reference's, and a coarser one (8 × 8 × 16) was off by 0.22, so it checks the flow's structure, not its digits. A 1 × 1 × 2 box, not a cube.",
       "steps": []
     },
     {
@@ -3909,15 +4528,15 @@
     },
     {
       "tier": 5,
-      "case": "Compared with 0.2.10",
+      "case": "Compared with 0.2.11",
       "quantity": "Values unchanged since the last release, of those compared",
-      "reference": 177.0,
-      "result": 177.0,
+      "reference": 230.0,
+      "result": 230.0,
       "error": 0.0,
-      "tolerance": 177.0,
+      "tolerance": 230.0,
       "absolute": true,
       "pass": true,
-      "source": "Datum Flow 0.2.10",
+      "source": "Datum Flow 0.2.11",
       "confirmed": "exact",
       "note": "Each value that changed is listed below with its old and new value.",
       "steps": []
@@ -3926,8 +4545,9 @@
   "not_verified": [
     "The cylinder benchmark's (2D-1) ten-digit drag, lift and pressure difference are Nabh's (1998, p. 74) as quoted by John & Matthies (2001, §5.1), read there; Nabh's thesis itself was not read. (Earlier reports said they came from the benchmark authors' results pages: corrected in 0.2.9; the numbers are unchanged.) The 1996 paper gives intervals; its definitions and intervals were checked against it, and Datum Flow is checked against both. John & Matthies' own lift, 0.010618937712, differs from Nabh's in the eighth digit.",
     "The backward-facing step is compared with measurements below Re 400 only. Above that the authors found the experimental flow three-dimensional, which a 2D solver cannot reproduce; the paper states no uncertainty for its reattachment lengths.",
-    "Flows that are turbulent, compressible or three-dimensional: this version does not solve them. From 0.2.11 it makes 3D meshes (extruded or revolved drawings, 27-node bricks and 10-node tetrahedra, Gmsh's meshes and imported .msh and .inp files), checked for volume, valid elements, a closed outward boundary, node counts and inner vertices; 3D flow comes in 0.2.12.",
-    "3D meshing (0.2.11): Gmsh's meshes are checked by a unit test only where Gmsh is installed (it is not in the release build), not by a report row. Imported meshes are checked as they are read (folded elements and overlaps refused) but no imported file is a row. The discrete inf–sup constant of the 3D elements (the research's suggested diagnostic) is not computed yet: it needs the 3D assembly of 0.2.12. Bricks are made only for one region of fluid that maps or sweeps (a block, submapped rectilinear shapes, a disc, a ring, a plate with a round hole, revolved sections clear of the axis); other regions get tetrahedra.",
+    "Flows that are turbulent or compressible: this version does not solve them. From 0.2.12 it solves steady flow in 3D (Taylor–Hood on 27-node bricks and 10-node tetrahedra) of a fluid of constant viscosity; heat, flow in time, solid parts and periodic boundaries in 3D are not solved, and the time-dependent 3D benchmarks (3D-2Z, 3D-3Z, the cavity's start-up profiles of Guermond & Minev 2012, Tables III–X) are not verified.",
+    "3D meshing (0.2.11): Gmsh's meshes are checked by a unit test only where Gmsh is installed (it is not in the release build), not by a report row. Imported meshes are checked as they are read (folded elements and overlaps refused) but no imported file is a row. Bricks are made only for one region of fluid that maps or sweeps (a block, submapped rectilinear shapes, a disc, a ring, a plate with a round hole, revolved sections clear of the axis); other regions get tetrahedra.",
+    "3D flow (0.2.12): the 3D-1Z cylinder is verified on a structured mesh family built for it in the verification code (an O-grid drawn towards the cylinder); on the example's own automatic mesh only the drag is compared, within a 10% band, because the automatic mesher has no local refinement in 3D. The 3D cavity is the 1 × 1 × 2 box of Guermond & Minev (2012, Table II), at Re 1000, on one coarse graded mesh (9 × 9 × 18 bricks), within a stated tenth of the lid speed, and with the table's u compared with its sign changed (the sign to be checked against the paper): the unit-cube tables of Albensoeder & Kuhlmann (2005) and Ku, Hirsh & Taylor (1987) were not obtained, and Albensoeder & Kuhlmann's values are used only as Guermond & Minev quote them. The inf–sup diagnostic is computed on unit cubes of 2 to 4 elements across only (dense eigenvalues), and only for velocity fixed on the whole boundary. Symmetry faces in 3D must be square to x, y or z; tetrahedra are checked by the exact solutions and the inf–sup diagnostic, not by a benchmark.",
     "Time-dependent flow is checked on flows started from rest with exact histories, a decaying vortex, and vortex shedding behind a cylinder (Schäfer & Turek's case 2D-2: the Strouhal number and largest drag against the paper's intervals). Heating in time is checked on conduction from a wall heated at once (exact) and on a closed box warming with natural convection (the heat stored against the heat that came in). Not checked against a published case: the ramp (its effect is tested, not its accuracy).",
     "Case 2D-2: the paper's interval for the largest lift coefficient (0.99 to 1.01) lies above the benchmark group's own later values (about 0.986); the lift is compared with their 2014 data instead. All 2D-2 and 2D-3 reference values were keyed in from a research summary of the sources (2026-12-26), not yet checked against the originals here.",
     "Symmetry and slip edges, heat-flux boundaries, moving walls other than a lid, and the light-oil and US-unit paths have unit tests but no benchmark row.",
@@ -3937,6 +4557,6 @@
     "The iterative linear solver (0.2.9) is checked by giving the direct solver's answers on the cavity at Re 100, the heated cavity at Ra 10⁴ and the cylinder benchmark 2D-1, and by its iterations on the cavity at Re 100 and 400 as the mesh is halved. Not checked: Reynolds numbers above 400 (at Re 1000 its Newton systems did not converge in 2000 iterations and the direct solver solved them), round models, solid parts, streamline stabilisation and time-dependent flow beyond unit tests. From 0.2.10 the cylinder benchmark 2D-1 is solved on a mesh of about a million unknowns with it; no model that large is compared with the direct solver, whose factors would not fit in memory. There the drag is within 3 × 10⁻⁷ of the reference, but the lift stays 3 × 10⁻⁵ above it at 0.67 and at 0.97 million unknowns, not falling with the mesh; why is not known. Its iteration counts are not compared with published ones (those are for other elements and settings).",
     "Work on several threads (0.2.10): the assembly is checked to give the serial residual and Jacobian to the last bit, and the iterative solve the same answer on 1, 2 and 4 threads. The direct solver's own parallel work gives the same answer only to round-off (checked to 10⁻¹² on the cavity). The times on 1, 2 and 4 threads are recorded, not judged: they depend on the computer."
   ],
-  "seconds": 2217.0,
+  "seconds": 2851.0,
   "machine": "4 threads, linux x86_64"
 }

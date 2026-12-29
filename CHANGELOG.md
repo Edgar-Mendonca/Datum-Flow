@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.12 — 2026-12-28
+## 0.2.12 — 2026-12-29
 
 3D flow and the first 3D cases.
 
