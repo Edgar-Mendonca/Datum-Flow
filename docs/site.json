@@ -54,17 +54,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.2.15",
-      "title": "Turbulence: one equation",
-      "when": "Next",
-      "items": [
-        "Wall distance and the Spalart–Allmaras model, verified on published cases"
-      ]
-    },
-    {
       "v": "0.2.16",
       "title": "Turbulence: two equations",
-      "when": "Later",
+      "when": "Next",
       "items": [
         "The k-ω SST model, verified on published cases"
       ]

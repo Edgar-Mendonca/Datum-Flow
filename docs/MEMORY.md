@@ -384,7 +384,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 | 0.2.12 | **3D flow and the first 3D cases:** Taylor–Hood in 3D; the 3D cavity and the 3D cylinder benchmarks | ✅ |
 | 0.2.13 | **External solver: SU2:** write SU2 cases, run SU2 as a separate program you install, read the results back | ✅ |
 | 0.2.14 | **External solver: OpenFOAM:** the same for OpenFOAM | ✅ |
-| 0.2.15 | **Turbulence: one equation:** wall distance and the Spalart–Allmaras model, verified on published cases | ⬜ |
+| 0.2.15 | **Turbulence: one equation:** wall distance and the Spalart–Allmaras model, verified on published cases | ✅ |
 | 0.2.16 | **Turbulence: two equations:** the k-ω SST model, verified on published cases | ⬜ |
 | 0.2.17 | **Turbulence checks:** flat plate, bump and step cases in the verification report | ⬜ |
 | 0.2.18 | **Large eddy simulation:** 3D, time-dependent; Smagorinsky and dynamic sub-grid models; turbulent channel flow against published direct simulations (added at the user's request, 2026-11-28) | ⬜ |

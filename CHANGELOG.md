@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.15
+## 0.2.15 — 2026-12-29
 
 Turbulence, first model: the Spalart–Allmaras model and the distance to the walls.
 
