@@ -54,17 +54,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.2.14",
-      "title": "External solver: OpenFOAM",
-      "when": "Next",
-      "items": [
-        "The same for OpenFOAM"
-      ]
-    },
-    {
       "v": "0.2.15",
       "title": "Turbulence: one equation",
-      "when": "Later",
+      "when": "Next",
       "items": [
         "Wall distance and the Spalart–Allmaras model, verified on published cases"
       ]

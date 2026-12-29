@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.14 — (unreleased)
+## 0.2.14 — 2026-12-29
 
 OpenFOAM as a third solver, run as a separate program you install.
 
