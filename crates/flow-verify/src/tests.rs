@@ -55,8 +55,9 @@ fn the_full_suite_passes() {
     assert_pass(&rows);
     // Every row of the record shipped with this build is still produced, and still passes.
     let shipped = shipped();
-    // Rows comparing with SU2 come from `external::su2` where SU2 is installed, not from the suite.
-    let own = |c: &&Check| c.tier < 5 && !c.case.ends_with(crate::external::SU2_CASE);
+    // Rows comparing with SU2 and OpenFOAM come from `external::su2` and `external::openfoam`
+    // where those programs are installed, not from the suite.
+    let own = |c: &&Check| c.tier < 5 && !c.case.ends_with(crate::external::SU2_CASE) && !c.case.ends_with(crate::external::OPENFOAM_CASE);
     for s in shipped.checks.iter().filter(own) {
         let now = rows.iter().find(|c| c.tier == s.tier && c.case == s.case && c.quantity == s.quantity).unwrap_or_else(|| panic!("the shipped record has a row the suite no longer makes: {} | {}", s.case, s.quantity));
         assert!(now.pass);
@@ -270,6 +271,21 @@ fn flow_in_3d_meets_its_exact_answers() {
     assert_pass(&rows);
 }
 
+
+#[test]
+#[ignore = "where OpenFOAM is installed: a couple of minutes in release mode (Datum Flow against OpenFOAM on the cylinder and the cavity)"]
+fn openfoam_agrees_with_datum_flow_where_it_is_installed() {
+    match crate::external::openfoam() {
+        Ok(rows) => {
+            for r in &rows {
+                eprintln!("OpenFOAM {} | {} | ref {} result {} err {:.2e} tol {:.1e} {}", r.case, r.quantity, r.reference, r.result, r.error, r.tolerance, if r.pass { "PASS" } else { "FAIL" });
+            }
+            assert_pass(&rows);
+            assert_eq!(rows.len(), 9);
+        }
+        Err(why) => eprintln!("SKIPPED (not counted): {why}"),
+    }
+}
 
 #[test]
 #[ignore = "where SU2 is installed: a couple of minutes in release mode (Datum Flow against SU2 on the cylinder and the cavity)"]

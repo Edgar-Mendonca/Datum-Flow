@@ -55,7 +55,7 @@ export const StatusBadges = () => {
     if (!out()!.has_results || !s) return ["none", "Not solved", "Solve › Solve meshes and solves", go];
     // In time: the time reached (a march that stopped early is not "converged").
     if (s.t != null) return s.converged ? ["ok", `t = ${fmt("time", s.t, 3)}`, s.message, go] : ["warn", `Stopped at t = ${fmt("time", s.t, 3)}`, s.message, go];
-    // Solved by SU2 (0.2.13): said on the badge, so its answer is never taken for Datum Flow's own.
+    // Solved by SU2 (0.2.13) or OpenFOAM (0.2.14): said on the badge, so its answer is never taken for Datum Flow's own.
     const by = s.solver ? `${s.solver} · ` : "";
     if (s.converged) return ["ok", `${by}Converged in ${iterations(s)}`, s.message, go];
     return s.stopped ? ["warn", `${by}Stopped`, s.message, go] : ["bad", `${by}Did not converge`, s.message, go];

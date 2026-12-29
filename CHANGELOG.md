@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.14 — (unreleased)
+
+OpenFOAM as a third solver, run as a separate program you install.
+
+- **Solve with OpenFOAM.** Solve › Solver › OpenFOAM (or Solver settings › Solved by) solves the model with OpenFOAM, a free, open-source flow solver you install yourself (openfoam.com or openfoam.org). Datum Flow never includes it: it writes an OpenFOAM case from the model, runs OpenFOAM's steady solver as its own program with a time limit, follows its residuals in the residual plot, and reads its answer back. Stop ends OpenFOAM; the answer it last wrote is then shown.
+- **The same mesh.** OpenFOAM is given Datum Flow's own mesh as one layer of cells, as deep as the model: each six-node triangle cut into four straight triangles through its corner and midside nodes, each a prism. Every boundary becomes one patch; inlets and moving walls get Datum Flow's own speed, face by face, so any profile, formula, table or flow rate is given and the inflow is exactly Datum Flow's.
+- **Back onto the nodes.** OpenFOAM keeps one value per cell: at each node of Datum Flow's mesh its value is a least-squares fit through the cells round it. Views, probes, lines and values then work on OpenFOAM's answer as on Datum Flow's own; forces and flows are worked out with Datum Flow's equations, and OpenFOAM's own wall forces (its forces function object, where it works) are listed beside them (Values › OpenFOAM's own forces).
+- **What OpenFOAM is given.** Steady 2D laminar flow without heat: inlets, outlets at a pressure, fixed and moving walls, symmetry lines, the fluid's kinematic viscosity. Anything else (heat, flow in time, 3D, round bodies, solid parts, periodic boundaries, pressure inlets, fluids whose viscosity changes) is refused by the checks before solving, each with its reason.
+- **Results marked as OpenFOAM's.** The Solve badge, the results, the Values page and the saved file say the results are OpenFOAM's, with its version.
+- **Finding OpenFOAM.** File › Options › OpenFOAM takes its etc/bashrc, its folder, or the folder of its simpleFoam (on Windows, a Linux path is a bashrc inside WSL); empty looks in the `DATUM_OPENFOAM` variable, on the PATH, then in the usual install folders. Find shows the version found, or says plainly that it is not there and where to get it. File › Options › OpenFOAM's files keeps each run's case in a folder of yours.
+- **Write OpenFOAM Case.** Solve › Write OpenFOAM Case… writes the case (constant/, system/, 0/) into a folder, to run OpenFOAM yourself. Solve › OpenFOAM Log… saves what OpenFOAM printed.
+- **Compared.** Where OpenFOAM is installed, the verification report compares it with Datum Flow on the cylinder benchmark and the cavity at Re 1000, on the same mesh; elsewhere those rows are left out and the report says so.
+
 ## 0.2.13 — 2026-12-29
 
 SU2 as a second solver, run as a separate program you install.

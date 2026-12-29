@@ -28,6 +28,13 @@ External programs (never included, never linked)
   file, an inlet profile), runs SU2_CFD as a separate program and reads the text files it writes
   (its restart file and history, as CSV). No SU2 code is linked, bundled in the installer or
   copied into this repository.
+- OpenFOAM (GPL-3.0, https://www.openfoam.com and https://openfoam.org): an optional flow solver
+  the person installs (0.2.14). Datum Flow writes an OpenFOAM case of its own (a mesh in
+  OpenFOAM's polyMesh text format, the fluid, the boundary values and the solver's controls),
+  runs OpenFOAM's programs (simpleFoam or foamRun, and postProcess) as separate processes and
+  reads the ASCII text files they write (the fields U and p, the forces function object's
+  output). No OpenFOAM code is linked, bundled in the installer or copied into this repository,
+  and none of its tutorial cases is used.
 
 Desktop shell (Rust crates)
 - Tauri 2 and tauri-plugin-dialog (MIT OR Apache-2.0, https://tauri.app).

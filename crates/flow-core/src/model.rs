@@ -635,6 +635,9 @@ pub struct SolverSettings {
     /// How SU2 is run (0.2.13); left out of the file while default.
     #[serde(skip_serializing_if = "Su2Settings::is_default")]
     pub su2: Su2Settings,
+    /// How OpenFOAM is run (0.2.14); left out of the file while default.
+    #[serde(skip_serializing_if = "OpenFoamSettings::is_default")]
+    pub openfoam: OpenFoamSettings,
 }
 fn is_zero_u32(v: &u32) -> bool { *v == 0 }
 
@@ -648,6 +651,10 @@ pub enum External {
     /// SU2 (su2code.github.io), an open-source finite-volume solver the person installs; Datum
     /// Flow writes its case, runs it as a separate program and reads its answer back.
     Su2,
+    /// OpenFOAM (openfoam.com, openfoam.org), an open-source finite-volume toolbox the person
+    /// installs (0.2.14); run the same way.
+    #[serde(rename = "openfoam")]
+    OpenFoam,
 }
 impl External {
     pub fn is_own(&self) -> bool { *self == External::Own }
@@ -680,9 +687,33 @@ impl Su2Settings {
         None
     }
 }
+/// How OpenFOAM is run (0.2.14): its steady solver's iterations (SIMPLE) towards the steady flow.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenFoamSettings {
+    /// Most iterations.
+    pub iterations: u32,
+    /// Converged when the initial residual of every equation (OpenFOAM's own, normalised) is below this.
+    pub residual: f64,
+    /// Longest run before OpenFOAM is stopped (s).
+    pub limit: f64,
+}
+impl Default for OpenFoamSettings {
+    fn default() -> Self { OpenFoamSettings { iterations: 20_000, residual: 1e-7, limit: 1800.0 } }
+}
+impl OpenFoamSettings {
+    pub fn is_default(&self) -> bool { *self == OpenFoamSettings::default() }
+    pub fn problem(&self) -> Option<&'static str> {
+        if !(self.residual.is_finite() && self.limit.is_finite()) { return Some("Every OpenFOAM setting must be a number."); }
+        if self.iterations == 0 || self.iterations > 1_000_000 { return Some("OpenFOAM's iterations must be from 1 to 1 000 000."); }
+        if !(1e-14..=0.1).contains(&self.residual) { return Some("OpenFOAM's residual must be from 10⁻¹⁴ to 0.1."); }
+        if !(1.0..=604_800.0).contains(&self.limit) { return Some("OpenFOAM's time limit must be from 1 s to a week."); }
+        None
+    }
+}
 impl Default for SolverSettings {
     fn default() -> Self {
-        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false, time: TimeSettings::default(), supg: false, linear: Linear::Auto, threads: 0, external: External::Own, su2: Su2Settings::default() }
+        SolverSettings { max_iter: 40, tol: 1e-8, picard: 3, continuation: Continuation::Auto, grad_div: 0.0, allow_turbulent: false, time: TimeSettings::default(), supg: false, linear: Linear::Auto, threads: 0, external: External::Own, su2: Su2Settings::default(), openfoam: OpenFoamSettings::default() }
     }
 }
 
@@ -1206,6 +1237,10 @@ impl Model {
         if s.su2.problem().is_some() {
             s.su2 = Su2Settings::default();
             notes.push("SU2's settings could not be used and were set back to their defaults.".into());
+        }
+        if s.openfoam.problem().is_some() {
+            s.openfoam = OpenFoamSettings::default();
+            notes.push("OpenFOAM's settings could not be used and were set back to their defaults.".into());
         }
         if s.time.problem().is_some() {
             s.time = TimeSettings { on: s.time.on, ..TimeSettings::default() };

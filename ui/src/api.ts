@@ -33,10 +33,13 @@ export interface Layers { count: number; first: number; growth: number }
 export interface Adapt { monitor: string; tol: number; cycles: number; max_elements: number }
 export interface MeshSettings { size: number; wall: number; corner: number; wake: number; growth: number; min_angle: number; refine: Refine[]; layers?: Layers; adapted?: [number, number, number][]; adapt?: Adapt }
 export interface AdaptCycle { elements: number; unknowns: number; value: number; change: number | null; seconds: number }
-export interface SolverSettings { max_iter: number; tol: number; picard: number; continuation: "auto" | "always" | "off"; grad_div: number; allow_turbulent: boolean; time?: TimeSettings; supg?: boolean; linear?: "auto" | "direct" | "iterative"; threads?: number; external?: "own" | "su2"; su2?: Su2Settings }
+export interface SolverSettings { max_iter: number; tol: number; picard: number; continuation: "auto" | "always" | "off"; grad_div: number; allow_turbulent: boolean; time?: TimeSettings; supg?: boolean; linear?: "auto" | "direct" | "iterative"; threads?: number; external?: "own" | "su2" | "openfoam"; su2?: Su2Settings; openfoam?: OpenFoamSettings }
 /** How SU2 is run (crates/flow-core/src/model.rs Su2Settings, 0.2.13). */
 export interface Su2Settings { iterations: number; orders: number; cfl: number; limit: number }
 export const SU2_DEFAULT: Su2Settings = { iterations: 20000, orders: 8, cfl: 1000, limit: 1800 };
+/** How OpenFOAM is run (crates/flow-core/src/model.rs OpenFoamSettings, 0.2.14). */
+export interface OpenFoamSettings { iterations: number; residual: number; limit: number }
+export const OPENFOAM_DEFAULT: OpenFoamSettings = { iterations: 20000, residual: 1e-7, limit: 1800 };
 /** Solving in time (crates/flow-core/src/model.rs TimeSettings); absent from the file while off and unchanged. */
 export interface TimeSettings { on: boolean; end: number; step: number; adaptive: boolean; accuracy: number; ramp: number; max_steps: number; max_step: number; frames: number; start_temperature: number }
 export const TIME_DEFAULT: TimeSettings = { on: false, end: 1, step: 0, adaptive: true, accuracy: 1e-3, ramp: 0, max_steps: 5000, max_step: 0, frames: 50, start_temperature: 0 };
@@ -103,7 +106,7 @@ export type Op =
   | { op: "set_mesh"; mesh: MeshSettings } | { op: "set_solver"; solver: SolverSettings } | { op: "set_monitors"; monitors: Monitor[] } | { op: "set_probes"; probes: Probe[] }
   | { op: "set_lines"; lines: Line[] } | { op: "set_formulas"; formulas: FieldFormula[] } | { op: "set_seeds"; seeds: Seed[] } | { op: "set_view"; view: View } | { op: "replace"; model: Model }
   | { op: "set_params"; params: Param[]; uses: Use[] } | { op: "set_sweep"; sweep: Sweep } | { op: "set_three"; three: Three | null } | { op: "set_cap"; end: boolean; boundary?: number; new?: Boundary["kind"] | null };
-export interface Options { autosave: number; beta: boolean; theme: string; openLast: boolean; units: "SI" | "US"; snap: boolean; grid: boolean; map: string; paper: string; landscape: boolean; company: string; keepResults: boolean; gmsh?: string; su2?: string; su2Folder?: string }
+export interface Options { autosave: number; beta: boolean; theme: string; openLast: boolean; units: "SI" | "US"; snap: boolean; grid: boolean; map: string; paper: string; landscape: boolean; company: string; keepResults: boolean; gmsh?: string; su2?: string; su2Folder?: string; openfoam?: string; openfoamFolder?: string }
 
 /** A number typed by a person: "−" and "," are understood ("1,5" is 1.5, "1,200" is 1200); empty
  * or not a number gives null. */

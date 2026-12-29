@@ -10,6 +10,7 @@ import * as H from "./help";
 import { Icon, Text, Pick, Check } from "./ui";
 import { Help } from "./help";
 import { findSu2, su2Found } from "./su2";
+import { findOpenFoam, foamFound } from "./openfoam";
 import { listen, invoke, Out } from "./api";
 
 type Info = { current: string; latest: string | null; beta: boolean; available: boolean; notes: string; published: string; url: string | null; sums: string | null; size: number; page: string };
@@ -147,6 +148,9 @@ const OptionsPage = () => {
         <Opt l="SU2" hint="Where SU2's solver is (SU2_CFD.exe on Windows, or its folder), for Solve › Solver › SU2. Empty: DATUM_SU2, then the PATH. SU2 is a free flow solver you install yourself (su2code.github.io); Datum Flow runs it as a separate program and never includes it."><span class="inline"><Text value={o().su2 ?? ""} placeholder="on the PATH" set={v => put("su2", v.trim())} /><button class="btn sm" data-su2="find" onClick={() => findSu2(o().su2 ?? "")}>Find</button></span>
           <Show when={su2Found()}>{f => <small class="su2found" classList={{ ok: f().ok, bad: !f().ok }} data-su2="found">{f().text}</small>}</Show></Opt>
         <Opt l="SU2's files" hint="A folder to keep the case SU2 is given and the files it writes (mesh.su2, case.cfg, inlet.dat, restart_flow.csv, history.csv). Empty: a temporary folder, removed after each run."><Text value={o().su2Folder ?? ""} placeholder="a temporary folder" set={v => put("su2Folder", v.trim())} /></Opt>
+        <Opt l="OpenFOAM" hint="Where OpenFOAM is, for Solve › Solver › OpenFOAM: its etc/bashrc (or the folder holding etc/bashrc), or the folder of its simpleFoam. On Windows, a Linux path such as /usr/lib/openfoam/openfoam2406/etc/bashrc is a bashrc inside WSL. Empty: DATUM_OPENFOAM, then the PATH, then the usual install folders. OpenFOAM is a free flow solver you install yourself (openfoam.com, openfoam.org); Datum Flow runs it as a separate program and never includes it."><span class="inline"><Text value={o().openfoam ?? ""} placeholder="found by itself" set={v => put("openfoam", v.trim())} /><button class="btn sm" data-openfoam="find" onClick={() => findOpenFoam(o().openfoam ?? "")}>Find</button></span>
+          <Show when={foamFound()}>{f => <small class="su2found" classList={{ ok: f().ok, bad: !f().ok }} data-openfoam="found">{f().text}</small>}</Show></Opt>
+        <Opt l="OpenFOAM's files" hint="A folder to keep the case OpenFOAM is given and what it writes (constant/, system/, 0/, the answer's folder, postProcessing/, the log). Empty: a temporary folder, removed after each run."><Text value={o().openfoamFolder ?? ""} placeholder="a temporary folder" set={v => put("openfoamFolder", v.trim())} /></Opt>
         <Opt l="Recovery copy every" hint="A copy is kept while you work, so a crash or power cut loses little. 0 turns it off."><span class="inline"><input type="number" min="0" style={{ width: "70px" }} value={o().autosave} onChange={e => put("autosave", Math.max(0, Math.round(+e.currentTarget.value || 0)))} /> minutes</span></Opt>
       </Sec>
       <Sec t="New models" about="Defaults given to every new model. Each model keeps its own settings afterwards.">

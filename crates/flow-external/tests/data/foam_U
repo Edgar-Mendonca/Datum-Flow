@@ -1,0 +1,34 @@
+/* A sample velocity field written for Datum Flow's tests: three cells. */
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volVectorField;
+    location    "3";
+    object      U;
+}
+// * * * //
+
+dimensions      [0 1 -1 0 0 0 0];
+
+internalField   nonuniform List<vector> 
+3
+(
+(0.5 0.125 0)
+(-1.5e-03 2 0)
+(0 0 0)
+)
+;
+
+boundaryField
+{
+    wall
+    {
+        type            noSlip;
+    }
+    in
+    {
+        type            fixedValue;
+        value           nonuniform List<vector> 2((1 0 0) (1 0 0));
+    }
+}

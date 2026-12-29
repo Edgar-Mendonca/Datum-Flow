@@ -47,11 +47,17 @@ struct Options {
     su2: String,
     /// A folder to keep SU2's case and answer files in (0.2.13): empty for a temporary folder, removed after the run.
     su2_folder: String,
+    /// Where OpenFOAM is (0.2.14; a program the person installs): its etc/bashrc, its folder or
+    /// its simpleFoam (on Windows, a Linux path is a bashrc in WSL). Empty: DATUM_OPENFOAM, the
+    /// PATH, then the usual install folders.
+    openfoam: String,
+    /// A folder to keep OpenFOAM's case in (0.2.14): empty for a temporary folder, removed after the run.
+    openfoam_folder: String,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { autosave: 5, beta: false, theme: "auto".into(), open_last: false, units: "SI".into(), snap: true, grid: true, map: "viridis".into(), paper: "A4".into(), landscape: true, company: String::new(), keep_results: true, gmsh: String::new(), su2: String::new(), su2_folder: String::new() }
+        Self { autosave: 5, beta: false, theme: "auto".into(), open_last: false, units: "SI".into(), snap: true, grid: true, map: "viridis".into(), paper: "A4".into(), landscape: true, company: String::new(), keep_results: true, gmsh: String::new(), su2: String::new(), su2_folder: String::new(), openfoam: String::new(), openfoam_folder: String::new() }
     }
 }
 
@@ -80,6 +86,7 @@ impl App {
     fn new(opts: Options) -> App {
         let mut a = App { doc: Doc::new(Model::default()), path: None, saved: None, notes: vec![], opts, engine: Engine::default(), stop: None, sketch: None, sweep: None, frames_to: None };
         a.engine.su2 = su2_paths(&a.opts);
+        a.engine.openfoam = openfoam_paths(&a.opts);
         a.load(Model::default(), None, vec![]);
         a
     }
@@ -598,6 +605,7 @@ async fn export_text(st: State<'_, St>, what: String, index: Option<usize>) -> R
         "vtu" => a.engine.vtu(&a.doc.m),
         "msh" => a.engine.msh(&a.doc.m),
         "su2_log" => a.engine.su2_log().map(str::to_string).ok_or_else(|| "SU2 has not run yet: solve with SU2 first.".into()),
+        "openfoam_log" => a.engine.openfoam_log().map(str::to_string).ok_or_else(|| "OpenFOAM has not run yet: solve with OpenFOAM first.".into()),
         "probes" => a.engine.probes_csv(&a.doc.m),
         "line" => a.engine.line_csv(&a.doc.m, index.unwrap_or(0)),
         "sweep" => a.sweep.as_ref().map(flow_cli::sweep::csv).ok_or_else(|| "Run a sweep first.".into()),
@@ -798,12 +806,38 @@ fn set_options(app: AppHandle, st: State<St>, opts: Options) -> Out {
     }
     let mut a = st.lock();
     a.engine.su2 = su2_paths(&opts);
+    a.engine.openfoam = openfoam_paths(&opts);
     a.opts = opts;
     out(&a)
 }
 
 fn su2_paths(o: &Options) -> flow_cli::engine::Su2Paths {
     flow_cli::engine::Su2Paths { exe: o.su2.clone(), folder: o.su2_folder.clone() }
+}
+
+fn openfoam_paths(o: &Options) -> flow_cli::engine::OpenFoamPaths {
+    flow_cli::engine::OpenFoamPaths { exe: o.openfoam.clone(), folder: o.openfoam_folder.clone() }
+}
+
+/// File › Options › OpenFOAM: whether OpenFOAM is found where the options say (or in
+/// DATUM_OPENFOAM, on the PATH, in the usual folders), and its version.
+#[tauri::command]
+async fn openfoam_info(path: String) -> R<String> {
+    guard(|| flow_external::openfoam::locate(&path).map(|p| format!("OpenFOAM {} at {}", p.version, p.place())))
+}
+
+/// Solve › Write OpenFOAM Case: the model's OpenFOAM case (constant/, system/, 0/) written into a
+/// folder the person chooses (or `folder`), without running OpenFOAM. Returns the folder, None when cancelled.
+#[tauri::command]
+async fn openfoam_export(app: AppHandle, st: State<'_, St>, folder: Option<String>) -> R<Option<String>> {
+    let files = {
+        let mut a = st.lock();
+        let (m, rev) = (a.doc.m.clone(), a.doc.revision);
+        guard(|| a.engine.openfoam_case(&m, rev))?
+    };
+    let Some(dir) = folder.map(PathBuf::from).or_else(|| app.dialog().file().blocking_pick_folder().and_then(|f| f.into_path().ok())) else { return Ok(None) };
+    flow_external::write_files(&dir, &files)?;
+    Ok(Some(dir.display().to_string()))
 }
 
 /// File › Options › SU2: whether SU2 is found where the options say (or on the PATH), and its version.
@@ -1002,7 +1036,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, mesh3, mesh3_view, import_mesh, clear_mesh3, check, solve_start, solve_stop, su2_info, su2_export, targets, sweep_start, sweep_table, adapt_start, summary, field, field3, probes3, field_ranges,
+            state, apply, sketch_open, sketch_cmd, sketch_view, sketch_finish, sketch_cancel, undo, redo, new_doc, fluid_preset, import_dxf, mesh, mesh_view, mesh3, mesh3_view, import_mesh, clear_mesh3, check, solve_start, solve_stop, su2_info, su2_export, openfoam_info, openfoam_export, targets, sweep_start, sweep_table, adapt_start, summary, field, field3, probes3, field_ranges,
             paths, across, arrows, probe, probes, line, values, export_text, verification, open, save, save_file, save_pdf, options, set_options, autosave, recovery, recover, recent, startup_file, open_link, version, quit, check_update, install_update, guide, show_frame, frames_target, save_frame
         ])
         .run(tauri::generate_context!())

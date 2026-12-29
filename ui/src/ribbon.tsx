@@ -5,7 +5,8 @@ import { act, out, tab, setTab, setBackstage, openMenu, Item, openDialog, closeD
 import { C, ALL_CMDS, cmd } from "./cmds";
 import { running, summary, showQuality } from "./sim";
 import { extrude, revolve, flat, make3, importMesh, exportMsh, show3d, setShow3d, mesh3 } from "./view3d";
-import { bySu2, setExternal, writeSu2Case, saveSu2Log } from "./su2";
+import { bySu2, byOutside, setExternal, writeSu2Case, saveSu2Log } from "./su2";
+import { byOpenFoam, writeOpenFoamCase, saveOpenFoamLog } from "./openfoam";
 import { Icon } from "./ui";
 import { Help } from "./help";
 import * as H from "./help";
@@ -154,8 +155,9 @@ export const Ribbon = () => (
       <G l="Run" h="solve"><B big i="solve" l="Solve" off={running()} run={() => cmd("solve")} /><B big i="stop" l="Stop" off={!running()} run={() => cmd("stop")} /><B big i="resume" l="Resume" off={running() || !out()?.has_results} run={() => cmd("resume")} title="Carry on from the last answer: after a stop, or with more iterations" /></G>
       <G l="Study" h="sweep"><B big i="param" l="Parameters" run={() => C.params()} title="Named values that drive the model: speeds, temperatures, sizes" /><B big i="sweep" l="Sweep" run={() => C.sweep()} title="Run the model over a range of one parameter, with a table and a chart" /></G>
       <G l="Time" h="time"><B big i="clock" l="In Time" on={!!out()?.m.solver.time?.on} run={() => C.inTime(!out()?.m.solver.time?.on)} title="Follow the flow through time from rest, instead of solving the steady flow" /><S><B i="clock" l="Time steps…" run={() => C.go("solver")} /></S></G>
-      <G l="Solver" h="su2"><B big i="solve" l="Datum Flow" on={!bySu2()} run={() => setExternal("own")} title="Solve with Datum Flow's own finite-element solver" /><B big i="export" l="SU2" on={bySu2()} run={() => setExternal("su2")} title="Solve with SU2, a free solver you install yourself, run as a separate program" />
-        <S><B i="folder" l="Write SU2 Case…" run={writeSu2Case} title="Write the model as an SU2 case in a folder, without running it" /><B i="doc" l="SU2 Log…" off={!summary()?.solver} run={saveSu2Log} title="Save what SU2 printed on its last run" /></S></G>
+      <G l="Solver" h="su2"><B big i="solve" l="Datum Flow" on={!byOutside()} run={() => setExternal("own")} title="Solve with Datum Flow's own finite-element solver" /><B big i="export" l="SU2" on={bySu2()} run={() => setExternal("su2")} title="Solve with SU2, a free solver you install yourself, run as a separate program" /><B big i="export" l="OpenFOAM" on={byOpenFoam()} run={() => setExternal("openfoam")} title="Solve with OpenFOAM, a free solver you install yourself, run as a separate program" />
+        <S><B i="folder" l="Write SU2 Case…" run={writeSu2Case} title="Write the model as an SU2 case in a folder, without running it" /><B i="doc" l="SU2 Log…" off={!summary()?.solver?.startsWith("SU2")} run={saveSu2Log} title="Save what SU2 printed on its last run" /></S>
+        <S><B i="folder" l="Write OpenFOAM Case…" run={writeOpenFoamCase} title="Write the model as an OpenFOAM case in a folder, without running it" /><B i="doc" l="OpenFOAM Log…" off={!summary()?.solver?.startsWith("OpenFOAM")} run={saveOpenFoamLog} title="Save what OpenFOAM printed on its last run" /></S></G>
       <G l="Settings" h="solversettings"><B big i="opts" l="Solver Settings" run={() => C.go("solver")} /></G>
       <G l="Watch" h="bottom"><B big i="resid" l="Residuals" run={() => C.panel("residuals")} /><B big i="monitor" l="Monitors" run={() => C.panel("monitors")} /><S><B i="messages" l="Messages" run={() => C.panel("messages")} /><B i="wizard" l="Checks" run={() => { C.panel("checks"); cmd("check"); }} /></S></G>
     </Show>

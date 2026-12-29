@@ -1,6 +1,6 @@
 [package]
 name = "flow-external"
-description = "Datum Flow engine: outside solvers run as separate programs the person installs (SU2 from 0.2.13): their cases written from the model, the program run, and its answer read back onto Datum Flow's mesh."
+description = "Datum Flow engine: outside solvers run as separate programs the person installs (SU2 from 0.2.13, OpenFOAM from 0.2.14): their cases written from the model, the program run, and its answer read back onto Datum Flow's mesh."
 version.workspace = true
 license.workspace = true
 edition.workspace = true

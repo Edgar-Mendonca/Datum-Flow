@@ -1339,6 +1339,89 @@ const shots = path.join(__dirname, "shots");
   fs.rmSync(tmp, { recursive: true, force: true });
   }
 
+  // ---------- 0.2.14: OpenFOAM as an outside solver (a stand-in install: OpenFOAM itself is not installed here)
+  {
+  const os = require("os");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "datum-flow-openfoam-ui-"));
+  const inst = path.join(tmp, "openfoam"), bin = path.join(inst, "bin");
+  fs.mkdirSync(path.join(inst, "etc"), { recursive: true }); fs.mkdirSync(bin, { recursive: true });
+  const rc = path.join(inst, "etc", "bashrc");
+  fs.writeFileSync(rc, `export WM_PROJECT_VERSION=v9900\nexport PATH=${JSON.stringify(bin)}:$PATH\n`);
+  for (const [name, what] of [["simpleFoam", "solve"], ["postProcess", "post"]]) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(__dirname, "fake_openfoam.cjs"))} ${what} "$@"\n`, { mode: 0o755 });
+  await openExample("Channel flow");
+  // File › Options › OpenFOAM: not found is said plainly, with where to get it; found shows the version.
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  await p.click('.bs button:has-text("Options")'); await p.waitForSelector(".options");
+  const foamField = ".opt:has(b:text-is('OpenFOAM')) input";
+  await p.fill(foamField, "/no/such/openfoam/etc/bashrc"); await p.keyboard.press("Tab"); await p.click('[data-openfoam="find"]'); await p.waitForSelector('[data-openfoam="found"]');
+  check("Options › OpenFOAM: a path where OpenFOAM is not is said plainly", (await text('[data-openfoam="found"]')).includes("OpenFOAM was not found at /no/such/openfoam/etc/bashrc"), await text('[data-openfoam="found"]'));
+  await p.fill(foamField, ""); await p.keyboard.press("Tab"); await p.click('[data-openfoam="find"]'); await p.waitForTimeout(1500);
+  const auto = await text('[data-openfoam="found"]');
+  check("Options › OpenFOAM empty: an installed OpenFOAM is found by itself, else it says where to get it", auto.includes("openfoam.com") || /^OpenFOAM \S+ at /.test(auto), auto);
+  await p.fill(foamField, rc); await p.keyboard.press("Tab"); await p.click('[data-openfoam="find"]'); await p.waitForTimeout(800);
+  check("Options › OpenFOAM finds the install by its bashrc and shows its version", (await text('[data-openfoam="found"]')).startsWith(`OpenFOAM v9900 at ${rc}`) && await p.locator('[data-openfoam="found"].ok').count() === 1, await text('[data-openfoam="found"]'));
+  check("Options › OpenFOAM's files is offered", (await text(".options")).includes("OpenFOAM's files"));
+  await shot("50-options-openfoam"); await hear();
+  await p.click(".osave .btn.pri"); await p.waitForTimeout(300);
+  await p.click(".bs .back"); await p.waitForTimeout(250);
+  // Solve › Solver › OpenFOAM.
+  await tab("Solve");
+  await p.click('.ribbon .grp:has(.cap:has-text("Solver")) .rb:has-text("OpenFOAM")'); await p.waitForTimeout(250);
+  check("Solve › Solver › OpenFOAM sets the model to be solved by OpenFOAM", (await state()).m.solver.external === "openfoam");
+  check("the OpenFOAM button is lit, Datum Flow's and SU2's not", await p.locator('.ribbon .grp:has(.cap:has-text("Solver")) .rb.on:has-text("OpenFOAM")').count() === 1 && await p.locator('.ribbon .grp:has(.cap:has-text("Solver")) .rb.on:has-text("Datum Flow")').count() === 0 && await p.locator('.ribbon .grp:has(.cap:has-text("Solver")) .rb.on:has-text("SU2")').count() === 0);
+  check("Solve › Solver offers Write OpenFOAM Case and OpenFOAM Log (off before a run)", await p.locator('.ribbon .rb:has-text("Write OpenFOAM Case")').count() === 1 && await p.locator('.ribbon .rb:has-text("OpenFOAM Log")').count() === 1);
+  await p.click('.ribbon .rb:has-text("Solver Settings")'); await p.waitForSelector(".ifield:has(label:text-is('Residual'))", { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(300);
+  const ins = await p.evaluate(() => document.body.textContent);
+  check("the solver settings show OpenFOAM's own: iterations, residual, time limit", ["Residual", "Time limit", "Write OpenFOAM case", "openfoam.com"].every(w => ins.includes(w)) && !ins.includes("Picard steps") && !ins.includes("CFL number"), ins.slice(0, 500));
+  await p.fill(".insp .ifield:has(label:text-is('Residual')) input", "1e-6"); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
+  check("OpenFOAM's residual typed is the model's", (await state()).m.solver.openfoam?.residual === 1e-6, JSON.stringify((await state()).m.solver.openfoam));
+  await shot("51-solver-openfoam"); await hear();
+  await p.click('.insp .isec:has(h3:has-text("Solved by")) .help'); await p.waitForTimeout(150);
+  const card = await text(".dlg");
+  check("the ? card explains OpenFOAM: a separate program you install, its mesh, the fit at the nodes, what is refused", ["openfoam.com", "separate program", "polyMesh", "least-squares", "refused by the checks", "WSL"].every(w => card.includes(w)), card.slice(0, 300));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(100);
+  // What OpenFOAM cannot be given is refused by the checks, saying why.
+  await ask("apply", { op: { op: "set_physics", physics: { ...(await state()).m.physics, heat: true } } });
+  const refused = (await ask("check")).ok;
+  check("with OpenFOAM, heat is refused by the checks with its reason", refused.some(i => i.level === "error" && i.text.includes("OpenFOAM cannot be given this model: heat is on")), JSON.stringify(refused.map(i => i.text)));
+  await ask("undo");
+  // Solve: OpenFOAM (the stand-in) runs, its residuals come in, its answer is read back and marked.
+  await run("Solve"); await solved(60000);
+  const s2 = (await ask("summary")).ok;
+  check("Solve runs OpenFOAM and reads its answer back: converged, from OpenFOAM", s2?.converged && s2.solver === "OpenFOAM v9900" && s2.history.length === 20 && s2.message.includes("Solved by OpenFOAM v9900"), JSON.stringify(s2?.message));
+  check("the Solve badge says the results are OpenFOAM's", (await text('.stbar [data-badge="solve"]')).includes("OpenFOAM v9900") && (await text('.stbar [data-badge="solve"]')).includes("Converged in 20"), await text('.stbar [data-badge="solve"]'));
+  check("OpenFOAM's residuals, as it printed them, are the solve's history", s2.history.every(r => r.kind === "OpenFOAM") && Math.abs(Math.log10(s2.history[19].continuity) + 0.45 * 20) < 1e-9 && Math.abs(Math.log10(s2.history[19].momentum) + 0.42 * 20) < 1e-9, JSON.stringify(s2.history[19]));
+  await p.click('.side button:has-text("Values")'); await p.waitForFunction(() => document.querySelector(".pgview")?.textContent.includes("OpenFOAM's own forces"), null, { timeout: 15000 }).catch(() => {}); await p.waitForTimeout(200);
+  const vs = await p.evaluate(() => document.querySelector(".pgview")?.textContent ?? "");
+  check("the Values page says the results are OpenFOAM's, fitted at the nodes, and lists OpenFOAM's own forces", vs.includes("These are OpenFOAM v9900's results") && vs.includes("fitted at each node") && vs.includes("OpenFOAM's own forces") && vs.includes("Plates: force x"), vs.slice(0, 600));
+  const vrows = (await ask("values")).ok;
+  const own = vrows.find(r => r.group === "OpenFOAM's own forces" && r.name === "Plates: force x");
+  check("OpenFOAM's own force is its forces function object's total", own && Math.abs(own.value - 0.25) < 1e-12, JSON.stringify(own));
+  const pin = vrows.find(r => r.group === "Boundaries" && r.name === "Inlet: mean pressure") ?? vrows.find(r => r.name.startsWith("Inlet") && r.kind === "pressure");
+  check("OpenFOAM's kinematic pressure comes back times the density", pin && Math.abs(pin.value - 0.5 * (await state()).m.fluid.rho) < 0.02 * 0.5 * (await state()).m.fluid.rho, JSON.stringify(pin));
+  await shot("52-values-openfoam"); await hear();
+  const ftext = (await ask("file_text", {})).ok;
+  check("the saved file says the results are from OpenFOAM", ftext.includes('"solver": "OpenFOAM v9900"') && ftext.includes('"external": "openfoam"') && ftext.includes('"openfoam_forces"'), ftext.slice(ftext.indexOf('"summary"'), ftext.indexOf('"summary"') + 200));
+  // Write OpenFOAM Case: the files, without running OpenFOAM.
+  const caseDir = path.join(tmp, "case");
+  await p.evaluate(d => { window.__foamFolder = d; }, caseDir);
+  await tab("Solve"); await p.click('.ribbon .rb:has-text("Write OpenFOAM Case")'); await p.waitForTimeout(800);
+  check("Write OpenFOAM Case writes the mesh, the fluid, the boundary values and the controls into the folder", ["constant/polyMesh/points", "constant/polyMesh/faces", "constant/polyMesh/owner", "constant/polyMesh/neighbour", "constant/polyMesh/boundary", "constant/transportProperties", "0/U", "0/p", "system/controlDict", "system/fvSchemes", "system/fvSolution"].every(f => fs.existsSync(path.join(caseDir, f))) && fs.readFileSync(path.join(caseDir, "system/fvSolution"), "utf8").includes("1e-6;") && (await toastText()).includes("OpenFOAM case written to"), await toastText());
+  await p.click('.ribbon .rb:has-text("OpenFOAM Log")'); await p.waitForTimeout(400);
+  const log = (await calls("save_file")).pop();
+  check("OpenFOAM Log saves what OpenFOAM printed", log?.name.endsWith("OpenFOAM log.txt") && log.data.includes("SIMPLE solution converged"), JSON.stringify(log?.name));
+  // Back to Datum Flow: the results are dropped (they were OpenFOAM's) and the badge no longer says OpenFOAM.
+  await p.click('.ribbon .grp:has(.cap:has-text("Solver")) .rb:has-text("Datum Flow")'); await p.waitForTimeout(300);
+  check("choosing Datum Flow again drops OpenFOAM's results", (await state()).m.solver.external !== "openfoam" && !(await state()).has_results && !(await text('.stbar [data-badge="solve"]')).includes("OpenFOAM"), await text('.stbar [data-badge="solve"]'));
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+  await ask("openfoam_paths", { exe: "/no/such/openfoam", folder: "" });
+  const nf = (await ask("check")).ok;
+  check("with OpenFOAM chosen but not found, the checks say so before solving", nf.some(i => i.level === "error" && i.text.includes("OpenFOAM was not found")), JSON.stringify(nf.map(i => i.text)));
+  await ask("openfoam_paths", { exe: "", folder: "" });
+  await hear();
+  fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
   // ---------- public words
   const all = spoken.join("\n");
   check("the window names no commercial product", named(all).length === 0, named(all).join(", "));

@@ -1,0 +1,36 @@
+/* A short sample of what OpenFOAM's steady solver prints, written for Datum Flow's tests. */
+Build  : sample
+Exec   : simpleFoam
+
+Starting time loop
+
+Time = 1
+
+smoothSolver:  Solving for Ux, Initial residual = 1, Final residual = 0.04, No Iterations 3
+smoothSolver:  Solving for Uy, Initial residual = 0.5, Final residual = 0.02, No Iterations 2
+GAMG:  Solving for p, Initial residual = 1, Final residual = 0.009, No Iterations 12
+time step continuity errors : sum local = 0.001, global = 1e-05, cumulative = 1e-05
+ExecutionTime = 0.01 s  ClockTime = 0 s
+
+Time = 2
+
+smoothSolver:  Solving for Ux, Initial residual = 0.125, Final residual = 0.005, No Iterations 3
+smoothSolver:  Solving for Uy, Initial residual = 0.25, Final residual = 0.01, No Iterations 2
+GAMG:  Solving for p, Initial residual = 0.0625, Final residual = 0.0005, No Iterations 10
+GAMG:  Solving for p, Initial residual = 0.03, Final residual = 0.0002, No Iterations 4
+time step continuity errors : sum local = 0.0001, global = 1e-06, cumulative = 1.1e-05
+ExecutionTime = 0.02 s  ClockTime = 0 s
+
+Time = 3
+
+smoothSolver:  Solving for Ux, Initial residual = 1e-08, Final residual = 1e-10, No Iterations 3
+smoothSolver:  Solving for Uy, Initial residual = 2.5e-08, Final residual = 1e-10, No Iterations 2
+GAMG:  Solving for p, Initial residual = 5e-09, Final residual = 1e-11, No Iterations 8
+time step continuity errors : sum local = 1e-12, global = 1e-14, cumulative = 1.1e-05
+ExecutionTime = 0.03 s  ClockTime = 0 s
+
+
+SIMPLE solution converged in 3 iterations
+
+End
+

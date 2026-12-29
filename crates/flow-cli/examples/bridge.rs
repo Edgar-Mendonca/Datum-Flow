@@ -116,6 +116,15 @@ fn bridge() {
                 flow_external::su2::write(&dir, &flow_external::su2::Case { files, markers: vec![] })?;
                 Ok(json!(dir.display().to_string()))
             }
+            // The same for OpenFOAM (0.2.14).
+            "openfoam_paths" => { eng.openfoam = flow_cli::engine::OpenFoamPaths { exe: args["exe"].as_str().unwrap_or("").into(), folder: args["folder"].as_str().unwrap_or("").into() }; Ok(Value::Null) }
+            "openfoam_info" => flow_external::openfoam::locate(args["path"].as_str().unwrap_or("")).map(|p| json!(format!("OpenFOAM {} at {}", p.version, p.place()))),
+            "openfoam_export" => {
+                let files = eng.openfoam_case(&doc.m, doc.revision)?;
+                let dir = std::path::PathBuf::from(args["folder"].as_str().ok_or("No folder was given.")?);
+                flow_external::write_files(&dir, &files)?;
+                Ok(json!(dir.display().to_string()))
+            }
             "check" => Ok(json!(eng.check_at(&doc.m, doc.revision))),
             // The window's worker thread and its events, in one answer: every iteration, then the end.
             "solve" => {
@@ -167,6 +176,7 @@ fn bridge() {
                 "vtu" => eng.vtu(&doc.m),
                 "msh" => eng.msh(&doc.m),
                 "su2_log" => eng.su2_log().map(str::to_string).ok_or_else(|| "SU2 has not run yet: solve with SU2 first.".to_string()),
+                "openfoam_log" => eng.openfoam_log().map(str::to_string).ok_or_else(|| "OpenFOAM has not run yet: solve with OpenFOAM first.".to_string()),
                 "sweep" => table.as_ref().map(flow_cli::sweep::csv).ok_or_else(|| "Run a sweep first.".to_string()),
                 "probes" => eng.probes_csv(&doc.m),
                 "line" => eng.line_csv(&doc.m, args["index"].as_u64().unwrap_or(0) as usize),

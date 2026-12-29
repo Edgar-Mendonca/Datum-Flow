@@ -47,6 +47,11 @@ fn main() {
         Ok(rows) => checks.extend(rows),
         Err(why) => notes.push(why),
     }
+    // Datum Flow against OpenFOAM (0.2.14): the same, where OpenFOAM is installed.
+    match flow_verify::external::openfoam() {
+        Ok(rows) => checks.extend(rows),
+        Err(why) => notes.push(why),
+    }
     // The newest record of an earlier version.
     let prev = std::fs::read_dir(dir).ok().into_iter().flatten().flatten()
         .filter_map(|f| f.file_name().to_str().and_then(|n| n.strip_suffix(".json")).map(str::to_string))

@@ -32,6 +32,7 @@ import { Side, SetupPanel, ViewPage } from "./side";
 import { StatusBadges } from "./status";
 import { View3D, show3d, initThree } from "./view3d";
 import { initSu2 } from "./su2";
+import { initOpenFoam } from "./openfoam";
 
 const TOOL_NAME: Record<string, string> = { select: "Select", pan: "Pan", rect: "Rectangle", circle: "Circle", poly: "Polygon", pick: "Pick edges" };
 
@@ -70,7 +71,7 @@ const confirmClose = () => openDialog(() => (
 const picked = () => sel().kind !== "model";
 
 const App = () => {
-  initSim(); initDraw(); initSimUi(); initThree(); initSu2();
+  initSim(); initDraw(); initSimUi(); initThree(); initSu2(); initOpenFoam();
   onMount(async () => {
     try {
       const o = await invoke<Options>("options"); setOpts(o); setThemeRaw(o.theme || "auto"); setSnapOn(o.snap); setShowGrid(o.grid); applyTheme();

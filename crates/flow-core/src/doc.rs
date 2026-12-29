@@ -439,6 +439,7 @@ fn edit(m: &mut Model, op: Op) -> Result<(), String> {
             if solver.threads > 1024 { return Err("Threads must be from 0 (every core) to 1024.".into()); }
             if let Some(e) = solver.time.problem() { return Err(e.into()); }
             if let Some(e) = solver.su2.problem() { return Err(e.into()); }
+            if let Some(e) = solver.openfoam.problem() { return Err(e.into()); }
             m.solver = solver;
         }
         Op::SetMonitors { monitors } => {

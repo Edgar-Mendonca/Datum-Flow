@@ -9,8 +9,11 @@ import { wire } from "./cmds";
 /** The model is solved by SU2. */
 export const bySu2 = () => out()?.m.solver.external === "su2";
 
-/** Solve › Solver: Datum Flow's own solver, or SU2 (a separate program). */
-export const setExternal = (v: "own" | "su2") => {
+/** The model is solved by an outside program (SU2 or OpenFOAM). */
+export const byOutside = () => (out()?.m.solver.external ?? "own") !== "own";
+
+/** Solve › Solver: Datum Flow's own solver, SU2 or OpenFOAM (separate programs). */
+export const setExternal = (v: "own" | "su2" | "openfoam") => {
   if (running()) return toast("A solve is running: stop it first.");
   return act({ op: "set_solver", solver: { ...M().solver, external: v } });
 };

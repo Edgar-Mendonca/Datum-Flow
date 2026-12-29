@@ -1,7 +1,7 @@
 // The inspector: the values of whatever is selected in the tree or the view. Every change is one
 // edit sent to the engine (`act`); the window never works a result out itself.
 import { For, Show, Switch, Match, JSX, createSignal, createMemo } from "solid-js";
-import { Geom, Pt, Shape, Boundary, Solid, MATERIALS, Fluid, MeshSettings, SolverSettings, TimeSettings, TIME_DEFAULT, Su2Settings, SU2_DEFAULT, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, Layers, Adapt, AdaptCycle, Out, num, invoke, listen } from "./api";
+import { Geom, Pt, Shape, Boundary, Solid, MATERIALS, Fluid, MeshSettings, SolverSettings, TimeSettings, TIME_DEFAULT, Su2Settings, SU2_DEFAULT, OpenFoamSettings, OPENFOAM_DEFAULT, Physics, Target, Monitor, MonitorKind, View, HeatBc, Profile, Viscosity, Layers, Adapt, AdaptCycle, Out, num, invoke, listen } from "./api";
 import { out, M, sel, setSel, act, fmt, toU, fromU, ulabel, toast, setTool, tool, pickFor, setPickFor, boundaryOf, shapeOf, edgeInfo, KIND_NAME, sameEdge, snapOn, setSnapOn, opts, saveOpts, setupOpen, setRunning, setOut, say } from "./store";
 import { Icon, Num, Pick, Check, Text, Seg, askText, Dialog, Row } from "./ui";
 import type { FieldFormula } from "./api";
@@ -12,7 +12,8 @@ import { edgeCount } from "./canvas";
 import { running, summary, arrowCount, setArrowCount, reloadSolved } from "./sim";
 import { MeshQuality, linePlot, askRange } from "./simui";
 import { ThreePanel, Mesh3Quality } from "./view3d";
-import { bySu2, setExternal, writeSu2Case, saveSu2Log } from "./su2";
+import { bySu2, byOutside, setExternal, writeSu2Case, saveSu2Log } from "./su2";
+import { byOpenFoam, writeOpenFoamCase, saveOpenFoamLog } from "./openfoam";
 /** The kind of unit of each field, for showing a range set by hand. */
 const FKIND: Record<string, string> = { speed: "speed", u: "speed", v: "speed", pressure: "pressure", temperature: "temp", vorticity: "vorticity", stream: "stream" };
 /** The kind of unit of a field, the formulas' included. */
@@ -444,16 +445,25 @@ const SolverCard = () => {
   const s = () => M().solver, put = (x: Partial<SolverSettings>) => act({ op: "set_solver", solver: { ...s(), ...x } });
   const tm = () => s().time ?? TIME_DEFAULT, putT = (x: Partial<TimeSettings>) => put({ time: { ...tm(), ...x } });
   const su = () => s().su2 ?? SU2_DEFAULT, putS = (x: Partial<Su2Settings>) => put({ su2: { ...su(), ...x } });
+  const of = () => s().openfoam ?? OPENFOAM_DEFAULT, putO = (x: Partial<OpenFoamSettings>) => put({ openfoam: { ...of(), ...x } });
   return <>
-    <Sec t="Solved by" h="su2">
-      <F l="Solver" hint="Datum Flow's own finite-element solver, or SU2: a free finite-volume solver you install yourself, run as a separate program."><Seg value={s().external ?? "own"} set={v => setExternal(v as "own" | "su2")} options={[["own", "Datum Flow"], ["su2", "SU2"]]} /></F>
-      <Show when={bySu2()} fallback={<p class="muted">Datum Flow's own solver: Taylor–Hood finite elements, Newton's method. Choose SU2 to solve the same model with SU2 and compare.</p>}>
+    <Sec t="Solved by" h={byOpenFoam() ? "openfoam" : "su2"}>
+      <F l="Solver" hint="Datum Flow's own finite-element solver, or SU2 or OpenFOAM: free finite-volume solvers you install yourself, run as separate programs."><Seg value={s().external ?? "own"} set={v => setExternal(v as "own" | "su2" | "openfoam")} options={[["own", "Datum Flow"], ["su2", "SU2"], ["openfoam", "OpenFOAM"]]} /></F>
+      <Show when={!byOutside()}><p class="muted">Datum Flow's own solver: Taylor–Hood finite elements, Newton's method. Choose SU2 or OpenFOAM to solve the same model with another program and compare.</p></Show>
+      <Show when={byOpenFoam()}>
+        <Note>OpenFOAM is a separate program you install (openfoam.com or openfoam.org; on Windows, in WSL); Datum Flow writes its case, runs its steady solver and reads its answer back onto this mesh. Steady 2D flow without heat. Where it is: File › Options › OpenFOAM.</Note>
+        <F l="Iterations" hint="The most iterations of OpenFOAM's steady solver (SIMPLE)."><Num value={of().iterations} min={1} sig={7} set={v => putO({ iterations: Math.round(v) })} /></F>
+        <F l="Residual" hint="Converged when the first residual of every equation in an iteration (OpenFOAM's own, normalised) is below this."><Num value={of().residual} min={1e-14} sig={3} set={v => putO({ residual: v })} /></F>
+        <F l="Time limit" hint="OpenFOAM is stopped if it runs longer; the answer it last wrote is then shown."><Num value={of().limit} kind="time" min={1} sig={5} set={v => putO({ limit: v })} /></F>
+        <div class="ibtns"><button class="btn sm" data-openfoam="case" onClick={writeOpenFoamCase}>Write OpenFOAM case…</button><button class="btn sm" data-openfoam="log" disabled={!summary()?.solver?.startsWith("OpenFOAM")} onClick={saveOpenFoamLog}>OpenFOAM log…</button></div>
+      </Show>
+      <Show when={bySu2()}>
         <Note>SU2 is a separate program you install (su2code.github.io); Datum Flow writes its case, runs it and reads its answer back onto this mesh. Steady 2D flow without heat. Where it is: File › Options › SU2.</Note>
         <F l="Iterations" hint="The most pseudo-time iterations SU2 may take."><Num value={su().iterations} min={1} sig={7} set={v => putS({ iterations: Math.round(v) })} /></F>
         <F l="Residual drop" hint="Converged when every residual (pressure, both velocities) has fallen by this many powers of ten from its largest."><Num value={su().orders} min={1} sig={3} set={v => putS({ orders: v })} /></F>
         <F l="CFL number" hint="The size of SU2's pseudo-time steps. Larger converges in fewer iterations; lower it if the residuals grow."><Num value={su().cfl} min={1e-3} sig={4} set={v => putS({ cfl: v })} /></F>
         <F l="Time limit" hint="SU2 is stopped if it runs longer; the answer it last wrote is then shown."><Num value={su().limit} kind="time" min={1} sig={5} set={v => putS({ limit: v })} /></F>
-        <div class="ibtns"><button class="btn sm" data-su2="case" onClick={writeSu2Case}>Write SU2 case…</button><button class="btn sm" data-su2="log" disabled={!summary()?.solver} onClick={saveSu2Log}>SU2 log…</button></div>
+        <div class="ibtns"><button class="btn sm" data-su2="case" onClick={writeSu2Case}>Write SU2 case…</button><button class="btn sm" data-su2="log" disabled={!summary()?.solver?.startsWith("SU2")} onClick={saveSu2Log}>SU2 log…</button></div>
       </Show>
     </Sec>
     <Sec t="Time" h="time">
@@ -470,7 +480,7 @@ const SolverCard = () => {
         <F l="Most steps"><Num value={tm().max_steps} min={1} sig={7} set={v => putT({ max_steps: Math.round(v) })} /></F>
       </Show>
     </Sec>
-    <Show when={!bySu2()}><Sec t="Solver" h="solversettings" tools={<Show when={running()} fallback={<button class="btn sm pri" onClick={() => cmd("solve")}>{summary()?.stopped ? "Resume" : "Solve"}</button>}><button class="btn sm" onClick={() => cmd("stop")}>Stop</button></Show>}>
+    <Show when={!byOutside()}><Sec t="Solver" h="solversettings" tools={<Show when={running()} fallback={<button class="btn sm pri" onClick={() => cmd("solve")}>{summary()?.stopped ? "Resume" : "Solve"}</button>}><button class="btn sm" onClick={() => cmd("stop")}>Stop</button></Show>}>
       <F l="Iterations" hint="The most steps of one solve (each continuation step gets this many)."><Num value={s().max_iter} min={1} sig={5} set={v => put({ max_iter: Math.round(v) })} /></F>
       <F l="Tolerance" hint="Stop when the residual has fallen by this factor."><Num value={s().tol} min={1e-14} sig={3} set={v => put({ tol: v })} /></F>
       <F l="Picard steps" hint="Simple, robust steps before the fast (Newton) steps take over."><Num value={s().picard} min={0} sig={4} set={v => put({ picard: Math.round(v) })} /></F>

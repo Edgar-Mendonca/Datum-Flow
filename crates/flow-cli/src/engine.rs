@@ -85,11 +85,13 @@ pub struct Summary {
     pub frames: Vec<f64>,
     /// In time with heat: the heat the fluid holds after every step (J), for the rate it stores heat.
     pub stored: Vec<f64>,
-    /// The program that solved it (0.2.13): empty for Datum Flow's own solver, else e.g. "SU2 8.3.0".
+    /// The program that solved it (0.2.13): empty for Datum Flow's own solver, else e.g. "SU2 8.3.0"
+    /// or "OpenFOAM v2406" (0.2.14).
     pub solver: String,
-    /// SU2's own force on each wall (boundary id; N: x, y), from its history: a cross-check of
-    /// the forces worked out from its answer.
-    pub su2_forces: Vec<(u32, [f64; 2])>,
+    /// That program's own force on each wall (boundary id; N: x, y): SU2's from its history,
+    /// OpenFOAM's from its forces function object; a cross-check of the forces worked out from its
+    /// answer.
+    pub external_forces: Vec<(u32, [f64; 2])>,
 }
 
 /// A moment of a march kept for playing it back: the unknowns and the residual (whose values at
@@ -125,25 +127,39 @@ pub struct Ran {
     pub t: Option<f64>,
     pub frames: Vec<Frame>,
     pub stored: Vec<f64>,
-    /// Solved by SU2 (0.2.13).
-    pub su2: Option<Su2Ran>,
+    /// Solved by an outside program (0.2.13: SU2; 0.2.14: OpenFOAM).
+    pub external: Option<ExternalRan>,
 }
 
-/// What a run of SU2 adds to its answer (0.2.13).
-pub struct Su2Ran {
-    pub version: String,
+/// What a run of an outside program adds to its answer (0.2.13).
+pub struct ExternalRan {
+    /// The program and its version, e.g. "SU2 8.3.0".
+    pub solver: String,
     /// Its own force on each wall (boundary id; N: x, y).
     pub forces: Vec<(u32, [f64; 2])>,
     /// What it printed.
     pub log: String,
 }
 
-/// Where SU2 is and where its files go (0.2.13), from the options: empty for the PATH and a
-/// temporary folder.
+/// Where an outside program is and where its files go (0.2.13), from the options: empty for the
+/// PATH and a temporary folder.
 #[derive(Clone, Debug, Default)]
 pub struct Su2Paths {
     pub exe: String,
     pub folder: String,
+}
+/// Where OpenFOAM is (its etc/bashrc, its folder or its solver; 0.2.14) and where its case goes.
+pub type OpenFoamPaths = Su2Paths;
+
+/// The program that solves a job, other than Datum Flow's own (0.2.13).
+enum Outside {
+    Su2(flow_external::su2::Program, Option<std::path::PathBuf>),
+    OpenFoam(flow_external::openfoam::Program, Option<std::path::PathBuf>),
+}
+
+/// The folder set in the options, or None for a temporary one.
+fn folder_of(f: &str) -> Option<std::path::PathBuf> {
+    Some(f.trim()).filter(|f| !f.is_empty()).map(std::path::PathBuf::from)
 }
 
 struct Results {
@@ -173,8 +189,10 @@ pub struct Engine {
     res3: Option<crate::three::Results3>,
     /// Where SU2 is (0.2.13): kept through every edit.
     pub su2: Su2Paths,
-    /// What SU2 printed on its last run, for saving.
-    su2_log: Option<String>,
+    /// Where OpenFOAM is (0.2.14): kept through every edit.
+    pub openfoam: OpenFoamPaths,
+    /// What the outside program printed on its last run, for saving: its name ("SU2", "OpenFOAM") and its log.
+    external_log: Option<(&'static str, String)>,
 }
 
 /// A solve, ready to run away from the document (on a worker thread): it owns copies of what it needs.
@@ -188,8 +206,8 @@ pub struct Job {
     t_start: Option<f64>,
     /// A 3D solve (0.2.12): the 2D mesh and setup above are then empty.
     space: Option<crate::three::Job3>,
-    /// Solved by SU2 (0.2.13): the program, and the folder for its files (None: a temporary one).
-    su2: Option<(flow_external::su2::Program, Option<std::path::PathBuf>)>,
+    /// Solved by an outside program (0.2.13): the program, and the folder for its files (None: a temporary one).
+    outside: Option<Outside>,
 }
 
 impl Job {
@@ -201,14 +219,24 @@ impl Job {
         if let Some(j) = &self.space {
             return self.run3(j, on);
         }
-        if let Some((prog, folder)) = &self.su2 {
-            let a = flow_external::su2::solve(&self.model, &self.mesh, &self.setup, prog, folder.as_deref(), &mut |r| on(&Progress { row: *r, monitors: vec![], time: None, inner: false }))?;
-            // The monitors are known at SU2's answer only: one value each, at its last iteration.
+        if let Some(outside) = &self.outside {
+            let mut hear = |r: &Row| on(&Progress { row: *r, monitors: vec![], time: None, inner: false });
+            let (solved, ran) = match outside {
+                Outside::Su2(prog, folder) => {
+                    let a = flow_external::su2::solve(&self.model, &self.mesh, &self.setup, prog, folder.as_deref(), &mut hear)?;
+                    (a.solved, ExternalRan { solver: format!("SU2 {}", a.version), forces: a.forces, log: a.log })
+                }
+                Outside::OpenFoam(prog, folder) => {
+                    let a = flow_external::openfoam::solve(&self.model, &self.mesh, &self.setup, prog, folder.as_deref(), &mut hear)?;
+                    (a.solved, ExternalRan { solver: format!("OpenFOAM {}", a.version), forces: a.forces, log: a.log })
+                }
+            };
+            // The monitors are known at the program's answer only: one value each, at its last iteration.
             let loc = Locator::new(&self.mesh);
-            let v = Values::new(&self.model, &self.mesh, &a.solved.state, &a.solved.residual, a.solved.dofs);
+            let v = Values::new(&self.model, &self.mesh, &solved.state, &solved.residual, solved.dofs);
             let last: Vec<f64> = self.model.monitors.iter().map(|m| monitor(&v, &loc, &m.kind).0).collect();
-            let monitors = if a.solved.history.is_empty() { vec![] } else { vec![last] };
-            return Ok(Ran { solved: a.solved, monitors, times: vec![], t: None, frames: vec![], stored: vec![], three: None, su2: Some(Su2Ran { version: a.version, forces: a.forces, log: a.log }) });
+            let monitors = if solved.history.is_empty() { vec![] } else { vec![last] };
+            return Ok(Ran { solved, monitors, times: vec![], t: None, frames: vec![], stored: vec![], three: None, external: Some(ran) });
         }
         let loc = Locator::new(&self.mesh);
         let mut history = vec![];
@@ -273,14 +301,14 @@ impl Job {
             };
             let mut solved = marched.solved;
             solved.history = rows;
-            return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t), frames, stored, three: None, su2: None });
+            return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t), frames, stored, three: None, external: None });
         }
         let solved = solve(&self.mesh, &self.setup, &self.model.solver, self.start.as_ref(), &mut Auto::new(self.model.solver.linear), &mut |s: &Step| {
             let monitors = monitors_at(s.x, s.residual, s.dofs);
             history.push(monitors.clone());
             on(&Progress { row: s.row, monitors, time: None, inner: false })
         })?;
-        Ok(Ran { solved, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![], three: None, su2: None })
+        Ok(Ran { solved, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![], three: None, external: None })
     }
 }
 
@@ -300,7 +328,7 @@ impl Job {
         })?;
         // The 2D part of the answer is empty; the history, message and stats are the 3D solve's.
         let plain = Solved { state: State::default(), x: vec![], residual: vec![], dofs: Dofs { nn: 0, nv: 0, heat: false }, converged: solved.converged, stopped: solved.stopped, history: solved.history.clone(), message: solved.message.clone(), stats: solved.stats.clone() };
-        Ok(Ran { solved: plain, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![], three: Some(solved), su2: None })
+        Ok(Ran { solved: plain, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![], three: Some(solved), external: None })
     }
 }
 
@@ -309,20 +337,42 @@ impl Engine {
     /// drawing it was made from is the same, or always when it was read from a file).
     pub fn invalidate(&mut self) {
         let keep = self.space.take();
-        let su2 = std::mem::take(&mut self.su2);
+        let (su2, of) = (std::mem::take(&mut self.su2), std::mem::take(&mut self.openfoam));
         *self = Engine::default();
         self.space = keep;
         self.su2 = su2;
+        self.openfoam = of;
     }
-    /// Drop everything (a new or opened model); where SU2 is stays known.
+    /// Drop everything (a new or opened model); where SU2 and OpenFOAM are stays known.
     pub fn forget(&mut self) {
-        let su2 = std::mem::take(&mut self.su2);
+        let (su2, of) = (std::mem::take(&mut self.su2), std::mem::take(&mut self.openfoam));
         *self = Engine::default();
         self.su2 = su2;
+        self.openfoam = of;
     }
     /// What SU2 printed on its last run (0.2.13).
     pub fn su2_log(&self) -> Option<&str> {
-        self.su2_log.as_deref()
+        self.external_log.as_ref().filter(|l| l.0 == "SU2").map(|l| l.1.as_str())
+    }
+    /// What OpenFOAM printed on its last run (0.2.14).
+    pub fn openfoam_log(&self) -> Option<&str> {
+        self.external_log.as_ref().filter(|l| l.0 == "OpenFOAM").map(|l| l.1.as_str())
+    }
+    /// The OpenFOAM case of the model, its files by name (with their folders), to write into a
+    /// folder without running OpenFOAM (0.2.14): on the mesh held for this revision, made if needed.
+    pub fn openfoam_case(&mut self, m: &Model, revision: u64) -> R<Vec<(String, String)>> {
+        if let Some(e) = flow_external::openfoam::check(m).into_iter().find(|i| i.level == "error") {
+            return Err(format!("{} {}", e.text, e.fix));
+        }
+        if self.mesh.is_none() || self.revision != revision {
+            self.mesh(m, revision)?;
+        }
+        let mesh = self.mesh.as_ref().expect("meshed above").0.clone();
+        if let Some(e) = check(m, Some(&mesh)).into_iter().find(|i| i.level == "error") {
+            return Err(format!("{} {}", e.text, e.fix));
+        }
+        let setup = Setup::from_model(m, &mesh)?;
+        Ok(flow_external::openfoam::case::case(m, &mesh, &setup)?.files)
     }
     /// The SU2 case of the model, its files by name, to write into a folder without running SU2
     /// (0.2.13): on the mesh held for this revision, made if needed.
@@ -416,27 +466,30 @@ impl Engine {
                     i.text = "Ready to solve.".into();
                 }
             }
-            return self.with_su2(m, out);
+            return self.with_external(m, out);
         }
-        self.with_su2(m, check(m, self.mesh_ref()))
+        self.with_external(m, check(m, self.mesh_ref()))
     }
     /// The checks for the model at `revision`: against the mesh when it belongs to that revision,
     /// else the model's alone.
     pub fn check_at(&self, m: &Model, revision: u64) -> Vec<Issue> {
-        if self.revision == revision { self.check(m) } else { self.with_su2(m, check(m, None)) }
+        if self.revision == revision { self.check(m) } else { self.with_external(m, check(m, None)) }
     }
-    /// Solved by SU2 (0.2.13): what it cannot be given, and whether it is there.
-    fn with_su2(&self, m: &Model, mut out: Vec<Issue>) -> Vec<Issue> {
-        if m.solver.external == External::Su2 {
-            let mut more = flow_external::su2::check(m);
-            if let Err(e) = flow_external::su2::find(&self.su2.exe) {
-                more.insert(0, Issue { level: "error", text: e, fix: "Install SU2, or choose Datum Flow's own solver (Solve › Solver).".into(), boundary: 0 });
-            }
-            if more.iter().any(|i| i.level == "error") {
-                out.retain(|i| i.level != "ok");
-            }
-            out.extend(more);
+    /// Solved by an outside program (0.2.13: SU2; 0.2.14: OpenFOAM): what it cannot be given, and
+    /// whether it is there.
+    fn with_external(&self, m: &Model, mut out: Vec<Issue>) -> Vec<Issue> {
+        let (mut more, found) = match m.solver.external {
+            External::Own => return out,
+            External::Su2 => (flow_external::su2::check(m), flow_external::su2::find(&self.su2.exe).map(|_| ()).map_err(|e| (e, "SU2"))),
+            External::OpenFoam => (flow_external::openfoam::check(m), flow_external::openfoam::find(&self.openfoam.exe).map(|_| ()).map_err(|e| (e, "OpenFOAM"))),
+        };
+        if let Err((e, name)) = found {
+            more.insert(0, Issue { level: "error", text: e, fix: format!("Install {name}, or choose Datum Flow's own solver (Solve › Solver)."), boundary: 0 });
         }
+        if more.iter().any(|i| i.level == "error") {
+            out.retain(|i| i.level != "ok");
+        }
+        out.extend(more);
         out
     }
 
@@ -454,10 +507,13 @@ impl Engine {
             return Err(format!("{} {}", e.text, e.fix));
         }
         let mut setup = Setup::from_model(m, &mesh)?;
-        if m.solver.external == External::Su2 {
-            let prog = flow_external::su2::locate(&self.su2.exe)?;
-            let folder = Some(self.su2.folder.trim()).filter(|f| !f.is_empty()).map(std::path::PathBuf::from);
-            return Ok(Job { revision, model: m.clone(), mesh, setup, start: None, t_start: None, space: None, su2: Some((prog, folder)) });
+        let outside = match m.solver.external {
+            External::Own => None,
+            External::Su2 => Some(Outside::Su2(flow_external::su2::locate(&self.su2.exe)?, folder_of(&self.su2.folder))),
+            External::OpenFoam => Some(Outside::OpenFoam(flow_external::openfoam::locate(&self.openfoam.exe)?, folder_of(&self.openfoam.folder))),
+        };
+        if outside.is_some() {
+            return Ok(Job { revision, model: m.clone(), mesh, setup, start: None, t_start: None, space: None, outside });
         }
         // Inlets that change in time: the scale of "converged" is set by the strongest inflow over
         // the run (a speed of sin(π t / 8) is zero at the start).
@@ -479,7 +535,7 @@ impl Engine {
                 _ => start = None,
             }
         }
-        Ok(Job { revision, model: m.clone(), mesh, setup, start, t_start, space: None, su2: None })
+        Ok(Job { revision, model: m.clone(), mesh, setup, start, t_start, space: None, outside: None })
     }
     /// A 3D solve (0.2.12): on the 3D mesh held for the model, made with Flow's own mesher when
     /// there is none (Gmsh's is made only by Mesh › 3D Mesh); refused if the checks find an error.
@@ -500,7 +556,7 @@ impl Engine {
         let start = self.res3.as_ref().filter(|r| Arc::ptr_eq(&r.mesh, &mesh) && self.revision == revision).map(|r| r.solved.state.clone());
         self.revision = revision;
         let space = Some(crate::three::Job3 { mesh, setup: setup.clone(), start });
-        Ok(Job { revision, model: m.clone(), mesh: Arc::new(Mesh::default()), setup: Setup::new(&Mesh::default(), m.fluid.rho, m.fluid.mu), start: None, t_start: None, space, su2: None })
+        Ok(Job { revision, model: m.clone(), mesh: Arc::new(Mesh::default()), setup: Setup::new(&Mesh::default(), m.fluid.rho, m.fluid.mu), start: None, t_start: None, space, outside: None })
     }
     /// Keep what a job found. Ignored if the model has moved on since the job was made.
     pub fn finish(&mut self, job: &Job, ran: Ran) -> Option<Summary> {
@@ -514,22 +570,28 @@ impl Engine {
                 Err(_) => vec![],
             };
             let advice = if s3.converged || s3.stopped { vec![] } else { vec!["Raise the speed in steps (Solve › Settings › Continuation: Always), or use a finer 3D mesh where the flow changes fast.".to_string()] };
-            let summary = Summary { converged: s3.converged, stopped: s3.stopped, message: s3.message.clone(), advice, stats: s3.stats.clone(), history: s3.history.clone(), monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors: ran.monitors, times: vec![], t: None, frames: vec![], stored: vec![], solver: String::new(), su2_forces: vec![] };
+            let summary = Summary { converged: s3.converged, stopped: s3.stopped, message: s3.message.clone(), advice, stats: s3.stats.clone(), history: s3.history.clone(), monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors: ran.monitors, times: vec![], t: None, frames: vec![], stored: vec![], solver: String::new(), external_forces: vec![] };
             self.results = None;
             self.mesh = None;
             self.res3 = Some(crate::three::Results3 { mesh: j.mesh.clone(), solved: s3, summary: summary.clone() });
             return Some(summary);
         }
-        let Ran { solved, monitors, times, t, frames, stored, su2, .. } = ran;
+        let Ran { solved, monitors, times, t, frames, stored, external, .. } = ran;
         self.axi = job.model.physics.axisymmetric;
         if self.revision != job.revision || !self.mesh.as_ref().is_some_and(|m| Arc::ptr_eq(&m.0, &job.mesh)) {
             return None;
         }
-        let advice = if solved.converged || solved.stopped { vec![] } else if su2.is_some() { vec!["Let SU2 run longer (Solver settings › SU2: more iterations, a longer time limit), lower its CFL number if its residuals grow, or use a finer mesh.".to_string()] } else { flow_solve::advice::advice(&job.model, &job.mesh) };
-        let (solver, su2_forces) = match su2 {
+        let advice = if solved.converged || solved.stopped { vec![] } else {
+            match job.model.solver.external {
+                External::Su2 => vec!["Let SU2 run longer (Solver settings › SU2: more iterations, a longer time limit), lower its CFL number if its residuals grow, or use a finer mesh.".to_string()],
+                External::OpenFoam => vec!["Let OpenFOAM run longer (Solver settings › OpenFOAM: more iterations, a longer time limit), ask for a larger residual, or use a finer mesh.".to_string()],
+                External::Own => flow_solve::advice::advice(&job.model, &job.mesh),
+            }
+        };
+        let (solver, external_forces) = match external {
             Some(r) => {
-                self.su2_log = Some(r.log);
-                (format!("SU2 {}", r.version), r.forces)
+                self.external_log = Some((if r.solver.starts_with("OpenFOAM") { "OpenFOAM" } else { "SU2" }, r.log));
+                (r.solver, r.forces)
             }
             None => (String::new(), vec![]),
         };
@@ -562,7 +624,7 @@ impl Engine {
             (Some(r), Some(_)) => { let mut f = r.frames.clone(); f.extend(frames); let mut s = r.summary.stored.clone(); s.extend(stored); (f, s) }
             _ => (frames, stored),
         };
-        let summary = Summary { converged: solved.converged, stopped: solved.stopped, message: solved.message.clone(), advice, stats: solved.stats.clone(), history, monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors, times, t, frames: frames.iter().map(|f| f.t).collect(), stored, solver, su2_forces };
+        let summary = Summary { converged: solved.converged, stopped: solved.stopped, message: solved.message.clone(), advice, stats: solved.stats.clone(), history, monitor_names: job.monitor_names(), monitor_kinds: kinds, monitors, times, t, frames: frames.iter().map(|f| f.t).collect(), stored, solver, external_forces };
         self.results = Some(Results { locator: Locator::new(&job.mesh), solved, psi: None, summary: summary.clone(), frames, shown: None, latest: None });
         Some(summary)
     }
@@ -706,10 +768,13 @@ impl Engine {
                 "stored": s.stored,
             },
         });
-        // Solved by SU2 (0.2.13): said in the file, with SU2's own wall forces; left out otherwise.
+        // Solved by an outside program (0.2.13): said in the file, with its own wall forces
+        // (under "su2_forces" for SU2, as 0.2.13 wrote them, and "openfoam_forces" for OpenFOAM);
+        // left out otherwise.
         if !s.solver.is_empty() {
             out["summary"]["solver"] = json!(s.solver);
-            out["summary"]["su2_forces"] = json!(s.su2_forces.iter().map(|(b, f)| [*b as f64, f[0], f[1]]).collect::<Vec<_>>());
+            let key = if s.solver.starts_with("OpenFOAM") { "openfoam_forces" } else { "su2_forces" };
+            out["summary"][key] = json!(s.external_forces.iter().map(|(b, f)| [*b as f64, f[0], f[1]]).collect::<Vec<_>>());
         }
         // The iterative solver's work (0.2.9); left out after a direct solve, so files read as before.
         if s.stats.linear_solves > 0 {
@@ -756,16 +821,17 @@ impl Engine {
         let num = |k: &str| sv[k].as_f64().unwrap_or(0.0);
         let strs = |k: &str| sv[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
         let solver: String = sv["solver"].as_str().unwrap_or("").chars().take(64).collect();
-        let su2 = !solver.is_empty();
+        // Solved by an outside program: its rows are of its kind.
+        let outside: Option<&'static str> = if solver.starts_with("OpenFOAM") { Some("OpenFOAM") } else if solver.is_empty() { None } else { Some("SU2") };
         const KINDS: [&str; 9] = ["force", "flow", "pressure", "temp", "power", "ratio", "speed", "len", "energy"];
         let history: Vec<Row> = sv["history"].as_array().map(|a| a.iter().filter_map(|h| {
             let h: Vec<f64> = h.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
-            (h.len() == 6).then(|| Row { iter: h[0] as u32, kind: if su2 { "SU2" } else if h[1] == 1.0 { "Newton" } else { "Picard" }, load: h[2], momentum: h[3], continuity: h[4], energy: h[5] })
+            (h.len() == 6).then(|| Row { iter: h[0] as u32, kind: if let Some(k) = outside { k } else if h[1] == 1.0 { "Newton" } else { "Picard" }, load: h[2], momentum: h[3], continuity: h[4], energy: h[5] })
         }).collect()).unwrap_or_default();
         let solves = num("linear_solves") as u32;
         let stats = Stats {
             unknowns: num("unknowns") as usize, nonzeros: num("nonzeros") as usize, seconds: num("seconds"), steps: num("steps") as u32,
-            linear_solver: if su2 { "SU2" } else if solves > 0 { flow_solve::Iterative::default().name_static() } else { "sparse direct LU" },
+            linear_solver: if let Some(k) = outside { k } else if solves > 0 { flow_solve::Iterative::default().name_static() } else { "sparse direct LU" },
             linear_iterations: num("linear_iterations") as u64, linear_solves: solves, threads: 0,
         };
         let summary = Summary {
@@ -782,7 +848,7 @@ impl Engine {
             // Frames are kept while the model is open, not in the file.
             frames: vec![],
             stored: sv["stored"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default(),
-            su2_forces: sv["su2_forces"].as_array().map(|a| a.iter().filter_map(|r| {
+            external_forces: sv[if outside == Some("OpenFOAM") { "openfoam_forces" } else { "su2_forces" }].as_array().map(|a| a.iter().filter_map(|r| {
                 let r: Vec<f64> = r.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
                 (r.len() == 3 && r.iter().all(|x| x.is_finite()) && m.boundary(r[0] as u32).is_some()).then(|| (r[0] as u32, [r[1], r[2]]))
             }).collect()).unwrap_or_default(),
@@ -996,18 +1062,19 @@ impl Engine {
                 row("Boundaries", format!("{}: heat into the fluid", b.name), v.heat_flow(b.id), "power", "");
             }
         }
-        // Solved by SU2 (0.2.13): its own surface forces beside those worked out from its answer.
-        for (id, f) in &r.summary.su2_forces {
+        // Solved by an outside program (0.2.13): its own surface forces beside those worked out from its answer.
+        let (group, from) = if r.summary.solver.starts_with("OpenFOAM") { ("OpenFOAM's own forces", "from OpenFOAM's forces function object: a cross-check") } else { ("SU2's own forces", "from SU2's history: a cross-check") };
+        for (id, f) in &r.summary.external_forces {
             let Some(b) = m.boundary(*id) else { continue };
             let d = v.flow_dir();
-            row("SU2's own forces", format!("{}: force x", b.name), f[0], "force", "from SU2's history: a cross-check");
-            row("SU2's own forces", format!("{}: force y", b.name), f[1], "force", "");
-            row("SU2's own forces", format!("{}: drag", b.name), f[0] * d[0] + f[1] * d[1], "force", "along the oncoming flow");
-            row("SU2's own forces", format!("{}: lift", b.name), -f[0] * d[1] + f[1] * d[0], "force", "across the flow, to its left");
+            row(group, format!("{}: force x", b.name), f[0], "force", from);
+            row(group, format!("{}: force y", b.name), f[1], "force", "");
+            row(group, format!("{}: drag", b.name), f[0] * d[0] + f[1] * d[1], "force", "along the oncoming flow");
+            row(group, format!("{}: lift", b.name), -f[0] * d[1] + f[1] * d[0], "force", "across the flow, to its left");
         }
         let (net, inflow) = v.balance();
         row("Balances", "Flow in".into(), inflow, "flow", "");
-        row("Balances", "Net flow through all boundaries".into(), net, "flow", if r.summary.solver.is_empty() { "mass conservation: should be near zero" } else { "mass conservation: SU2 conserves mass on its own cells, so this shows the difference of the two meshes' integrals" });
+        row("Balances", "Net flow through all boundaries".into(), net, "flow", if r.summary.solver.is_empty() { "mass conservation: should be near zero" } else { "mass conservation: the outside program conserves mass on its own cells, so this shows how far its answer, read onto Datum Flow's mesh, is from doing so there" });
         if heat {
             let (conducted, carried) = v.heat_balance();
             row("Balances", "Heat conducted in through boundaries".into(), conducted, "power", "");
@@ -1544,6 +1611,62 @@ mod tests {
         assert!(eta > 0.9 && eta <= 1.0, "{eta}");
     }
 
+    /// OpenFOAM through the session (0.2.14), with a stand-in install: chosen in the model, refused
+    /// by the checks when it is not found, run, its answer marked as OpenFOAM's in the summary,
+    /// the values and the file, and read back from the file as OpenFOAM's.
+    #[cfg(unix)]
+    #[test]
+    fn a_model_solved_by_openfoam_is_marked_as_openfoams_everywhere() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut m = examples::channel();
+        m.solver.external = External::OpenFoam;
+        let mut e = Engine::default();
+        e.openfoam.exe = "/no/such/openfoam/etc/bashrc".into();
+        assert!(e.check(&m).iter().any(|i| i.level == "error" && i.text.contains("OpenFOAM was not found at /no/such/openfoam/etc/bashrc")));
+        assert!(e.job(&m, 1).err().unwrap().contains("OpenFOAM was not found"));
+        // A stand-in install: its bashrc puts a simpleFoam and a postProcess on the PATH.
+        let dir = std::env::temp_dir().join(format!("datum-flow-engine-openfoam-{}", std::process::id()));
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(dir.join("etc")).unwrap();
+        std::fs::write(dir.join("etc/bashrc"), format!("export WM_PROJECT_VERSION=v9998\nexport PATH={}:$PATH\n", bin.display())).unwrap();
+        let solver = "#!/bin/sh\nif [ \"$1\" = -help ]; then echo 'Usage: simpleFoam'; exit 0; fi\nfor i in 1 2 3 4 5; do echo \"Time = $i\"; echo \"x:  Solving for Ux, Initial residual = 0.0$i, Final residual = 0, No Iterations 1\"; echo \"x:  Solving for p, Initial residual = 0.00$i, Final residual = 0, No Iterations 1\"; echo 'ExecutionTime = 0 s'; done\nmkdir -p 5\nprintf 'internalField uniform (0 0 0);\\n' > 5/U\nprintf 'internalField uniform 0;\\n' > 5/p\necho 'SIMPLE solution converged in 5 iterations'\n";
+        let post = "#!/bin/sh\nmkdir -p postProcessing/forces_b4_Plates/5\nprintf '# Time total_x total_y total_z\\n5 0.125 0 0\\n' > postProcessing/forces_b4_Plates/5/force.dat\n";
+        for (name, text) in [("simpleFoam", solver), ("postProcess", post)] {
+            std::fs::write(bin.join(name), text).unwrap();
+            std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        e.openfoam.exe = dir.join("etc/bashrc").display().to_string();
+        e.invalidate();
+        assert_eq!(e.openfoam.exe, dir.join("etc/bashrc").display().to_string(), "where OpenFOAM is stays known through an edit");
+        let mut seen = 0;
+        let sm = e.solve_now(&m, 2, &mut |p| { seen += 1; p.row.kind == "OpenFOAM" }).unwrap();
+        assert!(sm.converged && sm.solver == "OpenFOAM v9998" && seen == 5 && sm.history.len() == 5 && sm.stats.linear_solver == "OpenFOAM", "{}", sm.message);
+        assert!(e.openfoam_log().unwrap().contains("SIMPLE solution converged") && e.su2_log().is_none());
+        let v = e.values(&m).unwrap();
+        let get = |g: &str, n: &str| v.iter().find(|r| r.group == g && r.name == n).map(|r| r.value).unwrap_or(f64::NAN);
+        assert_eq!(get("OpenFOAM's own forces", "Plates: force x"), 0.125);
+        // Kept in the file as OpenFOAM's, and read back as OpenFOAM's.
+        let f = e.to_file(&m, 2).unwrap();
+        assert_eq!(f["summary"]["solver"], "OpenFOAM v9998");
+        assert!(f["summary"]["openfoam_forces"].is_array() && f["summary"].get("su2_forces").is_none());
+        let mut back = Engine::default();
+        back.from_file(&m, &f, 3).unwrap();
+        let b = back.summary().unwrap();
+        assert!(b.solver == "OpenFOAM v9998" && b.external_forces == sm.external_forces && b.history.iter().all(|r| r.kind == "OpenFOAM") && b.stats.linear_solver == "OpenFOAM");
+        // A 3D model is not given to OpenFOAM: refused, not solved by Datum Flow instead.
+        let mut d3 = examples::duct_3d();
+        d3.solver.external = External::OpenFoam;
+        assert!(e.job(&d3, 5).err().unwrap().contains("it is 3D"));
+        // The case alone, for running OpenFOAM by hand.
+        let files = e.openfoam_case(&m, 4).unwrap();
+        assert!(["constant/polyMesh/points", "constant/polyMesh/boundary", "system/controlDict", "0/U", "0/p"].iter().all(|n| files.iter().any(|f| f.0 == *n)));
+        // The model file says so, and reads back.
+        let text = flow_core::file::write(&m);
+        assert!(text.contains("\"external\": \"openfoam\""), "{}", &text[..text.len().min(400)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// SU2 through the session (0.2.13), with a stand-in program: chosen in the model, refused
     /// by the checks when it is not found, run, its answer marked as SU2's in the summary, the
     /// values and the file, and read back from the file as SU2's.
@@ -1591,7 +1714,7 @@ mod tests {
         let mut back = Engine::default();
         back.from_file(&m, &f, 3).unwrap();
         let b = back.summary().unwrap();
-        assert!(b.solver == "SU2 9.9.2" && b.su2_forces == sm.su2_forces && b.history.iter().all(|r| r.kind == "SU2") && b.stats.linear_solver == "SU2");
+        assert!(b.solver == "SU2 9.9.2" && b.external_forces == sm.external_forces && b.history.iter().all(|r| r.kind == "SU2") && b.stats.linear_solver == "SU2");
         // Datum Flow's own answers keep their files as before: no solver named.
         let mut own_e = Engine::default();
         let c = examples::channel();

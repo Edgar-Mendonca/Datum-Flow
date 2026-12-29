@@ -40,12 +40,7 @@ impl Table {
 }
 
 /// SU2's answer at its points, put back in the order of Datum Flow's nodes.
-#[derive(Clone, Debug, Default)]
-pub struct Field {
-    pub xy: Vec<[f64; 2]>,
-    pub p: Vec<f64>,
-    pub u: Vec<[f64; 2]>,
-}
+pub use crate::Field;
 
 /// Read the ASCII restart file (`restart_flow.csv`) for a mesh of `nodes`: every point by its
 /// `PointID`, with its place checked against the node's (`tol`, metres).
