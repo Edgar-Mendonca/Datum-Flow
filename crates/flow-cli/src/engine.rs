@@ -303,11 +303,19 @@ impl Job {
             solved.history = rows;
             return Ok(Ran { solved, monitors: history, times: marched.times, t: Some(marched.t), frames, stored, three: None, external: None });
         }
-        let solved = solve(&self.mesh, &self.setup, &self.model.solver, self.start.as_ref(), &mut Auto::new(self.model.solver.linear), &mut |s: &Step| {
+        let mut hear = |s: &Step| {
             let monitors = monitors_at(s.x, s.residual, s.dofs);
             history.push(monitors.clone());
             on(&Progress { row: s.row, monitors, time: None, inner: false })
-        })?;
+        };
+        let mut linear = Auto::new(self.model.solver.linear);
+        // The Spalart–Allmaras model (0.2.15): the flow and the model in turn.
+        let solved = if self.model.physics.turbulence.on() {
+            let sa = flow_solve::turb::Sa::from_model(&self.model, &self.mesh, &self.setup)?;
+            flow_solve::turb::solve_rans(&self.mesh, &self.setup, &sa, &self.model.solver, self.start.as_ref(), &mut linear, &mut hear)?
+        } else {
+            solve(&self.mesh, &self.setup, &self.model.solver, self.start.as_ref(), &mut linear, &mut hear)?
+        };
         Ok(Ran { solved, monitors: history, times: vec![], t: None, frames: vec![], stored: vec![], three: None, external: None })
     }
 }
@@ -921,7 +929,8 @@ impl Engine {
         let psi = if id == "stream" { Some(self.psi()?) } else { None };
         let (mesh, r) = self.need()?;
         let (_, name, kind) = fields::FIELDS.iter().find(|f| f.0 == id).ok_or("That field does not exist.")?;
-        let v = fields::nodal(mesh, &r.solved.state, id, psi.as_deref()).ok_or("This model has no temperature: turn heat on in Physics and solve again.")?;
+        let missing = if id == "temperature" { "This model has no temperature: turn heat on in Physics and solve again." } else { "This model has no turbulence model: choose Physics › Turbulence › Spalart–Allmaras and solve again." };
+        let v = fields::nodal(mesh, &r.solved.state, id, psi.as_deref()).ok_or(missing)?;
         let [mut min, mut max] = fields::range(&v);
         // Playing a march back: one colour range for every frame, so the colours mean the same
         // throughout (the stream function, solved per frame, keeps its own).
@@ -1361,8 +1370,25 @@ mod tests {
         for (id, _, _) in examples::EXAMPLES {
             // Ra 10⁶ needs damped Newton steps at first: more of them, still no continuation.
             // The vortex-shedding example takes minutes; the verification's 2D-2 case solves it.
-            if id != "empty" && id != "cylinder-100" && id != "duct-3d" { conserves(id, 60.0, if id == "heated-1e6" { 20 } else { 10 }); }
+            // The turbulent channel is solved by its own test (the turbulence model takes more iterations).
+            if id != "empty" && id != "cylinder-100" && id != "duct-3d" && id != "channel-turbulent" { conserves(id, 60.0, if id == "heated-1e6" { 20 } else { 10 }); }
         }
+    }
+
+    #[test]
+    #[ignore = "release mode: the turbulent example"]
+    fn the_turbulent_channel_example_solves_conserves_mass_and_shows_its_fields() {
+        let (m, mut e, s, secs) = solved("channel-turbulent");
+        eprintln!("{} in {secs:.1} s, {} unknowns", s.message, s.stats.unknowns);
+        assert!(s.converged, "{}", s.message);
+        let rows = e.values(&m).unwrap();
+        let get = |name: &str| rows.iter().find(|r| r.name == name).map(|r| r.value).unwrap_or(f64::NAN);
+        assert!(get("Net flow through all boundaries").abs() <= 1e-9 * get("Flow in"), "{}", get("Net flow through all boundaries"));
+        for id in ["nut", "nutilde", "walldist"] {
+            let f = e.field(&m, id, 0).unwrap();
+            assert!(f.max > 0.0 && f.min >= -1e-12 * f.max.max(1.0) || id == "nutilde", "{id}: {} to {}", f.min, f.max);
+        }
+        for r in &rows { eprintln!("{}: {} = {}", r.group, r.name, r.value); }
     }
 
     #[test]
@@ -1744,5 +1770,21 @@ mod tests {
         let files = e.su2_case(&m, 4).unwrap();
         assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["mesh.su2", "case.cfg", "inlet.dat"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+#[cfg(test)]
+mod explore_turb {
+    use super::*;
+    #[test]
+    #[ignore]
+    fn explore_turbulent_channel() {
+        let mut m = flow_core::examples::channel_turbulent();
+        if std::env::var("SUPG").is_ok() { m.solver.supg = true; }
+        if let Ok(v) = std::env::var("SIZE") { m.mesh.size = v.parse().unwrap(); }
+        let mut e = Engine::default();
+        let t = std::time::Instant::now();
+        let s = e.solve_now(&m, 1, &mut |p| { eprintln!("{} m {:.2e} c {:.2e} t {:.2e}", p.row.iter, p.row.momentum, p.row.continuity, p.row.turbulence); true }).unwrap();
+        eprintln!("{} {:.1}s {} unknowns", s.message, t.elapsed().as_secs_f64(), s.stats.unknowns);
+        for r in e.values(&m).unwrap() { eprintln!("{}: {} = {}", r.group, r.name, r.value); }
     }
 }

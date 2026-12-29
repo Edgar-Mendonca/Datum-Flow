@@ -24,7 +24,7 @@ const QuickChecks = () => {
   const items = (): [boolean, string, () => void][] => [
     [!o().geometry_problem, o().geometry_problem ?? "The drawing can be meshed.", () => { setSel({ kind: "geometry" }); setTab("geometry"); }],
     [free() === 0, free() ? `${free()} edge${free() > 1 ? "s have" : " has"} no boundary.` : "Every edge has a boundary.", () => { setSel({ kind: "boundaries" }); setTab("physics"); }],
-    [!o().turbulent || o().m.solver.allow_turbulent, o().turbulent ?? "The flow should be laminar.", () => { setSel({ kind: "solver" }); setTab("solve"); }],
+    o().m.physics.turbulence?.model === "spalart_allmaras" ? [true, "Turbulent flow: the Spalart–Allmaras model is on.", () => { setSel({ kind: "physics" }); setTab("physics"); }] : [!o().turbulent || o().m.solver.allow_turbulent, o().turbulent ?? "The flow should be laminar.", () => { setSel({ kind: "solver" }); setTab("solve"); }],
   ];
   return <div class="bchecks">
     <For each={items()}>{([ok, text, go]) => <button class="bcheck" classList={{ ok, bad: !ok }} onClick={go}><i>{ok ? "✓" : "!"}</i><span>{text}</span></button>}</For>

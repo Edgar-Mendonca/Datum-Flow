@@ -21,7 +21,7 @@ What Datum Flow solves:
 - Heat carried by the flow and conducted through it, with natural convection (warm fluid rising) when you want it.
 - Flat regions, and round bodies with flow along their axis (pipes, nozzles, sudden expansions).
 
-It does not solve turbulence, flow that changes in time, or a fluid with a free surface. When the numbers say the flow is probably turbulent, Datum Flow says so before solving.
+It does not solve a fluid with a free surface. Turbulent flow is solved, steady, with the Spalart–Allmaras turbulence model (Physics › Turbulence); without it, when the numbers say the flow is probably turbulent, Datum Flow says so before solving.
 
 ## Install, update and start
 
@@ -261,7 +261,7 @@ A solve that converged is not yet a right answer. Before you trust a number:
 - **Mass.** The net flow on the Values page, and the flow across lines spanning the region, should be close to zero and to the flow in.
 - **Heat.** The heat carried out should match the heat put in.
 - **The mesh.** Solve on a finer mesh (or let adaptive refinement do it) and see how much the number moves.
-- **The flow regime.** A Reynolds number well above the laminar range means the real flow is probably turbulent, which Datum Flow does not model.
+- **The flow regime.** A Reynolds number well above the laminar range means the real flow is probably turbulent: choose Physics › Turbulence › Spalart–Allmaras, and mesh the walls finely (Mesh › Boundary layers, the first nodes at y⁺ about 1).
 
 ### The verification report
 

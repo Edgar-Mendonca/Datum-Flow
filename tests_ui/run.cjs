@@ -1422,6 +1422,64 @@ const shots = path.join(__dirname, "shots");
   fs.rmSync(tmp, { recursive: true, force: true });
   }
 
+  // ---------- 0.2.15: turbulence (Spalart–Allmaras)
+  {
+  await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
+  await p.click('.recent.examples tr:has-text("Turbulent channel flow")'); await p.waitForTimeout(400);
+  const st0 = await state();
+  check("the turbulent channel example has the Spalart–Allmaras model, ν̃ = 3ν coming in", st0.m.physics.turbulence?.model === "spalart_allmaras" && st0.m.physics.turbulence.inlet_ratio === 3, JSON.stringify(st0.m.physics.turbulence));
+  const tt = await text(".tree");
+  check("the tree lists the turbulence model", tt.includes("Turbulence") && tt.includes("Spalart–Allmaras"), tt.slice(0, 400));
+  await p.click('.tree .ti[title="Turbulence"]'); await p.waitForTimeout(150);
+  const ip = await text(".insp");
+  check("Physics shows the turbulence model, the inlet's ν̃/ν and the advice on wall cells", ip.includes("Turbulence") && ip.includes("Inlet ν̃/ν") && ip.includes("y⁺ about 1"), ip.slice(0, 400));
+  const ck0 = (await ask("check")).ok;
+  check("with the model on, a flow at Re 10⁴ is not refused as turbulent", !ck0.some(i => i.level === "error") && !ck0.some(i => i.text.includes("probably turbulent")), JSON.stringify(ck0.map(i => i.text)));
+  await tab("Physics");
+  check("the Physics tab's Turbulence button is lit", await p.locator('.ribbon .grp:has(.cap:has-text("Turbulence")) .rb.on').count() === 1);
+  // Laminar again: the check refuses the turbulent flow, and says to choose a model.
+  await p.click('.insp .ifield:has(label:has-text("Model")) button:has-text("Laminar")'); await p.waitForTimeout(250);
+  check("choosing Laminar sets the model laminar", (await state()).m.physics.turbulence?.model !== "spalart_allmaras", JSON.stringify((await state()).m.physics.turbulence));
+  const ck1 = (await ask("check")).ok;
+  check("laminar at Re 10⁴ is refused, and the fix names the turbulence model", ck1.some(i => i.level === "error" && i.text.includes("probably turbulent") && i.fix.includes("Physics › Turbulence")), JSON.stringify(ck1.map(i => [i.text, i.fix])));
+  await p.keyboard.press("Control+z"); await p.waitForTimeout(250);
+  check("undo brings the model back", (await state()).m.physics.turbulence?.model === "spalart_allmaras");
+  // The inlet's ν̃/ν is typed in place; a wrong value is refused.
+  await p.click('.tree .ti[title="Turbulence"]'); await p.waitForTimeout(150);
+  await p.fill('.insp .ifield:has(label:has-text("Inlet ν̃/ν")) input', "5"); await p.keyboard.press("Enter"); await p.waitForTimeout(250);
+  check("the inlet's ν̃/ν typed is the model's", (await state()).m.physics.turbulence.inlet_ratio === 5, JSON.stringify((await state()).m.physics.turbulence));
+  const bad = await ask("apply", { op: { op: "set_turbulence", turbulence: { model: "spalart_allmaras", inlet_ratio: -1 } } });
+  check("a negative ν̃/ν is refused in words and changes nothing", !!bad.err && bad.err.includes("ν̃/ν") && (await state()).m.physics.turbulence.inlet_ratio === 5, JSON.stringify(bad));
+  // A coarser mesh for the test's engine (unoptimised): solve, the residuals with the model's.
+  await ask("apply", { op: { op: "set_mesh", mesh: { ...(await state()).m.mesh, size: 0.01, layers: { count: 8, first: 1e-4, growth: 1.5 } } } });
+  await run("Solve"); await solved(300000);
+  const sm = (await ask("summary")).ok;
+  check("the turbulent channel solves with the model", sm?.converged && sm.message.includes("with the turbulence model"), JSON.stringify(sm?.message));
+  check("the history carries the model's residual", sm.history.some(h => h.turbulence > 0) && sm.history[sm.history.length - 1].turbulence <= 1e-8, JSON.stringify(sm.history[sm.history.length - 1]));
+  await p.click('.bottom [data-btab="residuals"]').catch(() => {}); await p.waitForTimeout(300);
+  check("the residuals chart shows Turbulence beside Momentum and Continuity", (await text(".bottom")).includes("Turbulence"), (await text(".bottom")).slice(0, 200));
+  // The model's fields: eddy viscosity, ν̃, wall distance.
+  await tab("Results"); await p.click('.ribbon .grp:has(.cap:has-text("Colour by")) .rb:has-text("Field")'); await p.waitForTimeout(150);
+  const menu = await text(".menu");
+  check("Results › Field offers the eddy viscosity, ν̃ and the wall distance", ["Eddy viscosity", "Spalart–Allmaras ν̃", "Wall distance"].every(w => menu.includes(w)), menu);
+  await p.click('.menu button:has-text("Eddy viscosity")'); await p.waitForTimeout(600);
+  const fe = (await ask("field", { id: "nut" })).ok;
+  check("the eddy viscosity is the engine's field, zero at the walls and far above the fluid's own inside", fe && fe.kind === "kinvisc" && fe.min >= 0 && fe.max > 10 * (await state()).m.fluid.mu / (await state()).m.fluid.rho, JSON.stringify(fe && { min: fe.min, max: fe.max }));
+  const fw = (await ask("field", { id: "walldist" })).ok;
+  check("the wall distance is at most half the gap", fw && Math.abs(fw.max - 0.01) < 1e-9 && fw.min === 0, JSON.stringify(fw && { min: fw.min, max: fw.max }));
+  check("the view colours by the eddy viscosity", (await state()).m.view.field === "nut");
+  await shot("53-turbulent-channel"); await hear();
+  const ftext = (await ask("file_text", {})).ok;
+  check("the saved file has the model and its fields", ftext.includes('"spalart_allmaras"') && ftext.includes('"nt"') && ftext.includes('"nut"') && ftext.includes('"wall"'), "");
+  // The ? card.
+  await tab("Physics"); await p.click('.ribbon .grp:has(.cap:has-text("Turbulence")) .help').catch(() => {}); await p.waitForTimeout(150);
+  let card = await text(".dlg");
+  if (!card.includes("Spalart")) { await p.click('.insp .isec:has(h3:has-text("Turbulence")) .help').catch(() => {}); await p.waitForTimeout(150); card = await text(".dlg"); }
+  check("the ? card explains the turbulence model: ν̃, the inlet, y⁺, the fields, what it does not do", ["Spalart–Allmaras", "ν̃", "y⁺", "Eddy viscosity", "Wall distance", "fully turbulent"].every(w => card.includes(w)), card.slice(0, 300));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(100);
+  await hear();
+  }
+
   // ---------- public words
   const all = spoken.join("\n");
   check("the window names no commercial product", named(all).length === 0, named(all).join(", "));

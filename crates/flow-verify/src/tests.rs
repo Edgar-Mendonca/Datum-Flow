@@ -65,6 +65,27 @@ fn the_full_suite_passes() {
     assert_eq!(rows.len(), shipped.checks.iter().filter(own).count(), "the suite has rows the shipped record lacks: run the report again");
 }
 
+/// 0.2.15: the wall distance and the turbulent channel at Re_τ 1000 (quick, in every test run).
+#[test]
+fn the_turbulent_channel_meets_the_law_of_the_wall_and_deans_friction() {
+    let rows = crate::turbulence::quick();
+    for r in &rows {
+        eprintln!("TURB {} | {} | ref {} result {} err {:.2e} tol {:.1e} {}", r.case, r.quantity, r.reference, r.result, r.error, r.tolerance, if r.pass { "PASS" } else { "FAIL" });
+    }
+    assert_pass(&rows);
+    assert_eq!(rows.len(), 6);
+}
+
+#[test]
+#[ignore = "minutes: run in release mode, nightly and before a release"]
+fn the_turbulence_cases_pass() {
+    let rows = crate::turbulence::full();
+    for r in &rows {
+        eprintln!("TURB {} | {} | ref {} result {} err {:.2e} tol {:.1e} {}", r.case, r.quantity, r.reference, r.result, r.error, r.tolerance, if r.pass { "PASS" } else { "FAIL" });
+    }
+    assert_pass(&rows);
+}
+
 #[test]
 fn the_shipped_record_is_current_and_has_no_failures() {
     let r = shipped();

@@ -33,7 +33,7 @@ It is for mechanical, process, HVAC and energy engineers, researchers, students 
 - **Fluid:** water, air and a light oil at a chosen temperature, each value with its source, or your own. SI and US units.
 - **Boundaries:** velocity inlets (uniform or fully developed), pressure outlets, fixed and moving walls, symmetry lines; temperatures and heat fluxes. A check before solving refuses, and says why, when there is no outlet, an edge has no boundary, temperatures are set with heat off, or the flow is probably turbulent.
 - **Mesh:** automatic six-node triangles with refinement at walls, corners and wakes, and a quality report.
-- **Solve:** laminar flow, steady or followed in time from rest (BDF2 steps chosen for accuracy), with heat and natural convection; residuals and monitors plotted as it runs; stop and resume; plain advice when it does not converge.
+- **Solve:** laminar flow, steady or followed in time from rest (BDF2 steps chosen for accuracy), with heat and natural convection; steady turbulent flow with the Spalart–Allmaras model (from 0.2.15); residuals and monitors plotted as it runs; stop and resume; plain advice when it does not converge.
 - **Results:** contours, arrows and streamlines; probes and line plots; flow rate, pressure drop, drag and lift, wall heat flow and Nusselt number.
 - **Verification:** exact solutions, order of accuracy and published benchmarks, in [docs/VERIFICATION.md](docs/VERIFICATION.md) and in Help › Verification.
 

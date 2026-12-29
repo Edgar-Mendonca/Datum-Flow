@@ -199,6 +199,9 @@ pub fn check(m: &Model, mesh: Option<&Mesh>) -> Vec<Issue> {
         if !m.boundaries.iter().filter(used).any(|b| matches!(b.kind, BcKind::Wall { .. })) {
             out.push(issue("error", "The turbulence model needs a wall: without one there is no turbulence for it to make.", "Make at least one edge a wall, or choose Physics › Turbulence › Laminar.", 0));
         }
+        if m.solver.supg && m.three.is_none() {
+            out.push(issue("warning", "Streamline stabilisation of the flow is left off with the turbulence model (its own equation is always stabilised).", "Untick it under Solver settings, or leave it: the model solves without it.", 0));
+        }
         if n.turbulent().is_none() && n.speed > 0.0 {
             out.push(issue("warning", format!("Re ≈ {}: this flow is probably laminar, but the Spalart–Allmaras model treats it as turbulent everywhere.", flow_core::units::num(n.re, 2).replace("e", " × 10^")), "Choose Physics › Turbulence › Laminar for a laminar flow; the model is meant for fully turbulent flow.", 0));
         }

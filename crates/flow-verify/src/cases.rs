@@ -432,6 +432,7 @@ pub fn quick() -> Vec<Check> {
     c.extend(crate::parallel::quick());
     c.extend(crate::meshing3::quick());
     c.extend(crate::flow3::quick());
+    c.extend(crate::turbulence::quick());
     c
 }
 
@@ -464,6 +465,7 @@ pub fn full() -> Vec<Check> {
     c.extend(crate::parallel::scaling());
     c.extend(crate::parallel::million());
     c.extend(crate::flow3::full());
+    c.extend(crate::turbulence::full());
     c.sort_by_key(|x| x.tier);
     c
 }

@@ -19,7 +19,9 @@ export interface EdgeRef { shape: number; edge: number }
 /** How the viscosity depends on the shear rate (absent: Newtonian, `mu`). */
 export type Viscosity = { type: "newtonian" } | { type: "power_law"; k: number; n: number } | { type: "carreau"; mu0: number; mu_inf: number; lambda: number; n: number };
 export interface Fluid { preset: string; name: string; at: number; rho: number; mu: number; k: number; cp: number; beta: number; source: string; viscosity?: Viscosity; mu_follows_t?: boolean }
-export interface Physics { heat: boolean; buoyancy: boolean; gravity: Pt; t_ref: number; length: number; depth: number; axisymmetric?: boolean }
+export interface Physics { heat: boolean; buoyancy: boolean; gravity: Pt; t_ref: number; length: number; depth: number; axisymmetric?: boolean; turbulence?: Turbulence }
+/** The turbulence model (0.2.15): laminar, or Spalart–Allmaras with ν̃/ν at inlets. Absent: laminar. */
+export interface Turbulence { model: "laminar" | "spalart_allmaras"; inlet_ratio: number }
 export type Profile = "uniform" | "parabolic" | "duct" | "formula" | "table";
 /** An inlet gives a mean speed, or a flow rate when `rate` is set; a formula (in s, x, y and the
  *  parameters) or a table of [s, speed] gives the speed across it for those profiles. */
@@ -102,7 +104,7 @@ export type Op =
   | { op: "add_shape"; name: string; hole: boolean; geom: Geom; edges?: string[] } | { op: "set_geom"; id: number; geom: Geom } | { op: "set_solid"; id: number; solid: Solid | null } | { op: "set_shape"; id: number; name: string; hole: boolean }
   | { op: "arc_through"; shape: number; edge: number; through: Pt } | { op: "round_corner"; shape: number; corner: number; radius: number }
   | { op: "move_shape"; id: number; dx: number; dy: number } | { op: "remove_shape"; id: number } | { op: "name_edge"; shape: number; edge: number; name: string }
-  | { op: "set_fluid"; fluid: Fluid } | { op: "set_physics"; physics: Physics } | { op: "set_boundary"; boundary: Boundary } | { op: "remove_boundary"; id: number } | { op: "wall_the_rest" }
+  | { op: "set_fluid"; fluid: Fluid } | { op: "set_physics"; physics: Physics } | { op: "set_turbulence"; turbulence: Turbulence } | { op: "set_boundary"; boundary: Boundary } | { op: "remove_boundary"; id: number } | { op: "wall_the_rest" }
   | { op: "set_mesh"; mesh: MeshSettings } | { op: "set_solver"; solver: SolverSettings } | { op: "set_monitors"; monitors: Monitor[] } | { op: "set_probes"; probes: Probe[] }
   | { op: "set_lines"; lines: Line[] } | { op: "set_formulas"; formulas: FieldFormula[] } | { op: "set_seeds"; seeds: Seed[] } | { op: "set_view"; view: View } | { op: "replace"; model: Model }
   | { op: "set_params"; params: Param[]; uses: Use[] } | { op: "set_sweep"; sweep: Sweep } | { op: "set_three"; three: Three | null } | { op: "set_cap"; end: boolean; boundary?: number; new?: Boundary["kind"] | null };

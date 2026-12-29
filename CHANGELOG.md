@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.15
+
+Turbulence, first model: the Spalart–Allmaras model and the distance to the walls.
+
+- **Turbulent flow.** Physics › Turbulence (or the Turbulence button on the Physics tab) chooses Laminar or Spalart–Allmaras, a one-equation turbulence model (Spalart & Allmaras 1992) for steady, fully turbulent flow along walls. One more quantity, ν̃, is carried with the flow; from it comes the eddy viscosity that turbulent mixing adds to the fluid's own. The negative-ν̃ form of Allmaras, Johnson & Spalart (2012) keeps the model sound when ν̃ dips below zero between iterations.
+- **What comes in.** Inlets bring ν̃ at a multiple of the fluid's kinematic viscosity (3 by default; 3 to 5 is the usual choice), walls hold ν̃ = 0, outlets let it out. Older files open as laminar, unchanged.
+- **The setup check.** With the model on, a fast flow is no longer refused as "probably turbulent". The check still says when the model does not fit: a flow slow enough to be laminar (a warning), wall cells too thick for it (it estimates y⁺ and suggests a first boundary layer thickness), and what the model cannot do yet (heat, flow in time, round and 3D models, solid parts, fluids whose viscosity changes, the outside solvers), each refused with its reason.
+- **Solving.** The flow and the model are solved together by Newton's method, with pseudo-time steps that fade as it converges; the residuals chart shows the model's as Turbulence. Streamline stabilisation of the flow is left off with the model (its own equation is always stabilised).
+- **Wall distance.** The model needs the distance to the nearest wall everywhere; Datum Flow measures it exactly to the walls as meshed (curved edges included), not by an approximate equation.
+- **New fields.** Results › Field › Eddy viscosity, Spalart–Allmaras ν̃ and Wall distance; they are kept in the saved file with the results.
+- **A new example.** Flow in channels › Turbulent channel flow: water between two plates at Re 10⁴ with boundary layers fine enough at the walls.
+- **Verified.** The verification report compares fully developed turbulent channel flow with Dean's friction law (1978) and Reichardt's law of the wall (1951), checks the model's own inner layer, and checks the wall distance against exact distances. The references were keyed in from the formulas as they are widely quoted; the report says so.
+
 ## 0.2.14 — 2026-12-29
 
 OpenFOAM as a third solver, run as a separate program you install.

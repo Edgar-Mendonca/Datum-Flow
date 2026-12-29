@@ -73,9 +73,9 @@ const chartPicture = (series: Series[], o: { x: string; y: string; log?: boolean
 };
 
 // ---------------------------------------------------------------- residuals and monitors
-const residualSeries = (r: ResRow[], heat: boolean): Series[] => {
-  const pts = (k: "momentum" | "continuity" | "energy") => r.map((x, i) => ({ x: i, y: Math.max(x[k], 1e-12) }));
-  return [{ label: "Momentum", data: pts("momentum") }, { label: "Continuity", data: pts("continuity") }, ...(heat ? [{ label: "Energy", data: pts("energy") }] : [])];
+const residualSeries = (r: ResRow[], heat: boolean, turb = false): Series[] => {
+  const pts = (k: "momentum" | "continuity" | "energy" | "turbulence") => r.map((x, i) => ({ x: i, y: Math.max(x[k] ?? 0, 1e-12) }));
+  return [{ label: "Momentum", data: pts("momentum") }, { label: "Continuity", data: pts("continuity") }, ...(heat ? [{ label: "Energy", data: pts("energy") }] : []), ...(turb ? [{ label: "Turbulence", data: pts("turbulence") }] : [])];
 };
 /** Where a march in time stands: the time reached of the end, the step and its size. */
 const timeLine = () => {
@@ -94,7 +94,7 @@ const RunLine = () => {
   </div>;
 };
 // In time, a point per step: the residuals each step's Newton iterations ended at.
-const ResidualPanel = () => <div class="spanel"><RunLine /><LineChart name="residuals" x={inTime() && times().length ? "Step" : "Iteration"} y="" log series={() => residualSeries(rows(), !!M().physics.heat)} /></div>;
+const ResidualPanel = () => <div class="spanel"><RunLine /><LineChart name="residuals" x={inTime() && times().length ? "Step" : "Iteration"} y="" log series={() => residualSeries(rows(), !!M().physics.heat, M().physics.turbulence?.model === "spalart_allmaras")} /></div>;
 /** The x of each monitor point: the iteration, or in time the time reached (s, shown in the model's units). */
 const monX = (k: number) => { const t = times(); return inTime() && t.length ? (t[k]?.t ?? NaN) : k; };
 /** Monitors: what unit each is shown in (known for sure once a solve has finished). */
@@ -385,7 +385,7 @@ const report = async () => {
   if (!o) return;
   const [vals, ver] = await Promise.all([o.has_results ? call<ValueRow[]>("values") : Promise.resolve(undefined), call<Report>("verification")]);
   const m = o.m, f = m.fluid, n = o.numbers, s = summary(), q = mesh()?.quality;
-  const meshPng = meshPicture(), viewPng = viewPicture(), resPng = s ? chartPicture(residualSeries(s.history, m.physics.heat), { x: "Iteration", y: "Residual (scaled)", log: true }) : null;
+  const meshPng = meshPicture(), viewPng = viewPicture(), resPng = s ? chartPicture(residualSeries(s.history, m.physics.heat, m.physics.turbulence?.model === "spalart_allmaras"), { x: "Iteration", y: "Residual (scaled)", log: true }) : null;
   const fd = field(), range = fd ? fieldRange(fd, m.view.map) : null;
   const vs = ver ? verSummary(ver) : null;
   const sections: Block[][] = [

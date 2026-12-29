@@ -11,7 +11,7 @@ import { setClickHook, redraw } from "./canvas";
 export interface Quality { elements: number; nodes: number; unknowns: number; min_angle: number; good: number; angle_bands: number[]; max_ratio: number; edges: number[]; worst: { element: number; at: Pt; angle: number }[]; stretched?: number }
 export interface MeshView { nodes: number[]; nv: number; tris: number[]; edges: number[]; angle: number[]; quality: Quality; size: number; seconds: number }
 export interface NodalField { id: string; name: string; kind: string; values: (number | null)[]; min: number; max: number; levels: number[] }
-export interface ResRow { iter: number; kind: string; load: number; momentum: number; continuity: number; energy: number }
+export interface ResRow { iter: number; kind: string; load: number; momentum: number; continuity: number; energy: number; turbulence?: number }
 /** One accepted time step (crates/flow-solve/src/time.rs): the time reached (s), the step, its Newton iterations, its estimated error over the accuracy asked for, and the tries thrown away. */
 export interface TimeRow { step: number; t: number; dt: number; iters: number; error: number; rejected: number }
 export interface Summary { converged: boolean; stopped: boolean; message: string; advice: string[]; stats: { unknowns: number; nonzeros: number; seconds: number; linear_solver: string; steps: number; linear_iterations?: number; linear_solves?: number }; history: ResRow[]; monitor_names: string[]; monitor_kinds: string[]; monitors: number[][]; times?: TimeRow[]; t?: number | null; frames?: number[]; solver?: string; external_forces?: [number, [number, number]][] }

@@ -21,16 +21,21 @@
 //! convection-dominated away from walls. Each element's Jacobian is found by differences of its
 //! own residual (six extra evaluations), so it is exact up to their round-off whatever the branch.
 //!
-//! Coupling (`solve_rans`): segregated. Momentum and continuity are solved by Newton with μ_t held
-//! (`solve::Run::level`), then ν̃ takes pseudo-time Newton steps with the velocity held (local
-//! steps from a CFL number that grows as the residual falls, to plain Newton), and round again,
-//! until both residuals are below the tolerance at the start of a round.
+//! Coupling (`solve_rans`): one system. Momentum, continuity and ν̃ are solved together by
+//! Newton's method: the flow's own Jacobian (eddy viscosity held), the model's against ν̃ and
+//! against the velocity, and the flow's against ν̃ (through μ_t, by differences of each element's
+//! residual), in one sparse LU. The model's rows carry pseudo-time steps (pseudo-transient
+//! continuation, Kelley & Keyes 1998) whose CFL number follows the residual (switched evolution
+//! relaxation, Mulder & van Leer 1985), and each node's change of ν̃ is limited to a share of its
+//! value. First the flow alone is solved with a guessed ν̃. (Solving the two in turn was tried
+//! first: even with Aitken's relaxation it settled slowly on the channel and not at all on a
+//! developing boundary layer.)
 
 use crate::assemble::{assemble_with, Load};
 use crate::fe::{geo, laplacians, QP};
 use crate::par::with_threads;
 use crate::setup::Setup;
-use crate::solve::{describe, linear_note, prepare, End, Solved, State, Stats, Step};
+use crate::solve::{describe, prepare, Row, Solved, State, Stats, Step};
 use crate::sparse::{Csc, LinearSolver, SparseLu};
 use crate::wall::Walls;
 use flow_core::model::{BcKind, Model, SolverSettings};
@@ -159,12 +164,12 @@ impl Sa {
         nt.iter().map(|v| eddy(*v, self.nu)).collect()
     }
 
-    /// A first ν̃: the inflow's value, plus κ u* d near walls (the log layer's ν̃ for a friction
-    /// speed u* of 5% of the flow's speed), no more than for a tenth of the region's size away.
+    /// A first ν̃: the inflow's value, plus κ u* d e^(−d/δ) near walls (the log layer's ν̃ for a
+    /// friction speed u* of 5% of the flow's speed, fading over a tenth δ of the region's size).
     pub fn guess(&self) -> Vec<f64> {
         let us = 0.05 * self.speed;
-        let cap = 0.1 * self.length;
-        self.wall.iter().zip(&self.fixed).map(|(d, f)| f.unwrap_or(self.inflow + KAPPA * us * d.min(cap))).collect()
+        let delta = 0.1 * self.length;
+        self.wall.iter().zip(&self.fixed).map(|(d, f)| f.unwrap_or(self.inflow + KAPPA * us * d * (-d / delta).exp())).collect()
     }
 }
 
@@ -227,24 +232,6 @@ impl Map {
         }
         out
     }
-    fn pattern(&self, mesh: &Mesh) -> Csc {
-        let mut cols: Vec<Vec<usize>> = vec![vec![]; self.n];
-        let mut rows = Vec::with_capacity(16);
-        for t in &mesh.tris {
-            rows.clear();
-            for &k in t {
-                rows.extend(self.spread(k as usize).map(|x| x.0));
-            }
-            for &c in &rows {
-                cols[c].extend_from_slice(&rows);
-            }
-        }
-        for c in &mut cols {
-            c.sort_unstable();
-            c.dedup();
-        }
-        Csc::from_columns(cols)
-    }
 }
 
 /// What one element needs, worked out once per assembly: its quadrature points' weights, shape
@@ -263,7 +250,8 @@ struct Elem {
 }
 
 impl Elem {
-    fn new(mesh: &Mesh, ei: usize, u: &[[f64; 2]], sa: &Sa) -> Elem {
+    /// The element with the velocity at its six nodes given.
+    fn local(mesh: &Mesh, ei: usize, ue: &[[f64; 2]; 6], sa: &Sa) -> Elem {
         let tri = &mesh.tris[ei];
         let xy = tri.map(|n| mesh.nodes[n as usize]);
         let (lap, gl) = laplacians(&xy);
@@ -275,11 +263,10 @@ impl Elem {
             e.dn[k] = g.dn;
             let (mut uq, mut gu) = ([0.0; 2], [[0.0; 2]; 2]);
             for a in 0..6 {
-                let ua = u[tri[a] as usize];
                 for i in 0..2 {
-                    uq[i] += g.n[a] * ua[i];
-                    gu[i][0] += g.dn[a][0] * ua[i];
-                    gu[i][1] += g.dn[a][1] * ua[i];
+                    uq[i] += g.n[a] * ue[a][i];
+                    gu[i][0] += g.dn[a][0] * ue[a][i];
+                    gu[i][1] += g.dn[a][1] * ue[a][i];
                 }
             }
             e.u[k] = uq;
@@ -334,9 +321,8 @@ impl Elem {
         (re, size)
     }
 
-    /// The residual and its Jacobian (by differences) for ν̃.
-    fn linear(&self, nu: f64, v: &[f64; 6]) -> ([f64; 6], [[f64; 6]; 6]) {
-        let r0 = self.residual(nu, v);
+    /// The residual's Jacobian (by differences) for ν̃.
+    fn linear(&self, nu: f64, v: &[f64; 6], r0: &[f64; 6]) -> [[f64; 6]; 6] {
         let mut k = [[0.0; 6]; 6];
         for b in 0..6 {
             let h = 1e-7 * (v[b].abs() + nu);
@@ -347,29 +333,36 @@ impl Elem {
                 k[a][b] = (rp[a] - r0[a]) / h;
             }
         }
-        (r0, k)
+        k
     }
 }
 
-/// The model's discrete problem on a mesh, ready to assemble and step.
+/// One element's share of the coupled system: the model's residual, its Jacobian against ν̃ and
+/// against the six nodes' velocities (by differences), each node's pseudo-time rate and the size
+/// of the terms (the scale of "converged").
+struct Part {
+    r: [f64; 6],
+    kt: [[f64; 6]; 6],
+    /// ∂R_a/∂u_(b, j) at column 2b + j.
+    ku: [[f64; 12]; 6],
+    rate: f64,
+    size: [f64; 6],
+}
+
+/// The model's discrete problem on a mesh: its unknowns and what assembling it needs.
 pub struct SaRun<'a> {
     mesh: &'a Mesh,
     pub sa: Sa,
     map: Map,
-    jac: Csc,
-    lu: SparseLu,
     /// ∫ N_a² over each node's elements (the diagonal of the mass matrix).
     mass: Vec<f64>,
-    /// The CFL number of the next pseudo-time step.
+    /// The CFL number of the model's pseudo-time steps.
     pub cfl: f64,
-    /// Steps taken.
-    pub steps: u32,
 }
 
 impl<'a> SaRun<'a> {
     pub fn new(mesh: &'a Mesh, sa: Sa) -> SaRun<'a> {
         let map = Map::new(&sa);
-        let jac = map.pattern(mesh);
         let mut mass = vec![0.0; mesh.nodes.len()];
         for t in &mesh.tris {
             let xy = t.map(|n| mesh.nodes[n as usize]);
@@ -380,7 +373,7 @@ impl<'a> SaRun<'a> {
                 }
             }
         }
-        SaRun { mesh, sa, map, jac, lu: SparseLu::default(), mass, cfl: 10.0, steps: 0 }
+        SaRun { mesh, sa, map, mass, cfl: 1000.0 }
     }
 
     /// Hold the fixed and following nodes of ν̃ at their values.
@@ -388,121 +381,88 @@ impl<'a> SaRun<'a> {
         self.map.apply(&self.sa, nt);
     }
 
-    /// The residual at every node (held nodes included), and, when asked, the Jacobian on the
-    /// free nodes with each node's pseudo-time rate (|u|/h + κ/h², h the element's height).
-    fn assemble(&mut self, u: &[[f64; 2]], nt: &[f64], jac: bool) -> (Vec<f64>, Vec<f64>, f64) {
+    /// Every element's part, on every core; with `jac` its Jacobians too.
+    fn parts(&self, u: &[[f64; 2]], nt: &[f64], jac: bool) -> Vec<Part> {
         let (mesh, sa) = (self.mesh, &self.sa);
-        let parts: Vec<([f64; 6], [[f64; 6]; 6], f64, [f64; 6])> = (0..mesh.tris.len()).into_par_iter().map(|ei| {
+        (0..mesh.tris.len()).into_par_iter().map(|ei| {
             let t = &mesh.tris[ei];
-            let e = Elem::new(mesh, ei, u, sa);
+            let ue = t.map(|n| u[n as usize]);
+            let e = Elem::local(mesh, ei, &ue, sa);
             let v = t.map(|n| nt[n as usize]);
-            // The element's height (twice its area over its longest side) and its rate.
+            // The element's rate: convection over its length along the flow, diffusion over its
+            // mean size √(2 area) (not its height: the steps are implicit, and the thin cells at
+            // walls would make them tiny everywhere the grid lines run).
             let p = [mesh.nodes[t[0] as usize], mesh.nodes[t[1] as usize], mesh.nodes[t[2] as usize]];
             let area = 0.5 * ((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])).abs();
-            let long = (0..3).map(|i| (p[(i + 1) % 3][0] - p[i][0]).hypot(p[(i + 1) % 3][1] - p[i][1])).fold(0.0, f64::max);
-            let hh = (2.0 * area / long.max(1e-300)).max(1e-300);
-            let um = e.u.iter().map(|x| x[0].hypot(x[1])).fold(0.0, f64::max);
+            let hh = (2.0 * area).sqrt().max(1e-300);
+            let conv = (0..7).map(|k| e.u[k][0].hypot(e.u[k][1]) / e.h[k].max(1e-300)).fold(0.0, f64::max);
             let vm = v.iter().fold(0.0f64, |m, x| m.max(x.abs()));
-            let rate = um / hh + (sa.nu + vm) / (SIGMA * hh * hh);
-            let (_, size) = e.weighed(sa.nu, &v);
-            if jac { let (r, k) = e.linear(sa.nu, &v); (r, k, rate, size) } else { (e.residual(sa.nu, &v), [[0.0; 6]; 6], rate, size) }
-        }).collect();
-        let mut r = vec![0.0; mesh.nodes.len()];
-        let mut rate = vec![0.0f64; mesh.nodes.len()];
-        let mut size = vec![0.0f64; mesh.nodes.len()];
-        if jac { self.jac.clear(); }
-        for (t, (re, ke, ra, sz)) in mesh.tris.iter().zip(&parts) {
-            for a in 0..6 {
-                let na = t[a] as usize;
-                r[na] += re[a];
-                size[na] += sz[a];
-                rate[na] = rate[na].max(*ra);
-            }
+            let rate = conv + (sa.nu + vm) / (SIGMA * hh * hh);
+            let (r, size) = e.weighed(sa.nu, &v);
+            let (mut kt, mut ku) = ([[0.0; 6]; 6], [[0.0; 12]; 6]);
             if jac {
-                for a in 0..6 {
-                    for (ra, wa) in self.map.spread(t[a] as usize).collect::<Vec<_>>() {
-                        for b in 0..6 {
-                            let v = ke[a][b];
-                            if v == 0.0 { continue; }
-                            for (cb, wb) in self.map.spread(t[b] as usize) {
-                                self.jac.add(ra, cb, v * wa * wb);
-                            }
+                kt = e.linear(sa.nu, &v, &r);
+                let scale = ue.iter().fold(0.0f64, |m, x| m.max(x[0].abs()).max(x[1].abs())).max(1e-30);
+                for b in 0..6 {
+                    for j in 0..2 {
+                        let h = 1e-7 * (ue[b][j].abs() + scale);
+                        let mut up = ue;
+                        up[b][j] += h;
+                        let rp = Elem::local(mesh, ei, &up, sa).residual(sa.nu, &v);
+                        for a in 0..6 {
+                            ku[a][2 * b + j] = (rp[a] - r[a]) / h;
                         }
                     }
                 }
             }
+            Part { r, kt, ku, rate, size }
+        }).collect()
+    }
+
+    /// The residual at every node (held nodes included), each node's rate, and the size of the
+    /// terms on the free nodes.
+    fn gather(&self, parts: &[Part]) -> (Vec<f64>, Vec<f64>, f64) {
+        let nn = self.mesh.nodes.len();
+        let (mut r, mut rate, mut size) = (vec![0.0; nn], vec![0.0f64; nn], vec![0.0f64; nn]);
+        for (t, p) in self.mesh.tris.iter().zip(parts) {
+            for a in 0..6 {
+                let na = t[a] as usize;
+                r[na] += p.r[a];
+                size[na] += p.size[a];
+                rate[na] = rate[na].max(p.rate);
+            }
         }
-        // The size of the terms on the free nodes.
         let scale = self.map.row.iter().zip(&size).filter(|(r, _)| **r != usize::MAX).map(|(_, v)| v * v).sum::<f64>().sqrt();
         (r, rate, scale)
     }
 
-    /// The norm of the residual on the free nodes over the size of the terms it balances, and the residual.
-    pub fn measure(&mut self, u: &[[f64; 2]], nt: &[f64]) -> (f64, Vec<f64>) {
-        let (r, _, size) = self.assemble(u, nt, false);
-        let n = self.map.fold(&r).iter().map(|v| v * v).sum::<f64>().sqrt();
-        (if size > 0.0 { n / size } else { 0.0 }, r)
-    }
-
-    /// One pseudo-time Newton step of ν̃ with the velocity held: (M/Δτ + J) δ = −R, Δτ from the
-    /// CFL number at each node. The CFL number grows as the residual falls (switched evolution
-    /// relaxation, Mulder & van Leer 1985), and is cut when a step fails. Returns the residual
-    /// before the step over the size of the terms it balances.
-    pub fn step(&mut self, u: &[[f64; 2]], nt: &mut Vec<f64>) -> Result<f64, String> {
-        self.apply(nt);
-        let (r, rate, size) = self.assemble(u, nt, true);
+    /// The model's residual over the size of the terms it balances, and the folded residual.
+    fn measure(&self, u: &[[f64; 2]], nt: &[f64]) -> (f64, Vec<f64>) {
+        let (r, _, size) = self.gather(&self.parts(u, nt, false));
         let b = self.map.fold(&r);
-        let norm = b.iter().map(|v| v * v).sum::<f64>().sqrt();
-        let before = if size > 0.0 { norm / size } else { 0.0 };
-        if norm == 0.0 {
-            return Ok(0.0);
-        }
-        if !norm.is_finite() {
-            return Err("The turbulence model's numbers grew without limit.".into());
-        }
-        for _ in 0..8 {
-            let mut a = self.jac.clone();
-            for (i, row) in self.map.row.iter().enumerate() {
-                if *row != usize::MAX {
-                    a.add(*row, *row, self.mass[i] * rate[i] / self.cfl);
-                }
-            }
-            let dx = self.lu.solve(&a, &b.iter().map(|v| -v).collect::<Vec<f64>>());
-            if let Ok(dx) = dx {
-                let mut trial = nt.clone();
-                for (i, row) in self.map.row.iter().enumerate() {
-                    if *row != usize::MAX { trial[i] += dx[*row]; }
-                }
-                self.apply(&mut trial);
-                let (r2, _, _) = self.assemble(u, &trial, false);
-                let n2 = self.map.fold(&r2).iter().map(|v| v * v).sum::<f64>().sqrt();
-                if n2.is_finite() && n2 < 10.0 * norm {
-                    *nt = trial;
-                    self.steps += 1;
-                    self.cfl = (self.cfl * (norm / n2.max(1e-300)).clamp(0.5, 4.0)).clamp(1e-2, 1e12);
-                    return Ok(before);
-                }
-            }
-            self.cfl = (self.cfl * 0.1).max(1e-4);
-        }
-        Err("The turbulence model's steps stopped making progress.".into())
+        let n = b.iter().map(|v| v * v).sum::<f64>().sqrt();
+        (if size > 0.0 { n / size } else { 0.0 }, b)
     }
 }
 
-/// Solve the steady turbulent flow: momentum and continuity with the eddy viscosity of the
-/// Spalart–Allmaras model, the model's ν̃ with the velocity, in turn until both settle.
-/// `start` continues from an earlier answer (with its ν̃ when it has one).
+/// Solve the steady turbulent flow: momentum, continuity and the Spalart–Allmaras model's ν̃ as
+/// one system by Newton's method (the eddy viscosity's dependence on ν̃ and the model's on the
+/// velocity included), with pseudo-time steps on the model's rows until it settles. `start`
+/// continues from an earlier answer (with its ν̃ when it has one). The coupled system is solved
+/// by the sparse direct LU.
 pub fn solve_rans(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
     with_threads(opt.threads, || {
-        let mut out = rans_rounds(mesh, s, sa, opt, start, solver, on)?;
-        linear_note(&mut out, solver);
+        let mut out = coupled(mesh, s, sa, opt, start, solver, on)?;
+        out.message.push_str(&format!(" Solved on {} thread{}.", rayon::current_num_threads(), if rayon::current_num_threads() == 1 { "" } else { "s" }));
+        out.stats.threads = rayon::current_num_threads() as u32;
         Ok(out)
     })
 }
 
-fn rans_rounds(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
+fn coupled(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Option<&State>, solver: &mut dyn LinearSolver, on: &mut dyn FnMut(&Step) -> bool) -> Result<Solved, String> {
     let t0 = std::time::Instant::now();
-    let mut tr = SaRun::new(mesh, sa.clone());
+    let tr = SaRun::new(mesh, sa.clone());
+    let mut tr = tr;
     let mut nt = match start {
         Some(st) if st.nt.len() == mesh.nodes.len() => st.nt.clone(),
         _ => sa.guess(),
@@ -525,75 +485,221 @@ fn rans_rounds(mesh: &Mesh, s: &Setup, sa: &Sa, opt: &SolverSettings, start: Opt
         Some(st) if st.u.len() == d.nn && st.p.len() == d.nv && (!d.heat || st.t.len() == d.nn) => st.to_vec(d),
         _ => cold,
     };
-    let mut stats = Stats { unknowns: run.fr.n + tr.map.n, nonzeros: run.jac.nnz() + tr.jac.nnz(), linear_solver: solver.name(), ..Default::default() };
+    let (nm, ntf) = (run.fr.n, tr.map.n);
+    let mut stats = Stats { unknowns: nm + ntf, linear_solver: "sparse direct LU", ..Default::default() };
     let mut r = vec![];
-    // Rounds: momentum (up to three Newton iterations with μ_t held), then ν̃ (up to four
-    // pseudo-time steps with the velocity held), its change relaxed.
-    let rounds = (opt.max_iter as usize * 10).clamp(50, 2000);
-    let mut message = String::new();
-    let mut converged = false;
-    let mut stopped = false;
     let velocity = |x: &[f64]| -> Vec<[f64; 2]> { (0..d.nn).map(|i| [x[d.u(i, 0)], x[d.u(i, 1)]]).collect() };
-    let mut omega = 0.5;
-    let mut prev_r: Option<Vec<f64>> = None;
-    for round in 0..rounds {
-        run.s = Arc::new(with_eddy(&nt));
-        let before = run.iter;
-        let end = run.level(&mut x, &mut r, 1.0, opt.tol, 3, if round == 0 { opt.picard } else { 0 }, solver, on);
-        let quiet = matches!(end, Ok(End::Converged)) && run.iter == before;
-        match end {
-            Ok(End::Stopped) => { stopped = true; message = "Stopped before it converged. Solve again to carry on from here.".into(); break; }
-            Ok(End::Failed(e)) if e.contains("grew without limit") => { message = format!("Did not converge: {e}."); break; }
-            Err(e) => { message = format!("Did not converge: {e}."); break; }
-            _ => {}
+    // A flow to start from: momentum alone with the first eddy viscosity (Picard, then Newton).
+    if start.is_none() {
+        run.level(&mut x, &mut r, 1.0, opt.tol.max(1e-6), opt.max_iter.min(20), opt.picard, solver, on)?;
+    }
+    // The coupled system's pattern: the flow's, the model's, and both against each other.
+    let fr = &run.fr;
+    let mut cols: Vec<Vec<usize>> = (0..nm).map(|c| run.jac.row_idx[run.jac.col_ptr[c]..run.jac.col_ptr[c + 1]].to_vec()).collect();
+    cols.extend((0..ntf).map(|_| vec![]));
+    for t in &mesh.tris {
+        let mut mrows = vec![];
+        let mut trows = vec![];
+        for &n in t {
+            for c in 0..2 {
+                let (sp, k) = fr.spread(d.u(n as usize, c));
+                mrows.extend(sp[..k].iter().map(|x| x.0));
+            }
+            trows.extend(tr.map.spread(n as usize).map(|x| nm + x.0));
         }
+        for &c in &mrows {
+            cols[c].extend_from_slice(&trows);
+        }
+        for &c in &trows {
+            cols[c].extend_from_slice(&mrows);
+            cols[c].extend_from_slice(&trows);
+        }
+    }
+    for c in &mut cols {
+        c.sort_unstable();
+        c.dedup();
+    }
+    let mut big = Csc::from_columns(cols);
+    stats.nonzeros = big.nnz();
+    let mut lu = SparseLu::default();
+    let merit = |sc: [f64; 3], st: f64| (sc[0] * sc[0] + sc[1] * sc[1] + sc[2] * sc[2] + st * st).sqrt();
+    let mut message = String::new();
+    let (mut converged, mut stopped) = (false, false);
+    let most = (opt.max_iter as usize * 5).clamp(40, 1000);
+    let s_eddy = |nt: &[f64]| Arc::new(with_eddy(nt));
+    run.s = s_eddy(&nt);
+    r = assemble_with(Some(&run.plan), mesh, &run.s, d, &x, Load(1.0), false, None);
+    let mut fails = 0;
+    for it in 0..=most {
         let u = velocity(&x);
-        let mut res = 0.0;
-        let old = nt.clone();
-        for k in 0..4 {
-            match tr.step(&u, &mut nt) {
-                Ok(v) => {
-                    if k == 0 { res = v; }
-                    if v <= opt.tol { break; }
-                }
-                Err(e) => { message = format!("Did not converge: {e}"); break; }
-            }
-        }
-        if !message.is_empty() {
+        let sc = run.scaled(&r, &x, true);
+        let (st, _) = tr.measure(&u, &nt);
+        let now = merit(sc, st);
+        run.turb = st;
+        let row = Row { iter: run.iter, kind: "Newton", load: 1.0, momentum: sc[0], continuity: sc[1], energy: sc[2], turbulence: st };
+        run.history.push(row);
+        if !now.is_finite() {
+            message = "Did not converge: the numbers grew without limit.".into();
             break;
         }
-        // The round's change of ν̃ relaxed by Aitken's factor (Irons & Tuck 1969, as used for
-        // coupled problems by Küttler & Wall 2008): ω_k = −ω_(k−1) r_(k−1)·(r_k − r_(k−1)) / |r_k − r_(k−1)|².
-        // Without it the two halves overshoot each other and settle into an oscillation.
-        let rk: Vec<f64> = nt.iter().zip(&old).map(|(n, o)| n - o).collect();
-        if let Some(rp) = &prev_r {
-            let (mut num, mut den) = (0.0, 0.0);
-            for (a, b) in rp.iter().zip(&rk) {
-                num += a * (b - a);
-                den += (b - a) * (b - a);
-            }
-            if den > 0.0 {
-                omega = (-omega * num / den).clamp(0.05, 1.0);
-            }
+        if !on(&Step { row, dofs: d, x: &x, residual: &r }) {
+            stopped = true;
+            message = "Stopped before it converged. Solve again to carry on from here.".into();
+            break;
         }
-        for (n, (o, r)) in nt.iter_mut().zip(old.iter().zip(&rk)) {
-            *n = o + omega * r;
-        }
-        prev_r = Some(rk);
-        run.turb = res;
-        if quiet && res <= opt.tol {
+        if sc[0].max(sc[1]).max(sc[2]) <= opt.tol && st <= opt.tol {
             converged = true;
-            message = format!("Converged in {} iteration{} and {} rounds with the turbulence model ({} of its steps).", run.iter, if run.iter == 1 { "" } else { "s" }, round + 1, tr.steps);
+            message = format!("Converged in {} iteration{} with the turbulence model.", run.iter, if run.iter == 1 { "" } else { "s" });
             break;
+        }
+        if it == most {
+            break;
+        }
+        run.iter += 1;
+        // The flow's Jacobian with the eddy viscosity held, then the couplings and the model's.
+        assemble_with(Some(&run.plan), mesh, &run.s, d, &x, Load(1.0), true, Some((&mut run.jac, &run.fr)));
+        let parts = tr.parts(&u, &nt, true);
+        let (rt, rate, _) = tr.gather(&parts);
+        {
+            big.clear();
+            let j = &run.jac;
+            for c in 0..nm {
+                for k in j.col_ptr[c]..j.col_ptr[c + 1] {
+                    big.add(j.row_idx[k], c, j.val[k]);
+                }
+            }
+            for (t, p) in mesh.tris.iter().zip(&parts) {
+                for a in 0..6 {
+                    for (ra, wa) in tr.map.spread(t[a] as usize).collect::<Vec<_>>() {
+                        for b in 0..6 {
+                            for (cb, wb) in tr.map.spread(t[b] as usize) {
+                                big.add(nm + ra, nm + cb, p.kt[a][b] * wa * wb);
+                            }
+                            for jc in 0..2 {
+                                let v = p.ku[a][2 * b + jc];
+                                if v == 0.0 { continue; }
+                                let (sp, k) = run.fr.spread(d.u(t[b] as usize, jc));
+                                for &(cb, wb) in &sp[..k] {
+                                    big.add(nm + ra, cb, v * wa * wb);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Momentum against ν̃, by differences of each element's momentum residual in its six
+            // nodes' ν̃ (through μ_t = ρ ν̃ f_v1, in the viscous and the stabilisation terms).
+            let ctx = crate::assemble::Ctx::new(mesh, &run.s, d, &x, 1.0, false, false);
+            let mt = run.s.eddy.as_ref().expect("set above");
+            let cols: Vec<Vec<(usize, [f64; 12])>> = (0..mesh.tris.len()).into_par_iter().map(|ei| {
+                let t = &mesh.tris[ei];
+                let (mut ke, mut re0, mut idx) = ([0.0f64; 441], [0.0f64; 21], [0usize; 21]);
+                let me = t.map(|n| mt[n as usize]);
+                if crate::assemble::element_with(&ctx, ei, &mut ke, &mut re0, &mut idx, me).is_none() {
+                    return vec![];
+                }
+                let mut out = vec![];
+                for b in 0..6 {
+                    let v = nt[t[b] as usize];
+                    let h = 1e-7 * (v.abs() + sa.nu);
+                    let dm = sa.rho * (eddy(v + h, sa.nu) - eddy(v, sa.nu)) / h;
+                    if dm == 0.0 { continue; }
+                    let mut mp = me;
+                    mp[b] += sa.rho * (eddy(v + h, sa.nu) - eddy(v, sa.nu));
+                    let mut re = [0.0f64; 21];
+                    crate::assemble::element_with(&ctx, ei, &mut ke, &mut re, &mut idx, mp);
+                    let mut col = [0.0; 12];
+                    for k in 0..12 {
+                        col[k] = (re[k] - re0[k]) / h;
+                    }
+                    out.push((b, col));
+                }
+                out
+            }).collect();
+            for (t, cs) in mesh.tris.iter().zip(&cols) {
+                for (b, col) in cs {
+                    for (cb, wb) in tr.map.spread(t[*b] as usize).collect::<Vec<_>>() {
+                        for a in 0..6 {
+                            for i in 0..2 {
+                                let v = col[2 * a + i];
+                                if v == 0.0 { continue; }
+                                let (sp, k) = run.fr.spread(d.u(t[a] as usize, i));
+                                for &(ra, wa) in &sp[..k] {
+                                    big.add(ra, nm + cb, v * wa * wb);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let base = big.val.clone();
+        let mut b: Vec<f64> = run.fr.fold(&r, &run.s).into_iter().map(|v| -v).collect();
+        b.extend(tr.map.fold(&rt).into_iter().map(|v| -v));
+        let mut taken = false;
+        for _ in 0..4 {
+            // Pseudo-time steps on the model's rows (pseudo-transient continuation, Kelley &
+            // Keyes 1998): each node's local step from the CFL number; as the CFL number grows
+            // they fade and the step becomes Newton's. (Steps on the velocity's rows too were
+            // tried: on the turbulent channel they took 3 to 5 times the iterations.)
+            big.val.copy_from_slice(&base);
+            for (i, row) in tr.map.row.iter().enumerate() {
+                if *row != usize::MAX {
+                    big.add(nm + row, nm + row, tr.mass[i] * rate[i] / tr.cfl);
+                }
+            }
+            let Ok(dx) = lu.solve(&big, &b) else { tr.cfl = (tr.cfl * 0.1).max(1e-3); continue };
+            for a in [1.0, 0.5, 0.25, 0.125] {
+                let mut xt: Vec<f64> = x.iter().enumerate().map(|(i, v)| if run.fr.map[i] != usize::MAX { v + a * dx[run.fr.map[i]] } else { *v }).collect();
+                run.fr.apply(&mut xt, &run.s, 1.0);
+                // Each node's change of ν̃ limited to a share of its value (at least a few times ν).
+                let mut ntt = nt.clone();
+                let nu3 = 3.0 * sa.nu;
+                for (i, row) in tr.map.row.iter().enumerate() {
+                    if *row != usize::MAX {
+                        let m = nt[i].abs().max(nu3);
+                        ntt[i] += (a * dx[nm + row]).clamp(-0.8 * m, 4.0 * m);
+                    }
+                }
+                tr.apply(&mut ntt);
+                let st2 = s_eddy(&ntt);
+                let rt2 = assemble_with(Some(&run.plan), mesh, &st2, d, &xt, Load(1.0), false, None);
+                let sc2 = run.scaled(&rt2, &xt, false);
+                let (stt, _) = tr.measure(&velocity(&xt), &ntt);
+                let m2 = merit(sc2, stt);
+                // Far from the answer the residual may rise while ν̃ moves (a true transient, and
+                // the limited changes of ν̃ leave Newton's direction): a full step that does not
+                // blow up is kept, the CFL number cut; otherwise the step is shortened.
+                if m2.is_finite() && (m2 < now || (a == 1.0 && m2 < 3.0 * now)) {
+                    let ratio = now / m2.max(1e-300);
+                    // Switched evolution relaxation (Mulder & van Leer 1985): the CFL number follows
+                    // the fall of the residual, at least half again when it fell, and down in
+                    // proportion when it rose.
+                    tr.cfl = (tr.cfl * if ratio > 1.0 { ratio.clamp(1.5, 4.0) } else { ratio.max(0.5) }).clamp(1.0, 1e12);
+                    x = xt;
+                    nt = ntt;
+                    run.s = st2;
+                    r = rt2;
+                    taken = true;
+                    break;
+                }
+            }
+            if taken {
+                break;
+            }
+            tr.cfl = (tr.cfl * 0.1).max(1e-3);
+        }
+        if !taken {
+            fails += 1;
+            if fails > 3 {
+                message = "Did not converge: Newton's steps stopped making progress.".into();
+                break;
+            }
         }
     }
     if message.is_empty() {
-        message = format!("Did not converge: the flow and the turbulence model had not settled after {rounds} rounds.");
+        message = format!("Did not converge: the residual had not reached the tolerance after {most} iterations.");
     }
-    // The answer's residual with the eddy viscosity it was solved with (its reactions are the forces).
-    run.s = Arc::new(with_eddy(&nt));
-    run.fix(&mut x, 1.0);
-    let r = assemble_with(Some(&run.plan), mesh, &run.s, d, &x, Load(1.0), false, None);
     stats.seconds = t0.elapsed().as_secs_f64();
     let mut state = State::from_vec(d, &x);
     state.nut = tr.sa.nut(&nt);
@@ -684,37 +790,5 @@ mod tests {
             let reich = (1.0 + KAPPA * yp).ln() / KAPPA + 7.8 * (1.0 - (-yp / 11.0).exp() - yp / 11.0 * (-yp / 3.0).exp());
             eprintln!("y+ {yp:10.3} u+ {u:8.4} Reichardt {reich:8.4} nt/(k y) {:.4}", nut / (KAPPA * y.max(1e-30)));
         }
-    }
-}
-#[cfg(test)]
-mod debug {
-    use super::*;
-    #[test]
-    #[ignore]
-    fn momentum_with_fixed_eddy() {
-        let (m, mesh) = super::tests::channel(1000.0, 1.0, 2);
-        let s = Setup::from_model(&m, &mesh).unwrap();
-        let sa = Sa::from_model(&m, &mesh, &s).unwrap();
-        let mut s2 = s.clone();
-        s2.eddy = Some(Arc::new(sa.guess().iter().map(|v| eddy(*v, sa.nu)).collect()));
-        let mut opt = m.solver.clone();
-        opt.max_iter = 20;
-        let out = crate::solve::solve(&mesh, &s2, &opt, None, &mut SparseLu::default(), &mut |st| { eprintln!("{} {} m {:.2e} c {:.2e}", st.row.iter, st.row.kind, st.row.momentum, st.row.continuity); true }).unwrap();
-        eprintln!("{}", out.message);
-        let worst = mesh.nodes.iter().zip(&sa.wall).map(|(x, d)| (d - x[1].min(2.0 - x[1])).abs()).fold(0.0, f64::max);
-        eprintln!("wall distance error {worst:e}");
-        let mut tr = SaRun::new(&mesh, sa.clone());
-        let mut nt = sa.guess();
-        let u = out.state.u.clone();
-        for k in 0..12 {
-            let r = tr.step(&u, &mut nt).unwrap();
-            let (mx, mn) = nt.iter().fold((f64::MIN, f64::MAX), |a, v| (a.0.max(*v), a.1.min(*v)));
-            let im = nt.iter().position(|v| *v == mx).unwrap();
-            eprintln!("sa {k} {r:.3e} cfl {:.2e} max {mx:.3e} at {:?} min {mn:.3e}", tr.cfl, mesh.nodes[im]);
-        }
-        let mut col: Vec<(f64, f64, f64, f64)> = mesh.nodes.iter().enumerate().filter(|(_, x)| (x[0] - 0.125).abs() < 1e-12).map(|(i, x)| (x[1], nt[i], u[i][0], u[i][1])).collect();
-        col.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-        let n = col.len();
-        for k in (0..n / 2).step_by(3) { eprintln!("{:.5} {:.4e} {:.4} {:.2e} | {:.5} {:.4e} {:.4} {:.2e}", col[k].0, col[k].1, col[k].2, col[k].3, 2.0 - col[n - 1 - k].0, col[n - 1 - k].1, col[n - 1 - k].2, col[n-1-k].3); }
     }
 }

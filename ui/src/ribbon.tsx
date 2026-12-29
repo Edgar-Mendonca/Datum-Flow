@@ -102,8 +102,13 @@ const fitRibbon = (el: HTMLElement) => {
 const examplesMenu = (): Item[] => (out()?.examples ?? []).filter(e => e.id !== "empty").map(e => ({ label: e.title, run: () => C.newModel(e.id) }));
 const templatesMenu = (): Item[] => (out()?.templates ?? []).map(t => ({ label: t.title, icon: "template", run: () => C.template(t.id) }));
 const TPL_ICON: Record<string, string> = { channel: "inlet", "cavity-100": "lid", step: "poly", cylinder: "hcircle", "heated-1e4": "heat" };
+const turbOn = () => out()?.m.physics.turbulence?.model === "spalart_allmaras";
+const turbMenu = (): Item[] => [
+  { label: "Laminar (no model)", on: !turbOn(), run: () => { C.turbulence("laminar"); C.go("physics"); } },
+  { label: "Spalart–Allmaras", on: turbOn(), run: () => { C.turbulence("spalart_allmaras"); C.go("physics"); } },
+];
 const fieldMenu = (): Item[] => [
-  ...[["speed", "Speed"], ["pressure", "Pressure"], ["temperature", "Temperature"], ["vorticity", "Vorticity"], ["u", "Velocity x"], ["v", "Velocity y"], ["stream", "Stream function"], ...(out()?.m.formulas ?? []).map(f => [`f:${f.name}`, f.name]), ["none", "None (outlines only)"]].map(([k, l]) => ({ label: l, on: out()?.m.view.field === k, off: k === "temperature" && !out()?.m.physics.heat, run: () => cmd("field", k) })),
+  ...[["speed", "Speed"], ["pressure", "Pressure"], ["temperature", "Temperature"], ["vorticity", "Vorticity"], ["u", "Velocity x"], ["v", "Velocity y"], ["stream", "Stream function"], ...(turbOn() ? [["nut", "Eddy viscosity"], ["nutilde", "Spalart–Allmaras ν̃"], ["walldist", "Wall distance"]] : []), ...(out()?.m.formulas ?? []).map(f => [`f:${f.name}`, f.name]), ["none", "None (outlines only)"]].map(([k, l]) => ({ label: l, on: out()?.m.view.field === k, off: k === "temperature" && !out()?.m.physics.heat, run: () => cmd("field", k) })),
   { label: "Add a field from a formula…", run: () => cmd("formula") },
 ];
 
@@ -140,6 +145,7 @@ export const Ribbon = () => (
       <G l="Fluid" h="fluid"><B big i="fluid" l="Fluid" run={() => C.go("fluid")} title={out()?.m.fluid.name} /></G>
       <G l="Heat" h="heat"><B big i="heat" l="Heat" on={!!out()?.m.physics.heat} run={() => { C.heat(!M().physics.heat); C.go("physics"); }} title="Solve the temperature too" /><B big i="gravity" l="Buoyancy" on={!!out()?.m.physics.buoyancy} run={() => { C.buoyancy(!M().physics.buoyancy); C.go("physics"); }} title="Warm fluid rises: natural convection" />
         <S><B i="temp" l="Heat & gravity…" run={() => C.go("physics")} /></S></G>
+      <G l="Turbulence" h="turbulence"><B big i="vort" l="Turbulence" on={out()?.m.physics.turbulence?.model === "spalart_allmaras"} dd={e => openMenu(e, turbMenu())} title="The turbulence model: laminar, or Spalart–Allmaras" /></G>
       <G l="Boundaries" h="boundaries"><B big i="inlet" l="Inlet" run={C.inlet} title="Flow comes in at a speed" /><B big i="outlet" l="Outlet" run={C.outlet} title="Flow leaves at a pressure" /><B big i="inlet" l="Pressure Inlet" run={C.pressureInlet} title="Flow comes in, driven by a pressure held on the edge" /><B big i="wall" l="Wall" run={C.wall} title="The fluid sticks to it; fixed or moving" /><B big i="sym" l="Symmetry" run={C.symmetry} title="No flow across, free to slide along: a symmetry line or a slip wall, at any slope" />
         <S><B i="bc" l="All boundaries" run={() => C.go("boundaries")} /><B i="wall" l="Wall the Rest" run={C.wallRest} title="Put every edge that is still free on a fixed wall" /></S></G>
       <G l="Check" h="checks"><B big i="wizard" l="Checks" run={() => { C.panel("checks"); cmd("check"); }} title="What must be right before a solve" /></G>

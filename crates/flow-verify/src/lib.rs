@@ -16,6 +16,7 @@ pub mod run;
 pub mod solids;
 pub mod stabilised;
 pub mod transient;
+pub mod turbulence;
 
 #[cfg(test)]
 mod tests;

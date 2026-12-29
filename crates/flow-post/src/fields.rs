@@ -7,7 +7,8 @@ use flow_solve::fe::{geo, NODES_REF, QP};
 use flow_solve::{Csc, LinearSolver, State};
 
 /// The fields the window can colour by: (id, name, kind of unit).
-pub const FIELDS: [(&str, &str, &str); 7] = [
+/// The last three (0.2.15) only with the turbulence model.
+pub const FIELDS: [(&str, &str, &str); 10] = [
     ("speed", "Speed", "speed"),
     ("pressure", "Pressure", "pressure"),
     ("temperature", "Temperature", "temp"),
@@ -15,6 +16,9 @@ pub const FIELDS: [(&str, &str, &str); 7] = [
     ("u", "Velocity x", "speed"),
     ("v", "Velocity y", "speed"),
     ("stream", "Stream function", "stream"),
+    ("nut", "Eddy viscosity", "kinvisc"),
+    ("nutilde", "Spalart–Allmaras ν̃", "kinvisc"),
+    ("walldist", "Wall distance", "len"),
 ];
 
 /// Pressure at every node: the corner values, and their mean at midside nodes.
@@ -141,6 +145,9 @@ pub fn nodal(mesh: &Mesh, s: &State, field: &str, psi: Option<&[f64]>) -> Option
         "temperature" if !s.t.is_empty() => s.t.clone(),
         "vorticity" => vorticity(mesh, s),
         "stream" => psi?.to_vec(),
+        "nut" if !s.nut.is_empty() => s.nut.clone(),
+        "nutilde" if !s.nt.is_empty() => s.nt.clone(),
+        "walldist" if !s.wall.is_empty() => s.wall.clone(),
         _ => return None,
     })
 }

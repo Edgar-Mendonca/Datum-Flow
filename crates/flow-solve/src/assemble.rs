@@ -415,7 +415,7 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    fn new(mesh: &'a Mesh, s: &'a Setup, d: Dofs, x: &'a [f64], lam: f64, newton: bool, want: bool) -> Ctx<'a> {
+    pub(crate) fn new(mesh: &'a Mesh, s: &'a Setup, d: Dofs, x: &'a [f64], lam: f64, newton: bool, want: bool) -> Ctx<'a> {
         Ctx {
             mesh,
             s,
@@ -438,6 +438,13 @@ impl<'a> Ctx<'a> {
 /// `idx` (velocities 0–11, pressures 12–14, temperatures 15–20). Returns the local rows in use
 /// (all of them, or the temperatures alone in a solid part), or None when it adds nothing.
 pub(crate) fn element(c: &Ctx, ei: usize, ke: &mut [f64; 441], re: &mut [f64; 21], idx: &mut [usize; 21]) -> Option<(usize, usize)> {
+    let me: [f64; 6] = match c.eddy { Some(v) => c.mesh.tris[ei].map(|n| v[n as usize]), None => [0.0; 6] };
+    element_with(c, ei, ke, re, idx, me)
+}
+
+/// `element` with the eddy viscosity at its six nodes given (the turbulence model's Jacobian,
+/// by differences, 0.2.15).
+pub(crate) fn element_with(c: &Ctx, ei: usize, ke: &mut [f64; 441], re: &mut [f64; 21], idx: &mut [usize; 21], me: [f64; 6]) -> Option<(usize, usize)> {
     let Ctx { mesh, s, d, x, lam, newton, want, g, buoy, rcp, a0, hist, eddy } = *c;
     let nl = if d.heat { 21 } else { 15 };
     let tri = &mesh.tris[ei];
@@ -445,8 +452,6 @@ pub(crate) fn element(c: &Ctx, ei: usize, ke: &mut [f64; 441], re: &mut [f64; 21
     let mut ue = [[0.0; 2]; 6];
     let mut pe = [0.0; 3];
     let mut te = [0.0; 6];
-    // The eddy viscosity at the nodes (zero when laminar).
-    let me: [f64; 6] = match eddy { Some(v) => tri.map(|n| v[n as usize]), None => [0.0; 6] };
     // The history part of the time derivative at the nodes.
     let (mut hu, mut ht) = ([[0.0; 2]; 6], [0.0; 6]);
     for a in 0..6 {

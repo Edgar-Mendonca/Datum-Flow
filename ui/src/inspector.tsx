@@ -15,7 +15,7 @@ import { ThreePanel, Mesh3Quality } from "./view3d";
 import { bySu2, byOutside, setExternal, writeSu2Case, saveSu2Log } from "./su2";
 import { byOpenFoam, writeOpenFoamCase, saveOpenFoamLog } from "./openfoam";
 /** The kind of unit of each field, for showing a range set by hand. */
-const FKIND: Record<string, string> = { speed: "speed", u: "speed", v: "speed", pressure: "pressure", temperature: "temp", vorticity: "vorticity", stream: "stream" };
+const FKIND: Record<string, string> = { speed: "speed", u: "speed", v: "speed", pressure: "pressure", temperature: "temp", vorticity: "vorticity", stream: "stream", nut: "kinvisc", nutilde: "kinvisc", walldist: "len" };
 /** The kind of unit of a field, the formulas' included. */
 const kindOf = (id: string) => (id.startsWith("f:") ? (M().formulas ?? []).find(f => `f:${f.name}` === id)?.kind ?? "" : FKIND[id] ?? "ratio");
 
@@ -28,6 +28,7 @@ const Note = (p: { children: JSX.Element; kind?: "warn" | "err" | "ok" }) => <p 
 
 const ModelCard = () => {
   const n = () => out()!.numbers;
+  const sa = () => M().physics.turbulence?.model === "spalart_allmaras";
   return <>
     <Sec t="Model" h="file">
       <F l="Name"><Text value={M().name} set={v => act({ op: "set_name", name: v })} /></F>
@@ -43,8 +44,10 @@ const ModelCard = () => {
         <tr><td>Reference length</td><td class="r">{fmt("len", n().length)}</td></tr>
         <Show when={M().physics.heat}><tr><td>Temperature difference</td><td class="r">{fmt("dtemp", n().dt)}</td></tr></Show>
       </tbody></table>
-      <Show when={out()!.turbulent}><Note kind="warn">{out()!.turbulent}</Note></Show>
-      <Show when={!out()!.turbulent && n().speed > 0}><Note kind="ok">{n().through ? "Flow through the region" : "A closed region"}: laminar at this Reynolds number.</Note></Show>
+      <Show when={sa()} fallback={<>
+        <Show when={out()!.turbulent}><Note kind="warn">{out()!.turbulent}</Note></Show>
+        <Show when={!out()!.turbulent && n().speed > 0}><Note kind="ok">{n().through ? "Flow through the region" : "A closed region"}: laminar at this Reynolds number.</Note></Show>
+      </>}><Note kind="ok">Solved as turbulent flow with the Spalart–Allmaras model (Physics › Turbulence).</Note></Show>
     </Sec>
   </>;
 };
@@ -226,6 +229,7 @@ const FluidCard = () => {
 
 const PhysicsCard = () => {
   const p = () => M().physics, put = (x: Partial<Physics>) => act({ op: "set_physics", physics: { ...p(), ...x } });
+  const turb = () => p().turbulence ?? { model: "laminar" as const, inlet_ratio: 3 };
   return <>
     <Sec t="Heat" h="heat">
       <F l="Heat"><Check label="Solve the temperature" value={p().heat} set={v => C.heat(v)} /></F>
@@ -237,6 +241,13 @@ const PhysicsCard = () => {
       <F l="Gravity x"><Num kind="accel" value={p().gravity[0]} set={v => put({ gravity: [v, p().gravity[1]] })} /></F>
       <F l="Gravity y"><Num kind="accel" value={p().gravity[1]} set={v => put({ gravity: [p().gravity[0], v] })} /></F>
       <p class="muted">Gravity only acts through buoyancy: without it the pressure shown is the pressure that moves the fluid.</p>
+    </Sec>
+    <Sec t="Turbulence" h="turbulence">
+      <F l="Model" hint="Laminar: no turbulence model. Spalart–Allmaras: one equation for the eddy viscosity, for steady, fully turbulent flow along walls (boundary layers, channels, pipes of plane section)."><Seg options={[["laminar", "Laminar"], ["spalart_allmaras", "Spalart–Allmaras"]]} value={turb().model} set={v => C.turbulence(v as "laminar" | "spalart_allmaras")} /></F>
+      <Show when={turb().model === "spalart_allmaras"}>
+        <F l="Inlet ν̃/ν" hint="The model's variable ν̃ in the flow coming in, as a multiple of the fluid's kinematic viscosity: 3 to 5 is the usual choice for fully turbulent flow. Walls hold ν̃ = 0; outlets let it out."><Num kind="ratio" value={turb().inlet_ratio} min={0} set={v => act({ op: "set_turbulence", turbulence: { ...turb(), inlet_ratio: v } })} /></F>
+        <p class="muted">The model needs fine cells at the walls: turn on Mesh › Boundary layers with the first layer thin enough for y⁺ about 1 (the setup check estimates it).</p>
+      </Show>
     </Sec>
     <Sec t="Shape of the model" h="axisymmetric">
       <F l="Axisymmetric" hint="For round bodies (pipes, nozzles, valves): draw the half section above the x-axis, which is the axis; y is the radius. Flow rates, forces and heat flows are then for the whole round body."><Check label="Round, about the x-axis" value={!!p().axisymmetric} set={v => put({ axisymmetric: v })} /></F>
@@ -490,16 +501,20 @@ const SolverCard = () => {
       <F l="Linear solver" hint="How the equations of each step are solved. Automatic: directly up to 300 000 unknowns when it fits in memory, iteratively otherwise. Direct (sparse LU): exact, but its memory grows faster than the mesh. Iterative (GMRES): far less memory, slower where the direct one fits; best below Re of a few hundred."><Pick value={s().linear ?? "auto"} set={v => put({ linear: v as SolverSettings["linear"] })} options={[["auto", "Automatic"], ["direct", "Direct (sparse LU)"], ["iterative", "Iterative (GMRES)"]]} /></F>
       <F l="Threads" hint="How many of the computer's cores assemble and solve the equations; 0 uses them all. The answer is the same on any number."><Num value={s().threads ?? 0} min={0} sig={4} set={v => put({ threads: Math.round(v) })} /></F>
     </Sec></Show>
+    <Show when={M().physics.turbulence?.model !== "spalart_allmaras"} fallback={<Sec t="Turbulent flow" h="turbulence"><Note kind="ok">The Spalart–Allmaras model is on (Physics › Turbulence): the flow and the model are solved in turn until both settle.</Note></Sec>}>
     <Sec t="Laminar flow only" h="numbers">
       <Show when={out()!.turbulent} fallback={<Note kind="ok">The Reynolds{M().physics.buoyancy ? " and Rayleigh numbers say" : " number says"} this flow should be laminar.</Note>}><Note kind="warn">{out()!.turbulent}</Note></Show>
       <F l="Anyway"><Check label="Solve even if probably turbulent" value={s().allow_turbulent} set={v => put({ allow_turbulent: v })} /></F>
     </Sec>
+    </Show>
   </>;
 };
 
 // ---------------------------------------------------------------- results setup
 
-const FIELDS: [string, string][] = [["speed", "Speed"], ["pressure", "Pressure"], ["temperature", "Temperature"], ["vorticity", "Vorticity"], ["u", "Velocity x"], ["v", "Velocity y"], ["stream", "Stream function"], ["none", "None"]];
+const FIELDS: [string, string][] = [["speed", "Speed"], ["pressure", "Pressure"], ["temperature", "Temperature"], ["vorticity", "Vorticity"], ["u", "Velocity x"], ["v", "Velocity y"], ["stream", "Stream function"], ["nut", "Eddy viscosity"], ["nutilde", "Spalart–Allmaras ν̃"], ["walldist", "Wall distance"], ["none", "None"]];
+/** The turbulence model's fields (0.2.15): only with the model on. */
+export const TURB_FIELDS = ["nut", "nutilde", "walldist"];
 const MAPS: [string, string][] = [["viridis", "Viridis"], ["inferno", "Inferno"], ["cividis", "Cividis"], ["diverging", "Blue to red (signed values)"]];
 const MON: [MonitorKind["type"], string][] = [["drag", "Drag on"], ["lift", "Lift on"], ["flow_rate", "Flow rate through"], ["pressure_drop", "Pressure drop from"], ["mean_temperature", "Mean temperature at"], ["heat_flow", "Heat flow from"], ["nusselt", "Nusselt number on"], ["heat_stored", "Heat stored in the fluid"]];
 /** The kinds of unit a formula's field can be shown in (crates/flow-core/src/model.rs FORMULA_KINDS). */
@@ -545,7 +560,7 @@ const ResultsCard = () => {
   return <>
     <Sec t="Results" h="resultsfield">
       <Show when={!out()!.has_results}><Note>Not solved yet: Solve › Solve meshes and solves. What you choose here is kept with the model.</Note></Show>
-      <F l="Colour by"><Pick value={v().field} set={x => put({ field: x })} options={[...FIELDS.filter(f => f[0] !== "temperature" || M().physics.heat).slice(0, -1), ...(M().formulas ?? []).map(f => [`f:${f.name}`, f.name] as [string, string]), FIELDS[FIELDS.length - 1]]} /></F>
+      <F l="Colour by"><Pick value={v().field} set={x => put({ field: x })} options={[...FIELDS.filter(f => (f[0] !== "temperature" || M().physics.heat) && (!TURB_FIELDS.includes(f[0]) || M().physics.turbulence?.model === "spalart_allmaras")).slice(0, -1), ...(M().formulas ?? []).map(f => [`f:${f.name}`, f.name] as [string, string]), FIELDS[FIELDS.length - 1]]} /></F>
       <F l="Colour map" hint="Viridis, Inferno and Cividis read evenly from low to high, also in grey print and for colour-blind readers."><Pick value={v().map} set={x => put({ map: x })} options={MAPS} /></F>
       <F l="Bands" hint="Steps of colour instead of a smooth shade; 0 is smooth."><Num value={v().bands} min={0} sig={3} set={x => put({ bands: Math.round(x) })} /></F>
       <F l="Range" hint="Automatic follows the field; a range set by hand is kept with the model, so several models can be compared in the same colours."><div class="irange"><span>{v().ranges?.[v().field] ? `${fmt(kindOf(v().field), v().ranges![v().field][0], 4)} to ${fmt(kindOf(v().field), v().ranges![v().field][1], 4)}` : "Automatic"}</span>

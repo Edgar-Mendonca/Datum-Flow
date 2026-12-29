@@ -115,3 +115,18 @@ How each 3D reference was confirmed, as the user's research of 2026-12-28 record
 **A sign to check against the paper.** As transcribed, Table II's u column has the opposite sign to the flow of a lid at x = 1 moving in +y: such a lid pushes fluid up the wall x = 1, so it must cross x = 1/2 near y = 1 towards −x (u < 0), while the table gives u = +0.47 at y = 0.9063. Datum Flow's computed u has the table's magnitudes with the opposite sign everywhere along the line, so the rows compare with the table's u sign changed and say so. Whether the paper's u is the mirror-image flow's, or the transcription changed a sign, is to be checked against the paper's p. 863.
 
 **Not in use yet:** 3D-2Z (Table 9: c_D,max, c_L,max, St; no ΔP) and Guermond & Minev's start-up profiles (Tables III–X) need flow in time in 3D. The unit-cube cavity tables (Ku, Hirsh & Taylor 1987; Albensoeder & Kuhlmann 2005) were not obtained.
+
+## In use from 0.2.15 (turbulence: the Spalart–Allmaras model)
+
+No paper was supplied for this release and none could be fetched from this session (the NASA Turbulence Modeling Resource, turbmodels.larc.nasa.gov, was not reachable). Every value below was keyed in from the formula as it is widely quoted in the literature and textbooks, from memory, and is marked **secondary** until checked against the original:
+
+| Source | What is used | Confirmed | Rows |
+| --- | --- | --- | --- |
+| Spalart & Allmaras (1992, AIAA paper 92-0439; 1994, *La Recherche Aérospatiale* 1, 5–21) | The model's equation and constants c_b1 0.1355, σ 2/3, c_b2 0.622, κ 0.41, c_w2 0.3, c_w3 2, c_v1 7.1, c_w1 = c_b1/κ² + (1 + c_b2)/σ; the trip term left out (f_t2 = 0); the model's design property that ν̃ = κ u_τ y next to a wall, down to the wall | secondary (as given on the NASA Turbulence Modeling Resource's SA pages and in textbooks; the papers not read here) | the solver; the inner-layer row |
+| Allmaras, Johnson & Spalart (2012), ICCFD7-1902 | The negative-ν̃ branch (c_t3 1.2, c_n1 16, P = c_b1(1 − c_t3)Ω ν̃, D = −c_w1(ν̃/d)², f_n) and the modified vorticity S̃ (c_v2 0.7, c_v3 0.9) | secondary (as above) | the solver |
+| Dean (1978), *J. Fluids Eng.* 100, 215–223 | Fully developed channel friction c_f = 0.073 Re_m^(−1/4), Re_m = U_b 2h/ν (valid about 6 × 10³ < Re_m < 6 × 10⁵) | secondary (the formula as quoted, e.g. in Pope 2000, *Turbulent Flows*, §7.1) | channel friction rows |
+| Reichardt (1951), *ZAMM* 31, 208–219 | u⁺ = (1/κ) ln(1 + κ y⁺) + 7.8 [1 − e^(−y⁺/11) − (y⁺/11) e^(−y⁺/3)], κ = 0.41 | secondary (as quoted) | channel profile rows |
+| White (2006), *Viscous Fluid Flow*, 3rd ed. | The turbulent flat plate's c_f = 0.455/ln²(0.06 Re_x) and C_D = 0.523/ln²(0.06 Re_L); and the power law c_f ≈ 0.027 Re^(−1/7) used only for the setup check's y⁺ estimate | secondary (as quoted; the book not read here) | none yet (the flat plate is explored, not counted: see MEMORY) |
+| Irons & Tuck (1969); Küttler & Wall (2008); Mulder & van Leer (1985); Kelley & Keyes (1998) | Methods only: Aitken's relaxation (tried, then replaced), switched evolution relaxation of the CFL number, pseudo-transient continuation | methods, not values | the solver |
+
+**To check against the originals before these rows are counted as "original paper":** Dean's coefficient (0.073) and exponent, Reichardt's constants (7.8, 11, 3) and the κ he used, and White's correlation constants. The NASA Turbulence Modeling Resource's SA results for the flat plate (Rumsey et al.; c_f at x = 0.97 and C_D at Re_L 5 × 10⁶ per unit length) and for the backward-facing step (Driver & Seegmiller 1985) are not on file.

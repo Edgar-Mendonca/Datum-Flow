@@ -73,6 +73,8 @@ export const C = {
   symmetry: () => newBoundary({ type: "symmetry" }),
   wallRest: async () => { if (await act({ op: "wall_the_rest" })) { const l = out()!.m.boundaries; setSel({ kind: "boundary", id: l[l.length - 1].id }); toast("Every free edge is now a fixed wall.", true); } },
   heat: (on: boolean) => act({ op: "set_physics", physics: { ...out()!.m.physics, heat: on, buoyancy: on && out()!.m.physics.buoyancy } }),
+  /** The turbulence model (0.2.15). */
+  turbulence: (model: "laminar" | "spalart_allmaras") => act({ op: "set_turbulence", turbulence: { ...(out()!.m.physics.turbulence ?? { model: "laminar", inlet_ratio: 3 }), model } }),
   buoyancy: (on: boolean) => act({ op: "set_physics", physics: { ...out()!.m.physics, heat: on || out()!.m.physics.heat, buoyancy: on } }),
   units: (u: "SI" | "US") => act({ op: "set_units", units: u }),
   // view

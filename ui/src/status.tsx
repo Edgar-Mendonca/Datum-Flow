@@ -121,7 +121,8 @@ export const selectFor = (text: string, boundary: number) => {
   const named = o.m.shapes.find(sh => text.includes(`"${sh.name}"`));
   if (named) { setSel({ kind: "shape", id: named.id }); setTab("geometry"); return; }
   if (/draw|outline|shape|polygon|circle|crosses|area/i.test(text)) { setSel({ kind: "geometry" }); setTab("geometry"); return; }
-  if (/mesh|triangle/i.test(text)) { setSel({ kind: "mesh" }); setTab("mesh"); return; }
+  if (/mesh|triangle|y⁺/i.test(text)) { setSel({ kind: "mesh" }); setTab("mesh"); return; }
+  if (/turbulence model/.test(text) && !/y⁺/.test(text)) { setSel({ kind: "physics" }); setTab("physics"); return; }
   if (/turbulent|Re ≈|Ra ≈/.test(text)) { setSel({ kind: "solver" }); setTab("solve"); return; }
   if (/heat|temperature|gravity|buoyancy/i.test(text)) { setSel({ kind: "physics" }); setTab("physics"); return; }
   setSel({ kind: "boundaries" }); setTab("physics");

@@ -5,13 +5,14 @@ use crate::fluid;
 use crate::model::*;
 
 /// (id, title, one line) of every example, in menu order.
-pub const EXAMPLES: [(&str, &str, &str); 22] = [
+pub const EXAMPLES: [(&str, &str, &str); 23] = [
     ("tutorial", "Tutorial: a warm rod in a water channel", "The guided example: every view used, with a note on each saying how it was filled in."),
     ("cavity-100", "Lid-driven cavity, Re 100", "A square box whose lid slides: one large eddy."),
     ("cavity-1000", "Lid-driven cavity, Re 1000", "The same box at ten times the speed: corner eddies appear."),
     ("cavity-start", "Cavity started from rest (in time)", "The Re 100 box followed in time as its lid starts: the eddy forms and settles."),
     ("cavity-thinning", "Cavity, shear-thinning fluid", "The lid-driven box with a power-law fluid, n = 0.5: the eddy moves towards the lid."),
     ("channel", "Channel flow", "Water between two plates: the exact parabolic profile and pressure drop."),
+    ("channel-turbulent", "Turbulent channel flow", "Water between two plates at Re 10⁴ with the Spalart–Allmaras model: thin layers at the walls, the eddy viscosity and the flatter turbulent profile."),
     ("cylinder", "Flow past a cylinder, Re 20", "The standard benchmark: drag, lift and pressure difference."),
     ("cylinder-100", "Vortex shedding behind a cylinder, Re 100", "The benchmark cylinder five times faster, followed in time: vortices shed from alternate sides."),
     ("duct-3d", "Cylinder in a square duct, Re 20 (3D)", "The 3D benchmark: the cylinder channel extruded into a square duct, meshed in 27-node bricks and solved in 3D: drag, lift and pressure difference."),
@@ -36,7 +37,7 @@ pub const FOLDERS: [&str; 3] = ["Flow in channels", "Closed boxes", "Heat"];
 /// The folder an example belongs to ("" for the empty model).
 pub fn folder(id: &str) -> &'static str {
     match id {
-        "tutorial" | "channel" | "cylinder" | "cylinder-100" | "duct-3d" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
+        "tutorial" | "channel" | "channel-turbulent" | "cylinder" | "cylinder-100" | "duct-3d" | "step" | "cylinder-row" | "pipe-expansion" => FOLDERS[0],
         "cavity-100" | "cavity-1000" | "cavity-start" | "cavity-thinning" => FOLDERS[1],
         "heated-1e3" | "heated-1e4" | "heated-1e5" | "heated-1e6" | "heated-warming" | "conducting-wall" | "fin-in-air" | "heatsink-row" | "heatsink" => FOLDERS[2],
         _ => "",
@@ -89,6 +90,20 @@ pub fn channel() -> Model {
         lines: vec![Line { name: "Across the channel".into(), a: [0.05, 0.0], b: [0.05, 0.01], n: 51 }],
         ..Default::default()
     }
+}
+
+/// Turbulent flow between two plates (0.2.15): water at 0.5 m/s in a 20 mm gap, Re 10⁴ on the
+/// gap, with the Spalart–Allmaras model and boundary layers fine enough for y⁺ about 1.
+pub fn channel_turbulent() -> Model {
+    let mut m = channel();
+    m.name = "Turbulent channel flow".into();
+    m.notes = "Water between two plates 20 mm apart at a mean 0.5 m/s: Re about 10⁴, well above the laminar range, solved with the Spalart–Allmaras turbulence model (Physics › Turbulence). The inflow is uniform with ν̃ = 3ν; the boundary layers grow from both walls and meet. Thin layers of elements at the walls (Mesh › Boundary layers, the first 40 µm) put the first nodes at y⁺ below 1. Compare the profile across the outlet end with the Channel flow example's parabola: turbulent mixing (the eddy viscosity, Results › Field › Eddy viscosity) makes it much flatter, and the pressure drop much larger.".into();
+    m.shapes = vec![rect(1, "Channel", 0.0, 0.0, 0.4, 0.02)];
+    m.boundaries[0].kind = BcKind::inlet(0.5, Profile::Uniform);
+    m.physics.turbulence = Turbulence { model: TurbModel::SpalartAllmaras, inlet_ratio: 3.0 };
+    m.mesh = MeshSettings { size: 0.004, wall: 1.0, layers: Layers { count: 14, first: 4e-5, growth: 1.3 }, ..Default::default() };
+    m.lines = vec![Line { name: "Across the channel".into(), a: [0.38, 0.0], b: [0.38, 0.02], n: 81 }];
+    m
 }
 
 /// The benchmark of Schäfer & Turek (1996), case 2D-1: a cylinder slightly off the centre line of
@@ -458,6 +473,7 @@ pub fn example(id: &str) -> Option<Model> {
         }
         "tutorial" => tutorial(),
         "channel" => channel(),
+        "channel-turbulent" => channel_turbulent(),
         "cylinder" => cylinder(),
         "cylinder-100" => cylinder_shedding(),
         "step" => step(100.0),
