@@ -55,11 +55,13 @@ fn the_full_suite_passes() {
     assert_pass(&rows);
     // Every row of the record shipped with this build is still produced, and still passes.
     let shipped = shipped();
-    for s in shipped.checks.iter().filter(|c| c.tier < 5) {
+    // Rows comparing with SU2 come from `external::su2` where SU2 is installed, not from the suite.
+    let own = |c: &&Check| c.tier < 5 && !c.case.ends_with(crate::external::SU2_CASE);
+    for s in shipped.checks.iter().filter(own) {
         let now = rows.iter().find(|c| c.tier == s.tier && c.case == s.case && c.quantity == s.quantity).unwrap_or_else(|| panic!("the shipped record has a row the suite no longer makes: {} | {}", s.case, s.quantity));
         assert!(now.pass);
     }
-    assert_eq!(rows.len(), shipped.checks.iter().filter(|c| c.tier < 5).count(), "the suite has rows the shipped record lacks: run the report again");
+    assert_eq!(rows.len(), shipped.checks.iter().filter(own).count(), "the suite has rows the shipped record lacks: run the report again");
 }
 
 #[test]

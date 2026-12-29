@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/flow-core", "crates/flow-mesh", "crates/flow-solve", "crates/flow-post", "crates/flow-verify", "crates/flow-external", "crates/flow-cli", "crates/flow-sketch", "src-tauri"]
 
 [workspace.package]
-version = "0.2.12"
+version = "0.2.13"
 license = "MIT"
 edition = "2021"
 authors = ["Edgar Mendonca"]

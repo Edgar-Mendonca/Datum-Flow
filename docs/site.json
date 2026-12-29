@@ -54,17 +54,9 @@
   ],
   "roadmap": [
     {
-      "v": "0.2.13",
-      "title": "External solver: SU2",
-      "when": "Next",
-      "items": [
-        "Write SU2 cases, run SU2 as a separate program you install, read the results back"
-      ]
-    },
-    {
       "v": "0.2.14",
       "title": "External solver: OpenFOAM",
-      "when": "Later",
+      "when": "Next",
       "items": [
         "The same for OpenFOAM"
       ]

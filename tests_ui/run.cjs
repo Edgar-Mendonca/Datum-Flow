@@ -979,7 +979,7 @@ const shots = path.join(__dirname, "shots");
 
   // ---------- the File page: every page opens
   await p.click(".tabs .file"); await p.waitForSelector(".bs .home");
-  for (const [side, word] of [["Export", "PDF report"], ["Print", "Save as PDF"], ["Roadmap", "SU2"], ["Options", "Recovery copy"], ["Updates", "Datum Flow"]]) {
+  for (const [side, word] of [["Export", "PDF report"], ["Print", "Save as PDF"], ["Roadmap", "OpenFOAM"], ["Options", "Recovery copy"], ["Updates", "Datum Flow"]]) {
     await p.click(`.bs aside button:has-text("${side}")`); await p.waitForTimeout(150);
     check(`File › ${side} opens`, (await text(".bsmain")).toLowerCase().includes(word.toLowerCase()), (await text(".bsmain")).slice(0, 80)); await hear();
     if (side === "Print" || side === "Options" || side === "Roadmap") await shot(`08-file-${side.toLowerCase()}`);

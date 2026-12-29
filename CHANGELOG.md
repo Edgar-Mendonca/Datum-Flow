@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.13 — (unreleased)
+## 0.2.13 — 2026-12-29
 
 SU2 as a second solver, run as a separate program you install.
 

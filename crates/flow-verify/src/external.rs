@@ -39,6 +39,10 @@ impl Su2Run {
 }
 
 /// The comparison rows, or why they were not run (SU2 not installed, or it failed).
+/// The end of the case name of every row made here: these rows come from SU2 where it is installed,
+/// not from `cases::full`, so the suite's own count leaves them out.
+pub const SU2_CASE: &str = ": SU2 on the same mesh";
+
 pub fn su2() -> Result<Vec<Check>, String> {
     let prog = su2::locate("").map_err(|e| format!("Datum Flow against SU2 (0.2.13): skipped, not counted — SU2 was not installed on the computer that made this report ({}). Where SU2 is installed, `cargo test -p flow-verify --release -- --include-ignored su2` and the report compare the cylinder benchmark 2D-1 and the cavity at Re 1000 on the same mesh.", e.split('.').next().unwrap_or("not found")))?;
     let mut rows = cylinder(&prog)?;
@@ -47,7 +51,7 @@ pub fn su2() -> Result<Vec<Check>, String> {
 }
 
 fn cylinder(prog: &su2::Program) -> Result<Vec<Check>, String> {
-    let case = "Cylinder in a channel, Re 20: SU2 on the same mesh";
+    let case = &format!("Cylinder in a channel, Re 20{SU2_CASE}");
     let own = solve_model(&examples::cylinder())?;
     let theirs = by_su2(&own, prog)?;
     let (a, b) = (own.values(), theirs.values(&own));
@@ -69,7 +73,7 @@ fn cylinder(prog: &su2::Program) -> Result<Vec<Check>, String> {
 }
 
 fn cavity(prog: &su2::Program) -> Result<Vec<Check>, String> {
-    let case = "Lid-driven cavity, Re 1000: SU2 on the same mesh";
+    let case = &format!("Lid-driven cavity, Re 1000{SU2_CASE}");
     let own = solve_model(&examples::cavity(1000.0))?;
     let theirs = by_su2(&own, prog)?;
     let v = format!("SU2 {}", prog.version);
