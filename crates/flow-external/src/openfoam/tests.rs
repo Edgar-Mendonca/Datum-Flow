@@ -262,7 +262,12 @@ fn field_files_give_one_value_per_cell_and_damage_is_refused() {
     assert_eq!(read::cells("internalField   uniform (1 2 0);\n", 2, 3, "velocity").unwrap(), vec![vec![1.0, 2.0, 0.0]; 2]);
     assert!(read::cells(U, 4, 3, "velocity").unwrap_err().contains("3 cells where the case has 4"));
     assert!(read::cells(&U.replace("(-1.5e-03 2 0)", "(nan 2 0)"), 3, 3, "velocity").unwrap_err().contains("diverged"));
-    assert!(read::cells(&U.replace("(0 0 0)\n)", ")"), 3, 3, "velocity").is_err());
+    // A cell missing (the sample may be checked out with CRLF line ends on Windows).
+    let short = U.replace("\r\n", "\n").replace("(0 0 0)\n)", ")");
+    assert_ne!(short, U.replace("\r\n", "\n"));
+    assert!(read::cells(&short, 3, 3, "velocity").is_err());
+    assert!(read::cells(&short.replace('\n', "\r\n"), 3, 3, "velocity").is_err());
+    assert_eq!(read::cells(&U.replace("\r\n", "\n").replace('\n', "\r\n"), 3, 3, "velocity").unwrap(), u);
     assert!(read::cells("dimensions [0 1 -1 0 0 0 0];\n", 3, 3, "velocity").unwrap_err().contains("no internalField"));
     assert!(read::cells("internalField   uniform (1 2);\n", 2, 3, "velocity").is_err());
 }

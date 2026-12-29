@@ -629,6 +629,7 @@ Every release is one small three-number version (FAMILY §9); each line below is
 - Checks: clippy, `cargo test --workspace` (the stand-in tests, and the real-OpenFOAM channel test, which runs here because OpenFOAM is installed), `check:ui`, `test:ui` (25 new checks with a stand-in install written in Node, `tests_ui/fake_openfoam.cjs`; all pass), `cargo deny`. Real app (debug shell, Xvfb, the real OpenFOAM v1912 found by itself, the cylinder with OpenFOAM chosen): Solve ran OpenFOAM, the residual plot followed it live, the badge read "OpenFOAM v1912 · Converged in 560", speed and streamlines drawn, Values said the results are OpenFOAM's, fitted at the nodes; Write SU2 Case/OpenFOAM Case and the two logs on the ribbon (SU2 Log off).
 - Not done: OpenFOAM's own forces with a real OpenFOAM (the build tested cannot run function objects); `foamRun` releases (OpenFOAM.org 11 and later) and OpenFOAM through WSL on Windows untested; heat, 3D, time, axisymmetric, periodic and pressure-inlet models with OpenFOAM.
 - Released as 0.2.14: the report made with OpenFOAM v1912 and SU2 8.3.0 installed (287 of 287 pass, the 9 OpenFOAM and 11 SU2 rows among them); the full release suite, clippy, UI checks, guide and deny pass.
+- The first release run failed on Windows: one OpenFOAM unit test cut a cell from the sample field file by matching `\n`, which matched nothing in Windows's CRLF checkout. The test now works on either line end and also checks that the reader takes CRLF files. Run again.
 
 ## 5. Known limits
 
